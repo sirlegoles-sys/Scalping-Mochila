@@ -254,12 +254,422 @@ class ParityFixturesTest {
         val confirmBar = sweepBar.copy(
             openTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
             closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
-            open = 100.5, high = 101.8, low = 100.4, close = 101.5, volume = 110.0
+            open = 100.5, high = 101.25, low = 100.45, close = 101.15, volume = 110.0
         )
 
         val sweep = com.example.domain.StrategyDetectors.detectLiquiditySweep11(refBars + sweepBar + confirmBar)
         assertTrue(sweep != null)
         assertEquals(11, sweep?.familyId)
         assertEquals(com.example.data.SignalDirection.LONG, sweep?.direction)
+    }
+
+    @Test
+    fun motor1And4_rejectFalseShortWhenConfirmedGreenReboundOccurs() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 10, 0)
+        // 12 reference bars holding floor = 3000.0, ceiling = 3030.0
+        val refBars = (0 until 12).map { i ->
+            val openMs = startMs + i * 300_000L
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = 3015.0, high = 3030.0, low = 3000.0, close = 3010.0, volume = 50.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        // Bar 13 drops below floor (2985.0), Bar 14 rebounds GREEN (2985 -> 2997) still below floor 3000!
+        val breakBar = refBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 12 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            open = 3002.0, high = 3003.0, low = 2982.0, close = 2985.0, volume = 90.0
+        )
+        val greenBounceBar = breakBar.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            open = 2985.0, high = 2998.0, low = 2984.0, close = 2997.0, volume = 100.0
+        )
+        val falseShort = com.example.domain.StrategyDetectors.detectMotor1Breakout(refBars + breakBar + greenBounceBar)
+        assertEquals("Rebote verde bajo piso NO debe disparar BAJA", null, falseShort)
+    }
+
+    @Test
+    fun confirmedThreeGreenReversal_emitsLongAfterPriorDrop() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 10, 0)
+        // 11 falling red bars from 3050 down to 3000 (last 6 bars bodies capped around 3025)
+        val dropBars = (0 until 11).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 3050.0 - i * 4.5
+            val c = o - 3.5
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = o + 1.0, low = c - 1.0, close = c, volume = 60.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        // 3 confirmed rising green bars breaking above recent 6-bar body high (3027.5) with >= 25% room to ceiling (3042)
+        val g1 = dropBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 11 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 12 * 300_000L),
+            open = 3002.0, high = 3012.0, low = 3001.0, close = 3011.0, volume = 85.0
+        )
+        val g2 = g1.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 12 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            open = 3011.0, high = 3021.0, low = 3010.0, close = 3020.0, volume = 95.0
+        )
+        val g3 = g2.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            open = 3020.0, high = 3031.0, low = 3019.0, close = 3030.0, volume = 110.0
+        )
+
+        val rev = com.example.domain.StrategyDetectors.detectConfirmedReversalTrend3(dropBars + g1 + g2 + g3)
+        assertTrue("3 velas verdes confirmadas tras caída deben marcar ALZA", rev != null)
+        assertEquals(com.example.data.SignalDirection.LONG, rev?.direction)
+    }
+
+    @Test
+    fun liquiditySweep11_rejectsLateEndOfBounceWithNoRoomLeft() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 10, 0)
+        val refBars = (0 until 12).map { i ->
+            val openMs = startMs + i * 300_000L
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = 100.5, high = 102.0, low = 100.0, close = 101.0, volume = 50.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val sweepBar = refBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 12 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            open = 100.4, high = 100.9, low = 99.2, close = 100.5
+        )
+        // Late bounce closing at 101.90 (95% of range already consumed right at ceiling 102.0!)
+        val lateBounce = sweepBar.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            open = 100.5, high = 101.95, low = 100.5, close = 101.90
+        )
+        val rejected = com.example.domain.StrategyDetectors.detectLiquiditySweep11(refBars + sweepBar + lateBounce)
+        assertEquals("Rebote agotado junto al techo no debe emitir aviso tardío", null, rejected)
+    }
+
+    @Test
+    fun wickAnalysis_rejectsLongRejectionWickAndDojiFromMarkingTrend() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 10, 0)
+        // Green candle with HUGE upper rejection wick (62% upper wick, 28% body) -> wick trap for LONG!
+        val upperWickTrap = MarketBar(
+            symbol = "ETH/USD",
+            basket = BasketBlock.CRYPTO_10,
+            timeframe = Timeframe.M5,
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 300_000L),
+            open = 3000.0, high = 3030.0, low = 2998.0, close = 3009.0, volume = 120.0,
+            isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(startMs + 301_000L)
+        )
+        val analysisLong = com.example.domain.StrategyDetectors.analyzeCandleWick(
+            upperWickTrap,
+            com.example.data.SignalDirection.LONG
+        )
+        assertTrue("Mecha superior larga debe marcarse como trampa para ALZA", analysisLong.isWickTrap)
+        assertTrue(analysisLong.rejectionWickRatio > 0.50)
+
+        // Red candle with HUGE lower rejection wick (buyers stepping in!) -> wick trap for SHORT!
+        val lowerWickTrap = upperWickTrap.copy(
+            open = 3000.0, high = 3002.0, low = 2970.0, close = 2992.0
+        )
+        val analysisShort = com.example.domain.StrategyDetectors.analyzeCandleWick(
+            lowerWickTrap,
+            com.example.data.SignalDirection.SHORT
+        )
+        assertTrue("Mecha inferior larga debe marcarse como trampa para BAJA", analysisShort.isWickTrap)
+
+        // Clean directional body candle -> NOT a wick trap
+        val cleanBull = upperWickTrap.copy(open = 3000.0, high = 3012.0, low = 2999.0, close = 3010.5)
+        assertFalse(
+            com.example.domain.StrategyDetectors.analyzeCandleWick(
+                cleanBull,
+                com.example.data.SignalDirection.LONG
+            ).isWickTrap
+        )
+    }
+
+    @Test
+    fun mtfConfrontation_blocksCountertrendM5BounceAgainstBearishM15AndH1() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 8, 0)
+        val ethPolicy = ScalpingSeedData.defaultAssetBasket().first { it.symbol == "ETH/USD" }
+        // 18 falling M5 bars (-2.5% from open -> M15 and H1 firmly BAJISTA)
+        val bearBars = (0 until 18).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 3100.0 - i * 4.2
+            val c = o - 3.6
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = o + 0.8, low = c - 0.8, close = c, volume = 70.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        // Short 2-bar M5 bounce (+10 USD) while M15 & H1 & opening % are still strongly bearish -> MUST NOT emit LONG trend!
+        val b1 = bearBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 18 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 19 * 300_000L),
+            open = 3025.0, high = 3032.0, low = 3024.0, close = 3031.0, volume = 120.0
+        )
+        val b2 = b1.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 19 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 20 * 300_000L),
+            open = 3031.0, high = 3039.0, low = 3030.0, close = 3038.0, volume = 150.0
+        )
+        val allM5 = bearBars + b1 + b2
+        val trend = com.example.domain.IntradayTrendAnalyzer.analyze("ETH/USD", allM5, emptyList())
+        assertEquals(com.example.domain.TrendBias.BAJISTA, trend?.m15Bias)
+        assertTrue(
+            "Rebote M5 contra M15/H1 bajista no debe marcar tendencia alcista",
+            trend?.overallBias != com.example.domain.TrendBias.ALCISTA
+        )
+        val folios = com.example.domain.StrategyDetectors.evaluateAllLiveDetectorsToFolios(
+            policy = ethPolicy,
+            closedM5 = allM5,
+            closedM1 = emptyList(),
+            trendSnapshot = trend
+        )
+        assertTrue(
+            "Rebote contra M15/H1 bajista no debe disparar aviso de tendencia/impulso ALZA",
+            folios.none { it.direction == com.example.data.SignalDirection.LONG && it.engineId in setOf(1, 3, 4, 8) }
+        )
+    }
+
+    @Test
+    fun longTermSessionTrend_tracksOpeningStaircaseAndSurvivesPast30Minutes() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 8, 0)
+        // Simulate Juan's exact opening-% staircase: +0.2% -> +0.5% -> +0.8% -> +0.9% -> +1.3% -> +1.2% (breather) -> +1.6% -> +1.9% over 60m (12 M5 bars)
+        val pctSteps = listOf(
+            0.15, 0.30, 0.50, // M15 #1 -> +0.50%
+            0.65, 0.80, 0.90, // M15 #2 -> +0.90%
+            1.10, 1.30, 1.20, // M15 #3 -> +1.20% (shallow breather from +1.30%)
+            1.40, 1.65, 1.90  // M15 #4 -> +1.90% (60 min!)
+        )
+        val baseOpen = 100.0
+        val staircaseBars = pctSteps.mapIndexed { i, targetPct ->
+            val openMs = startMs + i * 300_000L
+            val prevPct = if (i == 0) 0.0 else pctSteps[i - 1]
+            val o = baseOpen * (1.0 + prevPct / 100.0)
+            val c = baseOpen * (1.0 + targetPct / 100.0)
+            val hi = maxOf(o, c) + 0.02
+            val lo = minOf(o, c) - 0.02
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = hi, low = lo, close = c, volume = 80.0 + i * 3.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val snap = com.example.domain.IntradayTrendAnalyzer.analyze("ETH/USD", staircaseBars, emptyList())
+        assertTrue(snap != null)
+        assertEquals(com.example.domain.TrendBias.ALCISTA, snap?.staircaseBias)
+        assertEquals(60, snap?.minutesSinceOpen)
+        assertTrue(snap?.openingLadderLabel?.contains("Escalera Ap.") == true)
+
+        val motor4 = com.example.domain.StrategyDetectors.detectMotor4SessionTrend(staircaseBars, snap)
+        assertTrue("Escalera de apertura +0.5 -> +1.9% debe disparar Motor #4 largo plazo", motor4 != null)
+        assertEquals(4, motor4?.engineId)
+        assertEquals(com.example.data.SignalDirection.LONG, motor4?.direction)
+
+        // Verify HorizonVerifier keeps Motor #4 running PAST 30 minutes (8 subsequent M5 bars = +40 min!) without expiring at 30m
+        val baseFolio = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "LT-TEST",
+            engineId = 4,
+            direction = com.example.data.SignalDirection.LONG,
+            bars = staircaseBars,
+            annotation = com.example.data.ChartAnnotation(
+                floorPrice = 100.0,
+                ceilingPrice = 102.0,
+                entryRefPrice = 101.90,
+                invalidationPrice = 101.10,
+                anchorBarIndex = 10,
+                confirmationBarIndex = 11,
+                ruleSummary = "Test largo plazo",
+                levelsExplanation = "Test"
+            )
+        )
+        val afterStartMs = startMs + 12 * 300_000L
+        val eightQuietForwardBars = (0 until 8).map { j ->
+            val openMs = afterStartMs + j * 300_000L
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = 101.95 + j * 0.05, high = 102.05 + j * 0.05, low = 101.85 + j * 0.05, close = 102.00 + j * 0.05,
+                volume = 70.0, isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val ltEval = com.example.domain.HorizonVerifier.evaluateFolioAgainstSubsequentBars(baseFolio, eightQuietForwardBars)
+        assertEquals("Largo plazo #4 NO debe vencer a los 30 min (+40 min sigue en curso BLANCO)", com.example.data.OutcomeTrafficLight.BLANCO, ltEval.outcomeLight)
+        assertEquals(40, ltEval.totalFollowUpMinutes)
+        assertTrue(ltEval.detail.contains("Largo plazo en seguimiento"))
+    }
+
+    @Test
+    fun signalConsolidator_mergesEnginesSilentlyRatifiesAndRanksTop8() {
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "LIVE-ETH1",
+            symbol = "ETH/USD",
+            direction = com.example.data.SignalDirection.LONG,
+            strategyName = "Ruptura confirmada (#1/#2)",
+            engineId = 1,
+            rankLive = 68,
+            rankAtEmission = 68,
+            isActive = true,
+            outcomeLight = com.example.data.OutcomeTrafficLight.BLANCO
+        )
+        val sameCycleMotor3 = base.copy(
+            signalId = "LIVE-ETH2",
+            strategyName = "Impulso con volumen (#3)",
+            engineId = 3,
+            rankLive = 72,
+            rankAtEmission = 72
+        )
+        // 1) Two engines on ETH/USD LONG in the SAME cycle collapse into 1 consolidated folio with boosted rank!
+        val merged = com.example.domain.SignalConsolidator.consolidateCycleDetections(listOf(base, sameCycleMotor3))
+        assertEquals(1, merged.size)
+        assertEquals(77, merged.first().rankLive) // max(68,72) + 5
+
+        // 2) Repeat ETH/USD LONG 5 minutes later MUST silently ratify (ZERO duplicate notification!) and boost rank
+        val nextCycleSameDir = base.copy(
+            signalId = "LIVE-ETH3",
+            strategyName = "Tendencia largo plazo (#4)",
+            engineId = 4,
+            cotDisplayTime = "20 dic 14:15 COT",
+            rankLive = 75,
+            rankAtEmission = 75
+        )
+        val ratif = com.example.domain.SignalConsolidator.decideRatificationOrNew(merged.first(), nextCycleSameDir)
+        assertTrue("Misma moneda y misma dirección debe ratificar en silencio", ratif is com.example.domain.ConsolidationDecision.RatifySilently)
+        val ratified = (ratif as com.example.domain.ConsolidationDecision.RatifySilently).updatedFolio
+        assertEquals(merged.first().signalId, ratified.signalId) // preserves original anchor/clock!
+        assertEquals(80, ratified.rankLive) // max(77,75) + 3 -> climbs Top 8!
+        assertTrue(ratified.strategyName.contains("Ratif. ×2"))
+
+        // 3) Opposite direction (SHORT) MUST emit fresh alert and deactivate old LONG
+        val flipped = base.copy(
+            signalId = "LIVE-ETH4",
+            direction = com.example.data.SignalDirection.SHORT,
+            strategyName = "Giro confirmado a la baja (#3)"
+        )
+        val fresh = com.example.domain.SignalConsolidator.decideRatificationOrNew(ratified, flipped)
+        assertTrue(fresh is com.example.domain.ConsolidationDecision.EmitFresh)
+        assertTrue((fresh as com.example.domain.ConsolidationDecision.EmitFresh).deactivateOpposite)
+
+        // 4) Top 8 selector deduplicates repeated coins and caps at 8 best ranked
+        val many = (1..12).map { i ->
+            base.copy(signalId = "S$i", symbol = "SYM$i/USD", rankLive = 50 + i)
+        } + base.copy(signalId = "DUP1", symbol = "SYM12/USD", rankLive = 40)
+        val top8 = com.example.domain.SignalConsolidator.selectTop8ViableUnique(
+            folios = many,
+            liveFolioIds = many.map { it.signalId }.toSet()
+        ) { true }
+        assertEquals(8, top8.size)
+        assertEquals("SYM12/USD", top8.first().symbol)
+        assertEquals(62, top8.first().rankLive)
+        assertEquals(8, top8.map { it.symbol }.toSet().size)
+    }
+
+    @Test
+    fun risingFloorGrind4b_detectsSlowLateralizedUptrendAfterEarlierDrop() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 8, 0)
+        val ethPolicy = ScalpingSeedData.defaultAssetBasket().first { it.symbol == "ETH/USD" }
+
+        // First 6 bars (30m): earlier drop from 3030 down to 3000 (so daily open % is still negative!)
+        val earlierDrop = (0 until 6).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 3030.0 - i * 5.0
+            val c = o - 4.0
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = o + 0.8, low = c - 0.8, close = c, volume = 75.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+
+        // Next 12 bars (60m = 4 M15 blocks): slow lateralized sube-baja-sube grind where FLOOR keeps rising
+        // M15 #1 floor ~3000, M15 #2 floor ~3004, M15 #3 floor ~3008, M15 #4 floor ~3013 -> never revisits 3000!
+        val grindSpecs = listOf(
+            // M15 #1 (bars 6,7,8): bounce + breather
+            Triple(3000.0, 3004.0, 2999.5),
+            Triple(3004.0, 3002.0, 3001.5),
+            Triple(3002.0, 3005.5, 3001.5),
+            // M15 #2 (bars 9,10,11): higher floor ~3004
+            Triple(3005.5, 3009.0, 3004.5),
+            Triple(3009.0, 3006.5, 3006.0),
+            Triple(3006.5, 3010.0, 3006.0),
+            // M15 #3 (bars 12,13,14): higher floor ~3008.5
+            Triple(3010.0, 3013.5, 3009.0),
+            Triple(3013.5, 3011.0, 3010.5),
+            Triple(3011.0, 3014.5, 3010.5),
+            // M15 #4 (bars 15,16,17): higher floor ~3013.5, clean green finish at 3019.0
+            Triple(3014.5, 3017.5, 3014.0),
+            Triple(3017.5, 3015.5, 3015.0),
+            Triple(3015.5, 3019.5, 3015.0)
+        )
+        val grindBars = grindSpecs.mapIndexed { idx, (o, c, lo) ->
+            val barIdx = 6 + idx
+            val openMs = startMs + barIdx * 300_000L
+            val hi = maxOf(o, c) + 0.4
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = hi, low = lo, close = c, volume = 80.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+
+        val allM5 = earlierDrop + grindBars
+        val trend = com.example.domain.IntradayTrendAnalyzer.analyze("ETH/USD", allM5, emptyList())
+        assertTrue("Tendencia lenta con piso ascendente debe ser ALCISTA en M15", trend?.m15Bias == com.example.domain.TrendBias.ALCISTA)
+
+        val det = com.example.domain.StrategyDetectors.detectRisingFloorGrindTrend4b(allM5)
+        assertTrue("Motor #4b debe detectar tendencia lenta de piso ascendente en ETH", det != null)
+        assertEquals(4, det?.engineId)
+        assertEquals(41, det?.familyId)
+        assertEquals(com.example.data.SignalDirection.LONG, det?.direction)
+
+        // Must ALSO survive global MTF/opening-% gate even though daily openReturnPct is still slightly negative (-0.35%)!
+        val folios = com.example.domain.StrategyDetectors.evaluateAllLiveDetectorsToFolios(
+            policy = ethPolicy,
+            closedM5 = allM5,
+            closedM1 = emptyList(),
+            trendSnapshot = trend
+        )
+        assertTrue(
+            "Piso ascendente lento tras rebote debe emitir aviso ALZA en evaluateAllLiveDetectorsToFolios",
+            folios.any { it.direction == com.example.data.SignalDirection.LONG && it.engineId == 4 }
+        )
     }
 }

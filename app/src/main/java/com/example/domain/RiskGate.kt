@@ -84,10 +84,13 @@ object RiskGate {
             SignalDirection.SHORT -> entry - rawStructTarget
             SignalDirection.NEUTRAL -> 0.0
         }
-        val tpRef = if (stopOk && structReward >= stopDist * 1.2) {
+        val fallbackMultiplier = if (folio.engineId == 4) 2.0 else 1.5
+        val tpRef = if (stopOk && structReward >= stopDist * 1.2 && folio.engineId != 4) {
+            rawStructTarget
+        } else if (stopOk && folio.engineId == 4 && structReward >= stopDist * 2.0) {
             rawStructTarget
         } else if (stopOk) {
-            if (folio.direction == SignalDirection.LONG) entry + stopDist * 1.8 else entry - stopDist * 1.8
+            if (folio.direction == SignalDirection.LONG) entry + stopDist * fallbackMultiplier else entry - stopDist * fallbackMultiplier
         } else {
             entry
         }

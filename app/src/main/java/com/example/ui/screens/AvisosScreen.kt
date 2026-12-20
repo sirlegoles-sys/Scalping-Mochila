@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.OperationalStatus
 import com.example.domain.RiskGate
+import com.example.domain.SignalConsolidator
 import com.example.ui.AvisosFilter
 import com.example.ui.AvisosSubTab
 import com.example.ui.ScalpingUiState
@@ -82,7 +83,7 @@ fun AvisosScreen(
         TabRow(selectedTabIndex = state.avisosSubTab.ordinal) {
             AvisosSubTab.entries.forEach { tab ->
                 val tabLabel = when (tab) {
-                    AvisosSubTab.VIGENTES -> "Vigentes"
+                    AvisosSubTab.VIGENTES -> "Top 8"
                     AvisosSubTab.HISTORIAL -> "Historial"
                     AvisosSubTab.VERIFICADOR -> "Resultado"
                 }
@@ -104,12 +105,15 @@ fun AvisosScreen(
             )
         } else {
             val baseList = if (state.avisosSubTab == AvisosSubTab.VIGENTES) {
-                state.folios.filter { f ->
+                SignalConsolidator.selectTop8ViableUnique(
+                    folios = state.folios,
+                    liveFolioIds = state.liveFolioIds
+                ) { f ->
                     val open = state.assetPolicies.firstOrNull { it.symbol == f.symbol }?.circuitBreakerOpen ?: false
                     val viableSpot = RiskGate.assessViableSpot(f, assetCircuitOpen = open)
                     val isLive = state.liveFolioIds.contains(f.signalId)
                     viableSpot.isViableSpot || (!state.viableOnlyNotifications && isLive && f.isActive)
-                }.sortedByDescending { state.liveFolioIds.contains(it.signalId) }
+                }
             } else {
                 state.folios.sortedByDescending { state.liveFolioIds.contains(it.signalId) }
             }
@@ -173,7 +177,7 @@ fun AvisosScreen(
                     ) {
                         Text(
                             text = if (state.avisosSubTab == AvisosSubTab.VIGENTES) {
-                                "${filtered.size} activos"
+                                "Top ${filtered.size}/8 mejores sin repetir activo"
                             } else {
                                 "${filtered.size} en historial"
                             },

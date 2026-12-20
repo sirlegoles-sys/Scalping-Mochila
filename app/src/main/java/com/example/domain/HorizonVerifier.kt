@@ -13,7 +13,8 @@ data class HorizonOutcomeEvaluation(
     val mfePct: Double,
     val maePct: Double,
     val barsEvaluated: Int,
-    val isAmbiguousIntrabar: Boolean
+    val isAmbiguousIntrabar: Boolean,
+    val totalFollowUpMinutes: Int = barsEvaluated * 5
 )
 
 data class StrategyStatRow(
@@ -38,7 +39,8 @@ data class StrategyStatRow(
  * - Short/BAJA invalidation is checked ABOVE entry price; Long/ALZA BELOW entry price.
  * - If a single candle touches BOTH target and invalidation without observable intrabar order,
  *   marks BLANCO (indeterminate) — NEVER guesses which hit first!
- * - Rapid horizon = +30 min (6 M5 bars); Session Trend (#4) evaluates to end of available session window.
+ * - Rapid horizon = +30 min (6 M5 bars), with continuous post-30m / post-stop follow-up clock!
+ * - Long-Term Session Trend (#4) tracks up to 12 hours (144 M5 bars — full session/day, never cut at 30 min!).
  * - Tracks MFE (Max Favorable Excursion) and MAE (Max Adverse Excursion) separately.
  */
 object HorizonVerifier {
@@ -52,29 +54,45 @@ object HorizonVerifier {
             .filter { it.isClosed && (anchorOpenUtc == null || it.openTimeUtc > anchorOpenUtc) }
             .sortedBy { it.openTimeUtc }
 
-        val horizonLimit = if (folio.engineId == 4) 72 else 6 // 6×M5 = +30 min for rapid signals
+        val isLongTermSession = folio.engineId == 4
+        val horizonLimit = if (isLongTermSession) 144 else 6 // 144×M5 = 12h full session; 6×M5 = +30 min rapid
         val window = forwardBars.take(horizonLimit)
         val afterWindow = forwardBars.drop(horizonLimit)
+        val totalMinutes = forwardBars.size * 5
 
         if (window.isEmpty()) {
             return HorizonOutcomeEvaluation(
                 outcomeLight = OutcomeTrafficLight.BLANCO,
-                detail = "En seguimiento: aún sin velas M5 cerradas posteriores al ancla.",
+                detail = if (isLongTermSession) {
+                    "Reloj 0 min (largo plazo): esperando velas M5 cerradas para seguir la sesión."
+                } else {
+                    "Reloj 0 min (+30m rápida): aún sin velas M5 cerradas posteriores al aviso."
+                },
                 lateRecoveryNote = null,
                 mfePct = 0.0,
                 maePct = 0.0,
                 barsEvaluated = 0,
-                isAmbiguousIntrabar = false
+                isAmbiguousIntrabar = false,
+                totalFollowUpMinutes = 0
             )
         }
 
         val entry = folio.annotation.entryRefPrice
         val inv = folio.annotation.invalidationPrice
         val risk = abs(entry - inv).coerceAtLeast(entry * 0.001)
-        val target = if (folio.direction == SignalDirection.SHORT) {
-            entry - risk * 1.2
+        val viableTp = RiskGate.assessViableSpot(folio).takeProfitRef
+        val tpValidSide = when (folio.direction) {
+            SignalDirection.SHORT -> viableTp > 0.0 && viableTp < entry
+            SignalDirection.LONG -> viableTp > entry
+            SignalDirection.NEUTRAL -> false
+        }
+        val fallbackMult = if (isLongTermSession) 2.0 else 1.5
+        val target = if (tpValidSide && abs(viableTp - entry) >= risk * 0.8) {
+            viableTp
+        } else if (folio.direction == SignalDirection.SHORT) {
+            entry - risk * fallbackMult
         } else {
-            entry + risk * 1.2
+            entry + risk * fallbackMult
         }
 
         var maxFav = 0.0
@@ -84,6 +102,7 @@ object HorizonVerifier {
         var hadSignificantDrawdown = false
         var ambiguous = false
         var stopBarIndex = -1
+        var hitBarIndex = -1
 
         for ((idx, bar) in window.withIndex()) {
             val favMove = if (folio.direction == SignalDirection.SHORT) entry - bar.low else bar.high - entry
@@ -105,6 +124,7 @@ object HorizonVerifier {
             }
             if (barHitsTarget) {
                 hitTarget = true
+                hitBarIndex = idx
                 break
             }
             if (advMove >= risk * 0.45) {
@@ -114,6 +134,8 @@ object HorizonVerifier {
 
         val mfePct = if (entry > 0.0) (maxFav / entry) * 100.0 else 0.0
         val maePct = if (entry > 0.0) (maxAdv / entry) * 100.0 else 0.0
+        val elapsedWindowMin = window.size * 5
+        val hitMinutes = if (hitBarIndex >= 0) (hitBarIndex + 1) * 5 else elapsedWindowMin
 
         val lateRecovery = when {
             hitInvalidation && stopBarIndex >= 0 && forwardBars.size > stopBarIndex + 1 -> {
@@ -121,7 +143,7 @@ object HorizonVerifier {
                 val fullMae = postStop.maxOfOrNull { b ->
                     if (folio.direction == SignalDirection.SHORT) b.high - entry else entry - b.low
                 } ?: maxAdv
-                val fullMaePct = if (entry > 0.0) (maxOf(maxAdv, fullMae) / entry) * 100.0 else mfePct
+                val fullMaePct = if (entry > 0.0) (maxOf(maxAdv, fullMae) / entry) * 100.0 else maePct
                 val recoveredTargetIdx = postStop.indexOfFirst { b ->
                     if (folio.direction == SignalDirection.SHORT) b.low <= target else b.high >= target
                 }
@@ -130,35 +152,48 @@ object HorizonVerifier {
                 }
                 when {
                     recoveredTargetIdx >= 0 ->
-                        "Auditoría sin stop (NO altera ROJO): tras tocar invalidación, MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}% y SÍ alcanzó objetivo +${(stopBarIndex + recoveredTargetIdx + 2) * 5} min después."
+                        "Seguimiento sin stop (NO altera ROJO · reloj +${totalMinutes}m): MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}% y SÍ alcanzó objetivo +${(stopBarIndex + recoveredTargetIdx + 2) * 5} min después."
                     recoveredEntryIdx >= 0 ->
-                        "Auditoría sin stop (NO altera ROJO): tras tocar invalidación, MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}%, volvió a entrada (+${(stopBarIndex + recoveredEntryIdx + 2) * 5} min) pero NO al objetivo."
+                        "Seguimiento sin stop (NO altera ROJO · reloj +${totalMinutes}m): MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}%, volvió a entrada (+${(stopBarIndex + recoveredEntryIdx + 2) * 5} min) pero aún NO al objetivo."
                     else ->
-                        "Auditoría sin stop (NO altera ROJO): en ${postStop.size} velas M5 extra NO recuperó la entrada (MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}%)."
+                        "Seguimiento sin stop (NO altera ROJO · reloj +${totalMinutes}m): tras ${postStop.size} velas M5 extra NO recuperó la entrada (MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}%)."
                 }
             }
             !hitTarget && !hitInvalidation && !ambiguous && afterWindow.isNotEmpty() -> {
-                val hitLater = afterWindow.any { b ->
+                val laterTargetIdx = afterWindow.indexOfFirst { b ->
                     if (folio.direction == SignalDirection.SHORT) b.low <= target else b.high >= target
                 }
-                if (hitLater) "Recuperación tardía fuera de la ventana original (+${horizonLimit * 5} min); no altera veredicto." else null
+                val laterMaxFav = afterWindow.maxOfOrNull { b ->
+                    if (folio.direction == SignalDirection.SHORT) entry - b.low else b.high - entry
+                } ?: 0.0
+                val laterMfePct = if (entry > 0.0) (laterMaxFav / entry) * 100.0 else 0.0
+                if (laterTargetIdx >= 0) {
+                    val atMin = (horizonLimit + laterTargetIdx + 1) * 5
+                    "Seguimiento posterior (reloj +${totalMinutes}m): SÍ alcanzó objetivo +${atMin} min después de vencer ventana (+${horizonLimit * 5}m); no altera veredicto."
+                } else {
+                    "Seguimiento posterior (reloj +${totalMinutes}m): aún sin objetivo tras +${horizonLimit * 5}m (MFE posterior ${"%.2f".format(java.util.Locale.US, laterMfePct)}%)."
+                }
             }
             else -> null
         }
 
         val (light, detail) = when {
             ambiguous -> OutcomeTrafficLight.BLANCO to
-                "Orden intravela indeterminado (ING-10): una misma vela tocó objetivo e invalidación. MFE ${"%.2f".format(mfePct)}% / MAE ${"%.2f".format(maePct)}%."
+                "Orden intravela indeterminado (ING-10 · reloj +${elapsedWindowMin}m): una vela tocó objetivo e invalidación. MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% / MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
             hitInvalidation -> OutcomeTrafficLight.ROJO to
-                "Protección primero (${window.size} velas M5). MFE ${"%.2f".format(mfePct)}% · MAE ${"%.2f".format(maePct)}%."
+                "Invalidación primero a +${(stopBarIndex + 1) * 5} min (${if (isLongTermSession) "largo plazo" else "rápida"}). MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% · MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
             hitTarget && hadSignificantDrawdown -> OutcomeTrafficLight.AMARILLO to
-                "Objetivo alcanzado tras retroceso (sobrevivió invalidación). MFE ${"%.2f".format(mfePct)}% · MAE ${"%.2f".format(maePct)}%."
+                "Objetivo alcanzado en +${hitMinutes} min tras retroceso (sostuvo sin invalidar). MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% · MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
             hitTarget -> OutcomeTrafficLight.VERDE to
-                "Objetivo alcanzado limpio en ${window.size} velas M5. MFE ${"%.2f".format(mfePct)}% · MAE ${"%.2f".format(maePct)}%."
+                "Objetivo alcanzado limpio en +${hitMinutes} min (${if (isLongTermSession) "sesión largo plazo" else "rápida"}). MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% · MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
             window.size < horizonLimit -> OutcomeTrafficLight.BLANCO to
-                "En curso (${window.size}/$horizonLimit M5 cerradas). MFE ${"%.2f".format(mfePct)}% · MAE ${"%.2f".format(maePct)}%."
+                if (isLongTermSession) {
+                    "Largo plazo en seguimiento · Reloj +${elapsedWindowMin} min (${window.size}/$horizonLimit M5). MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% · MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
+                } else {
+                    "En curso · Reloj +${elapsedWindowMin} min (${window.size}/$horizonLimit M5). MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% · MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
+                }
             else -> OutcomeTrafficLight.ROJO to
-                "Venció horizonte (${horizonLimit * 5} min) sin alcanzar objetivo. MFE ${"%.2f".format(mfePct)}% · MAE ${"%.2f".format(maePct)}%."
+                "Venció ventana (+${horizonLimit * 5} min) sin objetivo. MFE ${"%.2f".format(java.util.Locale.US, mfePct)}% · MAE ${"%.2f".format(java.util.Locale.US, maePct)}%."
         }
 
         return HorizonOutcomeEvaluation(
@@ -168,7 +203,8 @@ object HorizonVerifier {
             mfePct = mfePct,
             maePct = maePct,
             barsEvaluated = window.size,
-            isAmbiguousIntrabar = ambiguous
+            isAmbiguousIntrabar = ambiguous,
+            totalFollowUpMinutes = totalMinutes
         )
     }
 

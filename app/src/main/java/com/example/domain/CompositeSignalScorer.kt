@@ -54,7 +54,7 @@ object CompositeSignalScorer {
         total += alignedPts
         parts.add("MTF +$alignedPts/25")
 
-        // 2. Opening progression & 20m acceleration (0..15)
+        // 2. Opening progression & 20m acceleration (0..15) — penalizes late/overextended opening %
         val accelPts = if (trendSnapshot != null) {
             val dirSign = when (direction) {
                 SignalDirection.LONG -> 1.0
@@ -64,7 +64,14 @@ object CompositeSignalScorer {
             val retMatch = trendSnapshot.openReturnPct * dirSign
             val accMatch = (trendSnapshot.acceleration20mPp ?: 0.0) * dirSign
             var p = 0
-            if (retMatch >= 0.25) p += 8 else if (retMatch > 0.0) p += 4
+            if (retMatch in 0.15..3.20) {
+                p += 8
+            } else if (retMatch > 3.20) {
+                // Already extended vs open: partial credit only (caution against late chasing)
+                p += 4
+            } else if (retMatch > 0.0) {
+                p += 4
+            }
             if (accMatch >= 0.10) p += 7 else if (accMatch > 0.0) p += 3
             p.coerceIn(0, 15)
         } else 0

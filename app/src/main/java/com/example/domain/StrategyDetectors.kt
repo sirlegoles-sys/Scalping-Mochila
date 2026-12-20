@@ -73,6 +73,21 @@ data class M15CurveComparison(
 )
 
 /**
+ * Quantitative wick direction & length analysis for a single closed candle.
+ * Enforces Juan's core rule: a wick NEVER marks trend; long rejection wicks against the signal
+ * or wick-dominated dojis are rejected before emitting any alert.
+ */
+data class CandleWickAnalysis(
+    val bodyRatio: Double,
+    val rejectionWickRatio: Double,
+    val supportWickRatio: Double,
+    val rejectionToBody: Double,
+    val isDirectionalBody: Boolean,
+    val isWickTrap: Boolean,
+    val label: String
+)
+
+/**
  * Deterministic quantitative detectors implementing Motors #1..#8 and ING-03 / ING-07 guards.
  * Strictly zero LLM calls, zero RSI/stochastic substitution for Motor #5,
  * zero squeeze/lag substitution for Motor #6, strictly closed candles only.
@@ -118,8 +133,55 @@ object StrategyDetectors {
     }
 
     /**
+     * Analyzes candle body dominance, rejection wick direction/length, and support wick.
+     * - LONG: upper wick = rejection against move; lower wick = support/defense.
+     * - SHORT: lower wick = rejection against move; upper wick = support/defense.
+     * Any candle with body < 42% of range, rejection wick > 28% of range, or rejection > 65% of body
+     * is classified as a wick trap (NOT a valid trend/entry candle).
+     */
+    fun analyzeCandleWick(bar: MarketBar, direction: SignalDirection): CandleWickAnalysis {
+        val totalRange = bar.high - bar.low
+        if (totalRange <= 0.0 || direction == SignalDirection.NEUTRAL) {
+            return CandleWickAnalysis(0.0, 1.0, 0.0, Double.POSITIVE_INFINITY, false, true, "vela plana")
+        }
+        val body = abs(bar.close - bar.open)
+        val upperWick = (bar.high - maxOf(bar.open, bar.close)).coerceAtLeast(0.0)
+        val lowerWick = (minOf(bar.open, bar.close) - bar.low).coerceAtLeast(0.0)
+
+        val isDir = when (direction) {
+            SignalDirection.LONG -> bar.close > bar.open
+            SignalDirection.SHORT -> bar.close < bar.open
+            SignalDirection.NEUTRAL -> false
+        }
+        val rejectionWick = if (direction == SignalDirection.LONG) upperWick else lowerWick
+        val supportWick = if (direction == SignalDirection.LONG) lowerWick else upperWick
+
+        val bodyRatio = body / totalRange
+        val rejectionRatio = rejectionWick / totalRange
+        val supportRatio = supportWick / totalRange
+        val rejToBody = if (body > 0.0) rejectionWick / body else Double.POSITIVE_INFINITY
+
+        val isTrap = !isDir || bodyRatio < 0.42 || rejectionRatio > 0.28 || rejToBody > 0.65
+        val label = "cuerpo ${"%.0f".format(Locale.US, bodyRatio * 100.0)}% · mecha rechazo ${"%.0f".format(Locale.US, rejectionRatio * 100.0)}%"
+        return CandleWickAnalysis(
+            bodyRatio = bodyRatio,
+            rejectionWickRatio = rejectionRatio,
+            supportWickRatio = supportRatio,
+            rejectionToBody = rejToBody,
+            isDirectionalBody = isDir,
+            isWickTrap = isTrap,
+            label = label
+        )
+    }
+
+    private fun hasCleanDirectionalBody(bar: MarketBar, direction: SignalDirection): Boolean =
+        !analyzeCandleWick(bar, direction).isWickTrap
+
+    /**
      * Motor #1 / #2: Freezes prior floor/ceiling BEFORE the breakout bar.
-     * Wick-only penetration does NOT validate breakout; only closed body beyond frozen extreme.
+     * Requires 2 consecutive directional BODY closes beyond the level (wicks NEVER trigger breakout),
+     * strict continuation on bar 2, clean directional body without rejection wick, and early entry
+     * (extension <= 0.75× range so alerts NEVER arrive late).
      */
     fun detectMotor1Breakout(closedM5: List<MarketBar>): EngineDetection? {
         if (closedM5.size < 14 || closedM5.any { !it.isClosed }) return null
@@ -131,9 +193,35 @@ object StrategyDetectors {
         val ceiling = referenceWindow.maxOf { it.high }
         val range = ceiling - floor
         if (range <= 0.0) return null
+        val avgBarRange = referenceWindow.map { it.high - it.low }.average().coerceAtLeast(1e-9)
 
-        val brokeUp = prevBar.close > ceiling && lastBar.close > ceiling
-        val brokeDown = prevBar.close < floor && lastBar.close < floor
+        val prevLongWick = analyzeCandleWick(prevBar, SignalDirection.LONG)
+        val lastLongWick = analyzeCandleWick(lastBar, SignalDirection.LONG)
+        val prevShortWick = analyzeCandleWick(prevBar, SignalDirection.SHORT)
+        val lastShortWick = analyzeCandleWick(lastBar, SignalDirection.SHORT)
+
+        val twoBarMoveUp = lastBar.close - prevBar.open
+        val twoBarMoveDown = prevBar.open - lastBar.close
+
+        val brokeUp = prevBar.close > ceiling &&
+            lastBar.close > ceiling &&
+            lastBar.close > prevBar.close &&
+            prevLongWick.isDirectionalBody &&
+            prevLongWick.bodyRatio >= 0.35 &&
+            prevLongWick.rejectionWickRatio <= 0.35 &&
+            !lastLongWick.isWickTrap &&
+            (lastBar.close - ceiling) <= range * 0.75 &&
+            twoBarMoveUp <= avgBarRange * 2.8
+
+        val brokeDown = prevBar.close < floor &&
+            lastBar.close < floor &&
+            lastBar.close < prevBar.close &&
+            prevShortWick.isDirectionalBody &&
+            prevShortWick.bodyRatio >= 0.35 &&
+            prevShortWick.rejectionWickRatio <= 0.35 &&
+            !lastShortWick.isWickTrap &&
+            (floor - lastBar.close) <= range * 0.75 &&
+            twoBarMoveDown <= avgBarRange * 2.8
 
         return when {
             brokeUp -> EngineDetection(
@@ -146,7 +234,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = lastBar.close,
                 invalidationPrice = ceiling - range * 0.25,
-                ruleSummary = "Motor #1/#2: 2 cierres M5 consecutivos sobre techo congelado (no mecha aislada)."
+                ruleSummary = "Motor #1/#2: 2 cierres M5 crecientes a tiempo sobre techo (${lastLongWick.label})."
             )
             brokeDown -> EngineDetection(
                 engineId = 1,
@@ -158,7 +246,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = lastBar.close,
                 invalidationPrice = floor + range * 0.25,
-                ruleSummary = "Motor #1/#2: 2 cierres M5 consecutivos bajo piso congelado (reingreso invalida)."
+                ruleSummary = "Motor #1/#2: 2 cierres M5 decrecientes a tiempo bajo piso (${lastShortWick.label})."
             )
             else -> null
         }
@@ -166,8 +254,8 @@ object StrategyDetectors {
 
     /**
      * Liquidity Sweep (#11 original / #7 de vista, component of #1):
-     * Price sweeps outside the frozen floor/ceiling, closes back INSIDE, and prints a recovery M5 close.
-     * Never equates a wick alone with executed stop orders.
+     * Price sweeps outside the frozen floor/ceiling with a real rejection tail, closes back INSIDE,
+     * and prints a clean early recovery M5 body (<= 62% of range consumed, never late).
      */
     fun detectLiquiditySweep11(closedM5: List<MarketBar>): EngineDetection? {
         if (closedM5.size < 14 || closedM5.any { !it.isClosed }) return null
@@ -180,10 +268,28 @@ object StrategyDetectors {
         val range = ceiling - floor
         if (range <= 0.0) return null
 
-        val sweptBelowAndRecovered = sweepBar.low < floor && sweepBar.close > floor &&
-            confirmBar.close > sweepBar.close && confirmBar.close > floor
-        val sweptAboveAndRecovered = sweepBar.high > ceiling && sweepBar.close < ceiling &&
-            confirmBar.close < sweepBar.close && confirmBar.close < ceiling
+        val sweepRange = (sweepBar.high - sweepBar.low).coerceAtLeast(1e-9)
+        val lowerSweepTail = (minOf(sweepBar.open, sweepBar.close) - sweepBar.low) / sweepRange
+        val upperSweepTail = (sweepBar.high - maxOf(sweepBar.open, sweepBar.close)) / sweepRange
+
+        val longWick = analyzeCandleWick(confirmBar, SignalDirection.LONG)
+        val shortWick = analyzeCandleWick(confirmBar, SignalDirection.SHORT)
+
+        val sweptBelowAndRecovered = sweepBar.low < floor &&
+            sweepBar.close > floor &&
+            lowerSweepTail >= 0.25 &&
+            confirmBar.close > sweepBar.close &&
+            confirmBar.close > floor &&
+            !longWick.isWickTrap &&
+            confirmBar.close <= floor + range * 0.62
+
+        val sweptAboveAndRecovered = sweepBar.high > ceiling &&
+            sweepBar.close < ceiling &&
+            upperSweepTail >= 0.25 &&
+            confirmBar.close < sweepBar.close &&
+            confirmBar.close < ceiling &&
+            !shortWick.isWickTrap &&
+            confirmBar.close >= ceiling - range * 0.62
 
         return when {
             sweptBelowAndRecovered -> EngineDetection(
@@ -196,7 +302,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = confirmBar.close,
                 invalidationPrice = sweepBar.low - range * 0.05,
-                ruleSummary = "Barrido #11: excursión bajo piso congelado + cierre dentro + vela M5 de confirmación alcista."
+                ruleSummary = "Barrido #11 temprano: mecha bajo piso (${"%.0f".format(Locale.US, lowerSweepTail * 100)}%) + recuperación (${longWick.label})."
             )
             sweptAboveAndRecovered -> EngineDetection(
                 engineId = 1,
@@ -208,7 +314,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = confirmBar.close,
                 invalidationPrice = sweepBar.high + range * 0.05,
-                ruleSummary = "Barrido #11: excursión sobre techo congelado + cierre dentro + vela M5 de confirmación bajista."
+                ruleSummary = "Barrido #11 temprano: mecha sobre techo (${"%.0f".format(Locale.US, upperSweepTail * 100)}%) + giro (${shortWick.label})."
             )
             else -> null
         }
@@ -216,7 +322,8 @@ object StrategyDetectors {
 
     /**
      * Motor #8 (Opening Range Breakout prototype):
-     * Freezes first 3 closed M5 bars of the available window (15 min) and checks closed breakout + volume.
+     * Freezes first 3 closed M5 bars of the available window (15 min) and checks fresh closed breakout
+     * with clean directional body, volume confirmation, and strict anti-late cap (<= 0.70× ORB span).
      */
     fun detectMotor8OpeningRangeBreakout(closedM5: List<MarketBar>): EngineDetection? {
         if (closedM5.size < 10 || closedM5.any { !it.isClosed }) return null
@@ -230,9 +337,28 @@ object StrategyDetectors {
         val prev = closedM5[closedM5.size - 2]
         val last = closedM5.last()
         val orbVolOk = last.volume > avgVol * 1.1
+        val lastBarSpan = last.high - last.low
+        val longWick = analyzeCandleWick(last, SignalDirection.LONG)
+        val shortWick = analyzeCandleWick(last, SignalDirection.SHORT)
+
+        val orbLong = prev.close <= orbHigh &&
+            last.close > orbHigh &&
+            last.close > prev.close &&
+            orbVolOk &&
+            !longWick.isWickTrap &&
+            (last.close - orbHigh) <= orbSpan * 0.70 &&
+            lastBarSpan <= orbSpan * 1.15
+
+        val orbShort = prev.close >= orbLow &&
+            last.close < orbLow &&
+            last.close < prev.close &&
+            orbVolOk &&
+            !shortWick.isWickTrap &&
+            (orbLow - last.close) <= orbSpan * 0.70 &&
+            lastBarSpan <= orbSpan * 1.15
 
         return when {
-            prev.close <= orbHigh && last.close > orbHigh && orbVolOk -> EngineDetection(
+            orbLong -> EngineDetection(
                 engineId = 8,
                 familyId = 8,
                 strategyName = "Ruptura de apertura ORB (#8)",
@@ -242,9 +368,9 @@ object StrategyDetectors {
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbHigh - orbSpan * 0.35,
-                ruleSummary = "Motor #8 ORB: cierre M5 sobre rango inicial (3×M5) + volumen ${"%.2f".format(last.volume / avgVol)}×."
+                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 sobre rango inicial (${longWick.label}) · vol ${"%.2f".format(Locale.US, last.volume / avgVol)}×."
             )
-            prev.close >= orbLow && last.close < orbLow && orbVolOk -> EngineDetection(
+            orbShort -> EngineDetection(
                 engineId = 8,
                 familyId = 8,
                 strategyName = "Ruptura de apertura ORB (#8)",
@@ -254,14 +380,15 @@ object StrategyDetectors {
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbLow + orbSpan * 0.35,
-                ruleSummary = "Motor #8 ORB: cierre M5 bajo rango inicial (3×M5) + volumen ${"%.2f".format(last.volume / avgVol)}×."
+                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 bajo rango inicial (${shortWick.label}) · vol ${"%.2f".format(Locale.US, last.volume / avgVol)}×."
             )
             else -> null
         }
     }
 
     /**
-     * Motor #3: Impulse with sustained directional closes and strictly above-average comparable volume.
+     * Motor #3: Early impulse with sustained directional bodies, above-average volume,
+     * zero rejection-wick traps, and upper bound (<= 2.8× avgRange) to prevent chasing late spikes.
      */
     fun detectMotor3Impulse(closedM5: List<MarketBar>): EngineDetection? {
         if (closedM5.size < 14 || closedM5.any { !it.isClosed }) return null
@@ -275,12 +402,22 @@ object StrategyDetectors {
         val ceiling = baseline.maxOf { it.high }
         val avgRange = baseline.map { it.high - it.low }.average().coerceAtLeast(1e-9)
 
-        val strongBull = b1.close > b1.open && b2.close > b2.open &&
+        val w1Long = analyzeCandleWick(b1, SignalDirection.LONG)
+        val w2Long = analyzeCandleWick(b2, SignalDirection.LONG)
+        val w1Short = analyzeCandleWick(b1, SignalDirection.SHORT)
+        val w2Short = analyzeCandleWick(b2, SignalDirection.SHORT)
+
+        val bullMove = b2.close - b1.open
+        val bearMove = b1.open - b2.close
+
+        val strongBull = w1Long.isDirectionalBody && w1Long.bodyRatio >= 0.38 && w1Long.rejectionWickRatio <= 0.32 &&
+            !w2Long.isWickTrap &&
             b2.close > b1.close && b2.volume > avgVol * 1.15 &&
-            (b2.close - b1.open) > avgRange * 1.05
-        val strongBear = b1.close < b1.open && b2.close < b2.open &&
+            bullMove > avgRange * 1.05 && bullMove <= avgRange * 2.8
+        val strongBear = w1Short.isDirectionalBody && w1Short.bodyRatio >= 0.38 && w1Short.rejectionWickRatio <= 0.32 &&
+            !w2Short.isWickTrap &&
             b2.close < b1.close && b2.volume > avgVol * 1.15 &&
-            (b1.open - b2.close) > avgRange * 1.05
+            bearMove > avgRange * 1.05 && bearMove <= avgRange * 2.8
 
         return when {
             strongBull -> EngineDetection(
@@ -293,7 +430,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b1.low,
-                ruleSummary = "Motor #3: Progresión alcista en 2 velas M5 cerradas + volumen ${"%.2f".format(b2.volume / avgVol)}× sobre media."
+                ruleSummary = "Motor #3 temprano: 2 velas M5 verdes firmes (${w2Long.label}) + vol ${"%.2f".format(Locale.US, b2.volume / avgVol)}×."
             )
             strongBear -> EngineDetection(
                 engineId = 3,
@@ -305,56 +442,261 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b1.high,
-                ruleSummary = "Motor #3: Progresión bajista en 2 velas M5 cerradas + volumen ${"%.2f".format(b2.volume / avgVol)}× sobre media."
+                ruleSummary = "Motor #3 temprano: 2 velas M5 rojas firmes (${w2Short.label}) + vol ${"%.2f".format(Locale.US, b2.volume / avgVol)}×."
             )
             else -> null
         }
     }
 
     /**
-     * Motor #4: Session Trend evaluating aggregated closed M5 -> M15 alignment (never partial bars).
+     * Motor #3b — Confirmed 3-bar structural trend reversal:
+     * Requires ALL 3 candles to have clean directional bodies (never wick spikes!),
+     * stepping lows/highs, reclaiming the recent 6-bar body structure with volume support
+     * and >= 25% room left before ceiling/floor (never late).
+     * Additionally gated in evaluateAllLiveDetectorsToFolios against M15/H1 & opening %
+     * so a short countertrend bounce NEVER masquerades as a new trend!
      */
-    fun detectMotor4SessionTrend(closedM5: List<MarketBar>): EngineDetection? {
-        if (closedM5.size < 18 || closedM5.any { !it.isClosed }) return null
-        val blocks = closedM5.takeLast(18).chunked(3).filter { it.size == 3 }
-        if (blocks.size < 4) return null
+    fun detectConfirmedReversalTrend3(closedM5: List<MarketBar>): EngineDetection? {
+        if (closedM5.size < 14 || closedM5.any { !it.isClosed }) return null
+        val prior = closedM5.dropLast(3).takeLast(9)
+        val b0 = closedM5[closedM5.size - 3]
+        val b1 = closedM5[closedM5.size - 2]
+        val b2 = closedM5.last()
+
+        val floor = minOf(prior.minOf { it.low }, b0.low)
+        val ceiling = maxOf(prior.maxOf { it.high }, b0.high)
+        val span = ceiling - floor
+        if (span <= 0.0) return null
+
+        val recentPrior = prior.takeLast(6)
+        val priorBodyHigh = recentPrior.maxOf { maxOf(it.open, it.close) }
+        val priorBodyLow = recentPrior.minOf { minOf(it.open, it.close) }
+        val priorAvgVol = prior.map { it.volume }.average().coerceAtLeast(1e-9)
+        val revAvgVol = (b1.volume + b2.volume) / 2.0
+
+        val priorWasDown = prior.last().close < prior.first().open
+        val priorWasUp = prior.last().close > prior.first().open
+
+        val g0 = analyzeCandleWick(b0, SignalDirection.LONG)
+        val g1 = analyzeCandleWick(b1, SignalDirection.LONG)
+        val g2 = analyzeCandleWick(b2, SignalDirection.LONG)
+        val r0 = analyzeCandleWick(b0, SignalDirection.SHORT)
+        val r1 = analyzeCandleWick(b1, SignalDirection.SHORT)
+        val r2 = analyzeCandleWick(b2, SignalDirection.SHORT)
+
+        val threeConfirmedGreens = priorWasDown &&
+            !g0.isWickTrap && !g1.isWickTrap && !g2.isWickTrap &&
+            b1.close > b0.close && b2.close > b1.close &&
+            b1.low >= b0.low && b2.low >= b1.low &&
+            b2.close >= priorBodyHigh &&
+            b2.close <= ceiling - span * 0.25 &&
+            revAvgVol >= priorAvgVol * 0.90
+
+        val threeConfirmedReds = priorWasUp &&
+            !r0.isWickTrap && !r1.isWickTrap && !r2.isWickTrap &&
+            b1.close < b0.close && b2.close < b1.close &&
+            b1.high <= b0.high && b2.high <= b1.high &&
+            b2.close <= priorBodyLow &&
+            b2.close >= floor + span * 0.25 &&
+            revAvgVol >= priorAvgVol * 0.90
+
+        return when {
+            threeConfirmedGreens -> EngineDetection(
+                engineId = 3,
+                familyId = 31,
+                strategyName = "Giro confirmado al alza (#3)",
+                detectorKey = "TREND_REVERSAL_3BARS",
+                direction = SignalDirection.LONG,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = b2.close,
+                invalidationPrice = minOf(b0.low, b1.low),
+                ruleSummary = "Giro #3 estructural: 3 cuerpos M5 verdes crecientes venciendo techo previo (${g2.label})."
+            )
+            threeConfirmedReds -> EngineDetection(
+                engineId = 3,
+                familyId = 31,
+                strategyName = "Giro confirmado a la baja (#3)",
+                detectorKey = "TREND_REVERSAL_3BARS",
+                direction = SignalDirection.SHORT,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = b2.close,
+                invalidationPrice = maxOf(b0.high, b1.high),
+                ruleSummary = "Giro #3 estructural: 3 cuerpos M5 rojos decrecientes rompiendo piso previo (${r2.label})."
+            )
+            else -> null
+        }
+    }
+
+    /**
+     * Motor #4 — Long-Term Session Trend (30m -> 45m -> 60m -> 120m -> full session/day):
+     * Evaluates progressive Opening-% Staircase (e.g. +0.5% -> +0.8% -> +0.9% -> +1.3% -> +1.2% -> +1.6% -> +1.9%)
+     * combined with M15 body progression and clean M5 continuation (zero rejection wick traps, zero climax spikes).
+     * Never cut at 30 minutes and never capped by short-term breakout % limits!
+     */
+    fun detectMotor4SessionTrend(
+        closedM5: List<MarketBar>,
+        trendSnapshot: IntradayTrendSnapshot? = null
+    ): EngineDetection? {
+        if (closedM5.size < 9 || closedM5.any { !it.isClosed }) return null
+        val snapshot = trendSnapshot ?: IntradayTrendAnalyzer.analyze(
+            symbol = closedM5.last().symbol,
+            closedM5 = closedM5,
+            closedM1 = emptyList()
+        )
+
+        val window = closedM5.takeLast(minOf(closedM5.size, 24)) // up to 120 min M5 structure
+        val blocks = window.chunked(3).filter { it.size == 3 }
+        if (blocks.size < 3) return null
 
         val m15Closes = blocks.map { it.last().close }
         val risingM15 = m15Closes.zipWithNext().count { (a, b) -> b > a }
         val fallingM15 = m15Closes.zipWithNext().count { (a, b) -> b < a }
-        val floor = closedM5.takeLast(18).minOf { it.low }
-        val ceiling = closedM5.takeLast(18).maxOf { it.high }
+        val totalM15Steps = (m15Closes.size - 1).coerceAtLeast(1)
+        val latestM15Up = m15Closes.last() > m15Closes[m15Closes.size - 2]
+        val latestM15Down = m15Closes.last() < m15Closes[m15Closes.size - 2]
+
+        val floor = window.minOf { it.low }
+        val ceiling = window.maxOf { it.high }
+        val prev = closedM5[closedM5.size - 2]
         val last = closedM5.last()
-        val firstOpen = closedM5.takeLast(18).first().open
+        val firstOpen = snapshot?.openAnchorPrice ?: window.first().open
         val netMove = last.close - firstOpen
         val pctMove = if (firstOpen > 0.0) abs(netMove) / firstOpen * 100.0 else 0.0
+        val avgRange = window.dropLast(1).map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val isClimaxBar = (last.high - last.low) > avgRange * 2.5
 
-        if (pctMove < 0.12) return null
+        val isFx = last.basket == BasketBlock.TRAD_10
+        val minSessionPct = if (isFx) 0.10 else 0.25
+        if (pctMove < minSessionPct || isClimaxBar) return null
+
+        val longWick = analyzeCandleWick(last, SignalDirection.LONG)
+        val shortWick = analyzeCandleWick(last, SignalDirection.SHORT)
+        val lastBarConfirmsUp = !longWick.isWickTrap && last.close >= prev.close
+        val lastBarConfirmsDown = !shortWick.isWickTrap && last.close <= prev.close
+
+        // Two valid paths to confirm a real long-term session trend:
+        // A) Progressive Opening-% Staircase (30m..120m+ from open with shallow pullbacks + M15 alignment)
+        // B) Strong M15 structural majority (>= 70% of M15 legs aligned, min 4 blocks = 60m+)
+        val staircaseUp = snapshot?.staircaseBias == TrendBias.ALCISTA
+        val staircaseDown = snapshot?.staircaseBias == TrendBias.BAJISTA
+        val classicM15Up = blocks.size >= 4 && risingM15.toDouble() / totalM15Steps >= 0.70
+        val classicM15Down = blocks.size >= 4 && fallingM15.toDouble() / totalM15Steps >= 0.70
+
+        val ladderNote = snapshot?.openingLadderLabel?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        // Structural session invalidation: lowest low / highest high of last 2 M15 blocks (survives normal M5 breathers!)
+        val prevTwoM15 = blocks.takeLast(2).flatten()
 
         return when {
-            risingM15 >= 4 && netMove > 0.0 -> EngineDetection(
+            (staircaseUp || classicM15Up) && netMove > 0.0 && latestM15Up && lastBarConfirmsUp -> EngineDetection(
                 engineId = 4,
                 familyId = 4,
-                strategyName = "Tendencia de sesión (#4)",
+                strategyName = "Tendencia largo plazo (#4)",
                 detectorKey = "SESSION_TREND_M5_M15",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
-                invalidationPrice = blocks[blocks.size - 2].minOf { it.low },
-                ruleSummary = "Motor #4: $risingM15/${m15Closes.size - 1} tramos M15 cerrados al alza (+${"%.2f".format(pctMove)}%)."
+                invalidationPrice = prevTwoM15.minOf { it.low },
+                ruleSummary = "Motor #4 (largo plazo): $risingM15/$totalM15Steps M15 al alza (+${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${longWick.label}."
             )
-            fallingM15 >= 4 && netMove < 0.0 -> EngineDetection(
+            (staircaseDown || classicM15Down) && netMove < 0.0 && latestM15Down && lastBarConfirmsDown -> EngineDetection(
                 engineId = 4,
                 familyId = 4,
-                strategyName = "Tendencia de sesión (#4)",
+                strategyName = "Tendencia largo plazo (#4)",
                 detectorKey = "SESSION_TREND_M5_M15",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
-                invalidationPrice = blocks[blocks.size - 2].maxOf { it.high },
-                ruleSummary = "Motor #4: $fallingM15/${m15Closes.size - 1} tramos M15 cerrados a la baja (-${"%.2f".format(pctMove)}%)."
+                invalidationPrice = prevTwoM15.maxOf { it.high },
+                ruleSummary = "Motor #4 (largo plazo): $fallingM15/$totalM15Steps M15 a la baja (-${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${shortWick.label}."
+            )
+            else -> null
+        }
+    }
+
+    /**
+     * Motor #4b — Slow Rising-Floor / Falling-Ceiling Accumulation Trend ("Piso ascendente / Techo descendente"):
+     * Catches gradual lateralized upward/downward grinds after a rebound (sube-baja-sube where each M15 body
+     * floor steps strictly higher and NEVER revisits the old negative/bottom floor!), even if daily opening %
+     * is still recovering from an earlier drop. Strictly body-based (zero wick traps) and requires 4 full M15
+     * blocks (60 min) so short 5-minute countertrend bounces NEVER trigger it!
+     */
+    fun detectRisingFloorGrindTrend4b(closedM5: List<MarketBar>): EngineDetection? {
+        if (closedM5.size < 12 || closedM5.any { !it.isClosed }) return null
+        val window = closedM5.takeLast(12) // 4 exact M15 blocks = 60 min of gradual structure
+        val blocks = window.chunked(3).filter { it.size == 3 }
+        if (blocks.size < 4) return null
+
+        val bodyLows = blocks.map { blk -> blk.minOf { minOf(it.open, it.close) } }
+        val bodyHighs = blocks.map { blk -> blk.maxOf { maxOf(it.open, it.close) } }
+        val wickLows = blocks.map { blk -> blk.minOf { it.low } }
+        val wickHighs = blocks.map { blk -> blk.maxOf { it.high } }
+        val m15Closes = blocks.map { it.last().close }
+
+        val last = window.last()
+        val floor = window.minOf { it.low }
+        val ceiling = window.maxOf { it.high }
+        val avgRange = window.dropLast(1).map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        if ((last.high - last.low) > avgRange * 2.4) return null // no climax spikes
+
+        val isFx = last.basket == BasketBlock.TRAD_10
+        val minGrindPct = if (isFx) 0.06 else 0.14
+        val maxGrindPct = if (isFx) 0.85 else 2.40
+
+        val riseFromFloorPct = if (bodyLows[0] > 0.0) (last.close - bodyLows[0]) / bodyLows[0] * 100.0 else 0.0
+        val dropFromCeilPct = if (bodyHighs[0] > 0.0) (bodyHighs[0] - last.close) / bodyHighs[0] * 100.0 else 0.0
+
+        val longWick = analyzeCandleWick(last, SignalDirection.LONG)
+        val shortWick = analyzeCandleWick(last, SignalDirection.SHORT)
+
+        // Rising floor: each M15 body floor steps higher, wicks stopped revisiting initial floor,
+        // latest M15 closed higher, and latest M5 confirms with a clean green body (no wick trap).
+        val risingFloor = bodyLows[1] >= bodyLows[0] &&
+            bodyLows[2] > bodyLows[1] &&
+            bodyLows[3] > bodyLows[2] &&
+            wickLows[3] > wickLows[0] &&
+            m15Closes[3] > m15Closes[2] &&
+            m15Closes[3] > m15Closes[0] &&
+            riseFromFloorPct in minGrindPct..maxGrindPct &&
+            !longWick.isWickTrap
+
+        // Falling ceiling (symmetric slow distribution)
+        val fallingCeiling = bodyHighs[1] <= bodyHighs[0] &&
+            bodyHighs[2] < bodyHighs[1] &&
+            bodyHighs[3] < bodyHighs[2] &&
+            wickHighs[3] < wickHighs[0] &&
+            m15Closes[3] < m15Closes[2] &&
+            m15Closes[3] < m15Closes[0] &&
+            dropFromCeilPct in minGrindPct..maxGrindPct &&
+            !shortWick.isWickTrap
+
+        return when {
+            risingFloor -> EngineDetection(
+                engineId = 4,
+                familyId = 41,
+                strategyName = "Piso ascendente lento (#4)",
+                detectorKey = "RISING_FLOOR_GRIND_M15",
+                direction = SignalDirection.LONG,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = minOf(wickLows[1], wickLows[2]),
+                ruleSummary = "Motor #4 Piso ascendente (60m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
+            )
+            fallingCeiling -> EngineDetection(
+                engineId = 4,
+                familyId = 41,
+                strategyName = "Techo descendente lento (#4)",
+                detectorKey = "RISING_FLOOR_GRIND_M15",
+                direction = SignalDirection.SHORT,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = maxOf(wickHighs[1], wickHighs[2]),
+                ruleSummary = "Motor #4 Techo descendente (60m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
             )
             else -> null
         }
@@ -363,8 +705,9 @@ object StrategyDetectors {
     /**
      * Motor #5 (PROTECTED — ERR-03 / ING-07):
      * Strict valley/range zigzag detector between the SAME frozen floor and ceiling.
-     * Requires at least 2 alternating edge visits (touch floor + touch ceiling) and
-     * 2 consecutive advancing closed M5 bars rebounding inside the range.
+     * Requires at least 2 alternating edge visits (touch floor + touch ceiling),
+     * 2 consecutive advancing closed M5 bars rebounding inside the range, clean body without
+     * rejection wick trap, and early room inside the range (<= 58% consumed, never late!).
      * ZERO RSI, ZERO Stochastic, ZERO Bollinger/Keltner Squeeze.
      */
     fun detectMotor5RangeVolatility(closedM5: List<MarketBar>): EngineDetection? {
@@ -404,8 +747,20 @@ object StrategyDetectors {
         // Price must still be INSIDE the frozen range (breakout invalidates range!)
         if (b2.close >= ceiling || b2.close <= floor) return null
 
-        val reboundFromFloor = b1.low <= floor + edgeTol * 1.4 && b2.close > b1.close && b1.close > b1.open && b2.close > b2.open
-        val reboundFromCeil = b1.high >= ceiling - edgeTol * 1.4 && b2.close < b1.close && b1.close < b1.open && b2.close < b2.open
+        val w2Long = analyzeCandleWick(b2, SignalDirection.LONG)
+        val w2Short = analyzeCandleWick(b2, SignalDirection.SHORT)
+
+        val reboundFromFloor = b1.low <= floor + edgeTol * 1.4 &&
+            b2.close > b1.close &&
+            b1.close > b1.open &&
+            !w2Long.isWickTrap &&
+            b2.close <= floor + width * 0.58
+
+        val reboundFromCeil = b1.high >= ceiling - edgeTol * 1.4 &&
+            b2.close < b1.close &&
+            b1.close < b1.open &&
+            !w2Short.isWickTrap &&
+            b2.close >= ceiling - width * 0.58
 
         return when {
             reboundFromFloor -> EngineDetection(
@@ -418,9 +773,8 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = floor - width * 0.12,
-                ruleSummary = "Motor #5 (sin RSI): $alternations alternancias en valle (${"%.2f".format(bandPct)}%) + 2 cierres M5 rebotando desde piso.",
-                isProtectedContract = true
-            )
+                ruleSummary = "Motor #5 (sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + rebote temprano (${w2Long.label})."
+            ).copy(isProtectedContract = true)
             reboundFromCeil -> EngineDetection(
                 engineId = 5,
                 familyId = 5,
@@ -431,9 +785,8 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = ceiling + width * 0.12,
-                ruleSummary = "Motor #5 (sin RSI): $alternations alternancias en valle (${"%.2f".format(bandPct)}%) + 2 cierres M5 girando desde techo.",
-                isProtectedContract = true
-            )
+                ruleSummary = "Motor #5 (sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + giro temprano (${w2Short.label})."
+            ).copy(isProtectedContract = true)
             else -> null
         }
     }
@@ -510,8 +863,12 @@ object StrategyDetectors {
         val floor = ref.minOf { it.low }
         val ceiling = ref.maxOf { it.high }
 
-        val panicReversal = zShock <= -2.6 && volRatio >= 1.8 && confirm.close > shock.close && confirm.close > shock.open
-        val bubbleReversal = zShock >= 2.6 && volRatio >= 1.8 && confirm.close < shock.close && confirm.close < shock.open
+        val panicReversal = zShock <= -2.6 && volRatio >= 1.8 &&
+            confirm.close > shock.close && confirm.close > shock.open &&
+            !analyzeCandleWick(confirm, SignalDirection.LONG).isWickTrap
+        val bubbleReversal = zShock >= 2.6 && volRatio >= 1.8 &&
+            confirm.close < shock.close && confirm.close < shock.open &&
+            !analyzeCandleWick(confirm, SignalDirection.SHORT).isWickTrap
         val macroTag = if (macroLevel == MacroRiskLevel.ALTA_VOLATILIDAD) " · Macro ALTA VOL." else ""
 
         return when {
@@ -678,18 +1035,127 @@ object StrategyDetectors {
         if (!policy.isSelectedForIntraday || policy.circuitBreakerOpen) return emptyList()
         if (closedM5.size < 14) return emptyList()
 
-        val detections = listOfNotNull(
+        val effectiveTrend = trendSnapshot ?: IntradayTrendAnalyzer.analyze(
+            symbol = policy.symbol,
+            closedM5 = closedM5,
+            closedM1 = closedM1
+        )
+
+        val rawDetections = listOfNotNull(
             detectMotor5RangeVolatility(closedM5),
             detectLiquiditySweep11(closedM5),
             detectMotor1Breakout(closedM5),
             detectMotor8OpeningRangeBreakout(closedM5),
             detectMotor3Impulse(closedM5),
-            detectMotor4SessionTrend(closedM5),
+            detectConfirmedReversalTrend3(closedM5),
+            detectMotor4SessionTrend(closedM5, effectiveTrend),
+            detectRisingFloorGrindTrend4b(closedM5),
             detectMacroShockExhaustion15(closedM5, macroLevel)
         )
+        if (rawDetections.isEmpty()) return emptyList()
+
+        // =========================================================================
+        // GLOBAL ANTI-WICK-TRAP, MULTI-TIMEFRAME CONFRONTATION & OPENING-% TIMING GATE
+        // Enforces Juan's rules:
+        // 1) A wick NEVER marks trend: reject wick traps / long rejection wicks on lastM5.
+        // 2) Confront M5 vs M15 vs H1: a countertrend M5 bounce against M15/H1 is NOT a trend!
+        // 3) Opening-% & Anti-Late guard for rapid scalps; all-day progression allowed for #4!
+        // =========================================================================
+        val prevM5 = closedM5[closedM5.size - 2]
+        val lastM5 = closedM5.last()
+        val twoConfirmedGreens = prevM5.close > prevM5.open && lastM5.close > lastM5.open && lastM5.close > prevM5.close
+        val twoConfirmedReds = prevM5.close < prevM5.open && lastM5.close < lastM5.open && lastM5.close < prevM5.close
+
+        val m15Bias = effectiveTrend?.m15Bias ?: TrendBias.SIN_DATOS
+        val h1Bias = effectiveTrend?.h1Bias ?: TrendBias.SIN_DATOS
+        val openPct = effectiveTrend?.openReturnPct ?: run {
+            val open0 = closedM5.first().open.takeIf { it > 0.0 } ?: lastM5.open
+            if (open0 > 0.0) (lastM5.close - open0) / open0 * 100.0 else 0.0
+        }
+
+        val isFx = policy.basket == BasketBlock.TRAD_10
+        val maxOpenExtPct = if (isFx) 0.95 else 3.20
+        val oppositeOpenTrendThreshold = if (isFx) 0.25 else 0.80
+        val waterfallOpenThreshold = if (isFx) 0.55 else 1.80
+
+        val baselineBars = closedM5.dropLast(3).takeLast(12).ifEmpty { closedM5.dropLast(1) }
+        val avgBarPct = baselineBars.mapNotNull { b ->
+            if (b.open > 0.0) (b.high - b.low) / b.open * 100.0 else null
+        }.average().takeIf { !it.isNaN() && it > 0.0 } ?: 0.15
+        val bar3Ago = closedM5[(closedM5.size - 4).coerceAtLeast(0)]
+        val burst15mPct = if (bar3Ago.close > 0.0) {
+            (lastM5.close - bar3Ago.close) / bar3Ago.close * 100.0
+        } else 0.0
+
+        val detections = rawDetections.filter { det ->
+            val dir = det.direction
+            // 1) Never allow wick trap or opposite 2-bar body reversal
+            if (analyzeCandleWick(lastM5, dir).isWickTrap) return@filter false
+            if (dir == SignalDirection.SHORT && twoConfirmedGreens) return@filter false
+            if (dir == SignalDirection.LONG && twoConfirmedReds) return@filter false
+
+            val oppositeBias = if (dir == SignalDirection.LONG) TrendBias.BAJISTA else TrendBias.ALCISTA
+            val sameBias = if (dir == SignalDirection.LONG) TrendBias.ALCISTA else TrendBias.BAJISTA
+            val dirSign = if (dir == SignalDirection.LONG) 1.0 else -1.0
+            val openInDir = openPct * dirSign
+            val burstInDir = burst15mPct * dirSign
+
+            // 2) Anti-late vertical spike guard (never alert after an already exhausted 15-min spike)
+            val isShockEngine = det.engineId == 15
+            if (!isShockEngine && burstInDir > avgBarPct * 4.0) return@filter false
+
+            // 3) Multi-timeframe confrontation & Opening % discipline by strategy family
+            val isLongTermStaircase = det.engineId == 4 && det.familyId == 4
+            val isRisingFloorGrind = det.engineId == 4 && det.familyId == 41
+            val isRapidTrendOrBreakout = det.engineId == 8 ||
+                (det.engineId == 1 && det.familyId == 2) ||
+                (det.engineId == 3 && det.familyId == 3)
+            val isReversalTrend = det.engineId == 3 && det.familyId == 31
+            val isRangeOrSweep = det.engineId == 5 || (det.engineId == 1 && det.familyId == 11)
+
+            when {
+                isLongTermStaircase -> {
+                    // Long-term session trend (#4): MUST align with M15 and NOT fight H1 or opening direction,
+                    // but is NEVER killed by short-term breakout % caps because it can run all day!
+                    if (m15Bias == oppositeBias) return@filter false
+                    if (h1Bias == oppositeBias && m15Bias != sameBias) return@filter false
+                    if (openInDir <= 0.0) return@filter false
+                }
+                isRisingFloorGrind -> {
+                    // Post-rebound slow rising-floor / falling-ceiling trend (60m M15 structure):
+                    // Allowed even while daily opening % is still recovering from an earlier drop,
+                    // as long as M15 is NOT opposing the slow climb!
+                    if (m15Bias == oppositeBias) return@filter false
+                }
+                isRapidTrendOrBreakout -> {
+                    // Never mark rapid breakout/impulse against M15; never fight H1 unless M15 flipped cleanly
+                    if (m15Bias == oppositeBias) return@filter false
+                    if (h1Bias == oppositeBias && m15Bias != sameBias) return@filter false
+                    // Reject counter-opening bounce posing as trend
+                    if (openInDir <= -oppositeOpenTrendThreshold && m15Bias != sameBias) return@filter false
+                    // Reject late chasing once opening % is already overextended
+                    if (openInDir >= maxOpenExtPct) return@filter false
+                }
+                isReversalTrend -> {
+                    // Crucial: a mere M5 bounce against M15+H1 downtrend/uptrend is NOT a trend reversal!
+                    if (m15Bias == oppositeBias) return@filter false
+                    if (h1Bias == oppositeBias && openInDir <= -oppositeOpenTrendThreshold) return@filter false
+                    if (openInDir >= maxOpenExtPct) return@filter false
+                }
+                isRangeOrSweep -> {
+                    // Range/sweep setups may fade local swings, but never fight an accelerating waterfall
+                    if (m15Bias == oppositeBias && h1Bias == oppositeBias && openInDir <= -waterfallOpenThreshold) {
+                        return@filter false
+                    }
+                }
+            }
+            true
+        }
         if (detections.isEmpty()) return emptyList()
 
-        val lastM5 = closedM5.last()
+        val ladderShort = effectiveTrend?.openingLadderLabel?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+        val mtfAuditTag = "MTF M15=${m15Bias.label}/H1=${h1Bias.label} · Ap.${if (openPct >= 0.0) "+" else ""}${"%.2f".format(Locale.US, openPct)}%$ladderShort"
+
         val consistencyNote = if (closedM1.size >= 5) {
             verifyM5AgainstM1Consistency(lastM5, closedM1.takeLast(5)).detail
         } else {
@@ -726,11 +1192,8 @@ object StrategyDetectors {
                 macroLevel = macroLevel
             )
             val confIdx = if (episode.state != GovernanceState.BLOQUEA) displayBars.size - 1 else null
-            val light = when (episode.state) {
-                GovernanceState.BLOQUEA -> OutcomeTrafficLight.BLANCO
-                GovernanceState.PROCESA_EN_LABORATORIO -> OutcomeTrafficLight.AMARILLO
-                GovernanceState.SOLO_LABORATORIO -> OutcomeTrafficLight.VERDE
-            }
+            // Freshly emitted live folios start as BLANCO ("En seguimiento") until HorizonVerifier checks subsequent M5 bars!
+            val light = OutcomeTrafficLight.BLANCO
             SignalFolio(
                 signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
                 episodeId = episode.episodeId,
@@ -746,14 +1209,14 @@ object StrategyDetectors {
                 } else {
                     "Índice ${scoreReport.totalScore}/100 · Spot LAB"
                 },
-                horizonLabel = if (detection.engineId == 4) "Cierre sesión" else "Rápida (+30 min)",
+                horizonLabel = if (detection.engineId == 4) "Largo plazo (sesión 30m–12h)" else "Rápida (+30 min)",
                 rankLive = scoreReport.totalScore,
                 rankAtEmission = scoreReport.totalScore,
                 rankExclusionReason = if (episode.state == GovernanceState.BLOQUEA) episode.reasonCode else scoreReport.bandLabel,
                 governanceState = episode.state,
                 confidenceBand = ConfidenceBand.LAB,
                 outcomeLight = light,
-                outcomeDetail = "${detection.ruleSummary} | ${scoreReport.summary} | $consistencyNote",
+                outcomeDetail = "${detection.ruleSummary} | $mtfAuditTag | ${scoreReport.summary} | $consistencyNote",
                 lateRecoveryNote = "Fuente: Coinbase Spot real (velas cerradas). No es cotización CFD XTB ni orden.",
                 sourceLabel = "COINBASE_SPOT (en vivo)",
                 isActive = episode.state != GovernanceState.BLOQUEA,
@@ -767,8 +1230,8 @@ object StrategyDetectors {
                     invalidationPrice = detection.invalidationPrice,
                     anchorBarIndex = anchorIdx,
                     confirmationBarIndex = confIdx,
-                    ruleSummary = detection.ruleSummary,
-                    levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas (Coinbase Spot). ${scoreReport.summary}"
+                    ruleSummary = "${detection.ruleSummary} ($mtfAuditTag)",
+                    levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas (Coinbase Spot). $mtfAuditTag · ${scoreReport.summary}"
                 )
             )
         }

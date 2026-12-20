@@ -122,6 +122,25 @@ interface ScalpingDao {
         isNoEval: Boolean
     )
 
+    @Query("SELECT * FROM signal_folios WHERE isLiveCaptured = 1 AND symbol = :symbol AND isActive = 1 AND outcomeLight != 'ROJO' ORDER BY createdAtUtc DESC LIMIT 1")
+    suspend fun findActiveLiveFolioBySymbol(symbol: String): SignalFolioEntity?
+
+    @Query("UPDATE signal_folios SET strategyName = :strategyName, cotDisplayTime = :cotDisplayTime, rankLive = :rankLive, outcomeDetail = :outcomeDetail, annotationJson = :annotationJson WHERE signalId = :signalId AND isLiveCaptured = 1")
+    suspend fun ratifyLiveFolio(
+        signalId: String,
+        strategyName: String,
+        cotDisplayTime: String,
+        rankLive: Int,
+        outcomeDetail: String,
+        annotationJson: String
+    )
+
+    @Query("UPDATE signal_folios SET isActive = 0 WHERE isLiveCaptured = 1 AND symbol = :symbol AND direction != :currentDirection AND isActive = 1")
+    suspend fun deactivateOppositeDirectionLiveFolios(
+        symbol: String,
+        currentDirection: String
+    )
+
     // Pillar 4 — Financial Journal Entries
     @Query("SELECT * FROM journal_entries ORDER BY timestampUtc DESC, id DESC")
     fun observeJournalEntries(): Flow<List<JournalEntryEntity>>

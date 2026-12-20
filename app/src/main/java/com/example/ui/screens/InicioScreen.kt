@@ -95,7 +95,20 @@ fun InicioScreen(
     val activeWinSummary = SessionWindowEvaluator.activeWindowShortSummary(nowMs, state.enabledMarketWindows)
     val latestMessages = remember(state.folios, state.liveFolioIds) {
         state.folios
-            .sortedByDescending { if (state.liveFolioIds.contains(it.signalId)) 1 else 0 }
+            .groupBy { it.symbol }
+            .values
+            .map { group ->
+                group.sortedWith(
+                    compareByDescending<com.example.data.SignalFolio> { state.liveFolioIds.contains(it.signalId) }
+                        .thenByDescending { it.isActive }
+                        .thenByDescending { it.rankLive ?: it.rankAtEmission ?: 0 }
+                ).first()
+            }
+            .sortedWith(
+                compareByDescending<com.example.data.SignalFolio> { state.liveFolioIds.contains(it.signalId) }
+                    .thenByDescending { it.isActive }
+                    .thenByDescending { it.rankLive ?: it.rankAtEmission ?: 0 }
+            )
             .take(4)
     }
 
