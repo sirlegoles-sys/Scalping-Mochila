@@ -1,0 +1,674 @@
+package com.example.data
+
+import com.example.data.local.CaptureTraceEntity
+import com.example.data.local.EpisodeEntity
+import com.example.data.local.FxReferenceRateEntity
+import com.example.data.local.JournalEntryEntity
+import com.example.data.local.NineDayStudyEntity
+import com.example.data.local.OutboxEntity
+import com.example.data.local.ScalpingDao
+import com.example.data.local.toDomain
+import com.example.data.local.toEntity
+import com.example.data.network.LocalNotifier
+import com.example.data.network.MarketFeedClient
+import com.example.domain.InstrumentEvalReport
+import com.example.domain.InstrumentEvaluator
+import com.example.domain.M15CurveComparison
+import com.example.domain.NineDayDiagnostics
+import com.example.domain.NineDayObserverEngine
+import com.example.domain.RiskGate
+import com.example.domain.ScalpingEngine
+import com.example.domain.ScalpingSeedData
+import com.example.domain.SessionCalendar
+import com.example.domain.SixEngineResult
+import com.example.domain.SixEnginesLab
+import com.example.domain.StrategyDetectors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ScanCutSummary(
+    val timestampUtc: String,
+    val cotDisplay: String,
+    val cryptoOk: Int,
+    val cryptoErrors: Int,
+    val fxRefCount: Int,
+    val newLiveFolios: Int,
+    val newAlertsAccepted: Int,
+    val alertsShown: Int,
+    val message: String,
+    val latestComparison: M15CurveComparison? = null
+)
+
+/**
+ * Local-only repository (Room SQLite + public REST feeds + Android notifications).
+ * Zero cloud lock-in, zero Firebase dependency, zero broker order execution.
+ */
+class ScalpingRepository(
+    private val dao: ScalpingDao,
+    private val feedClient: MarketFeedClient = MarketFeedClient(),
+    private val notifier: LocalNotifier? = null
+) {
+
+    val policiesFlow: Flow<List<AssetPolicy>> = dao.observePolicies().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val foliosFlow: Flow<List<Pair<SignalFolio, Boolean>>> = dao.observeAllFolios().map { list ->
+        list.map { it.toDomain() to it.isLiveCaptured }
+    }
+
+    val tracesFlow: Flow<List<CaptureTraceEntity>> = dao.observeCaptureTraces()
+
+    val outboxFlow: Flow<List<OutboxEntity>> = dao.observeOutbox()
+
+    val fxRatesFlow: Flow<List<FxReferenceRateEntity>> = dao.observeFxRates()
+
+    val totalBarsCountFlow: Flow<Int> = dao.observeTotalBarsCount()
+
+    val journalEntriesFlow: Flow<List<JournalEntryEntity>> = dao.observeJournalEntries()
+
+    val nineDayStudiesFlow: Flow<List<NineDayStudyEntity>> = dao.observeNineDayStudies()
+
+    suspend fun ensureInitialized() = withContext(Dispatchers.IO) {
+        if (dao.countPolicies() == 0) {
+            dao.upsertPolicies(ScalpingSeedData.defaultAssetBasket().map { it.toEntity() })
+        }
+        if (dao.countReferenceFolios() == 0) {
+            val refs = ScalpingSeedData.ny18DicReferenceFolios()
+            dao.insertFoliosIgnoreDuplicates(
+                refs.mapIndexed { idx, folio ->
+                    folio.toEntity(
+                        isLiveCaptured = false,
+                        createdAtUtc = "2026-12-18T15:${(10 + idx).toString().padStart(2, '0')}:00Z"
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun savePolicy(policy: AssetPolicy) = withContext(Dispatchers.IO) {
+        dao.upsertPolicy(policy.toEntity())
+    }
+
+    suspend fun updatePolicyTransform(symbol: String, transform: (AssetPolicy) -> AssetPolicy) =
+        withContext(Dispatchers.IO) {
+            val current = dao.getAllPolicies().firstOrNull { it.symbol == symbol }?.toDomain() ?: return@withContext
+            dao.upsertPolicy(transform(current).toEntity())
+        }
+
+    /**
+     * Executes a full real market scan cut:
+     * - Crypto 10: fetches closed M5 (+ M1 for latest bar audit) from Coinbase Exchange public REST.
+     * - Isolated per-symbol circuit breaker (HTTP 400/404 increments only that asset!).
+     * - Forex 10: fetches ECB daily reference snapshot via Frankfurter (labeled NOT intraday M5 CFD).
+     * - Runs Motors #1..#6/#8 deterministically on closed candles only.
+     * - Deduplicates via SHA-256 episode_id in Room.
+     * - Dispatches local Android notification ONLY for eligible non-blocked alerts if permission granted.
+     */
+    suspend fun runLiveScanCut(
+        alertsPaused: Boolean = false,
+        onProgress: (String) -> Unit = {}
+    ): ScanCutSummary = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+        val nowIso = SessionCalendar.formatUtcIso(nowMs)
+        val cotDisplay = SessionCalendar.formatCotDisplay(nowMs)
+        val policies = dao.getAllPolicies().map { it.toDomain() }
+        val cryptoPolicies = policies.filter { it.basket == BasketBlock.CRYPTO_10 }
+
+        var cryptoOk = 0
+        var cryptoErr = 0
+        var newFolios = 0
+        var alertsAccepted = 0
+        var alertsShown = 0
+        val liveM5BySymbol = mutableMapOf<String, List<MarketBar>>()
+
+        // 1. Scan Crypto 10 sequentially (respecting public rate limits and per-asset isolation)
+        cryptoPolicies.forEachIndexed { idx, policy ->
+            if (!policy.isSelectedForIntraday) {
+                dao.insertCaptureTrace(
+                    CaptureTraceEntity(
+                        timestampUtc = nowIso,
+                        cotDisplay = cotDisplay,
+                        symbol = policy.symbol,
+                        timeframe = "M5",
+                        source = "COINBASE_SPOT",
+                        httpStatus = null,
+                        latencyMs = 0L,
+                        candlesReceived = 0,
+                        closedCount = 0,
+                        reasonCode = "ASSET_NOT_SELECTED",
+                        detail = "Desactivado por el usuario en selector 10+10 (FX-02)."
+                    )
+                )
+                return@forEachIndexed
+            }
+
+            onProgress("Coinbase ${idx + 1}/${cryptoPolicies.size}: ${policy.symbol}...")
+            val m5Res = feedClient.fetchCoinbaseCandles(policy.symbol, Timeframe.M5, limit = 36, nowMillis = nowMs)
+            dao.insertCaptureTrace(
+                CaptureTraceEntity(
+                    timestampUtc = nowIso,
+                    cotDisplay = cotDisplay,
+                    symbol = policy.symbol,
+                    timeframe = "M5",
+                    source = "COINBASE_SPOT",
+                    httpStatus = m5Res.httpCode,
+                    latencyMs = m5Res.latencyMs,
+                    candlesReceived = m5Res.bars.size,
+                    closedCount = m5Res.closedCount,
+                    reasonCode = m5Res.reasonCode,
+                    detail = m5Res.detail
+                )
+            )
+
+            val updatedPolicy = if (m5Res.httpCode == 200 && m5Res.closedCount > 0) {
+                cryptoOk++
+                dao.insertBarsIgnoreDuplicates(m5Res.bars.map { it.toEntity() })
+                liveM5BySymbol[policy.symbol] = m5Res.bars
+                ScalpingEngine.recordHttpStatus(policy, 200).copy(
+                    lastCutoffNote = "OK · ${m5Res.closedCount} M5 · ${m5Res.latencyMs} ms"
+                )
+            } else {
+                cryptoErr++
+                val codeForBreaker = if (m5Res.httpCode == 400 || m5Res.httpCode == 404) 400 else (m5Res.httpCode ?: 0)
+                if (codeForBreaker == 400) {
+                    ScalpingEngine.recordHttpStatus(policy, 400).copy(
+                        lastCutoffNote = m5Res.reasonCode
+                    )
+                } else {
+                    policy.copy(
+                        lastHttpCode = m5Res.httpCode,
+                        lastCutoffNote = m5Res.reasonCode
+                    )
+                }
+            }
+            dao.upsertPolicy(updatedPolicy.toEntity())
+
+            // Only fetch M1 & run detectors if M5 succeeded cleanly
+            if (m5Res.httpCode == 200 && m5Res.bars.size >= 14) {
+                val m1Res = feedClient.fetchCoinbaseCandles(policy.symbol, Timeframe.M1, limit = 10, nowMillis = nowMs)
+                if (m1Res.httpCode == 200 && m1Res.bars.isNotEmpty()) {
+                    dao.insertBarsIgnoreDuplicates(m1Res.bars.map { it.toEntity() })
+                }
+                val liveFolio = StrategyDetectors.evaluateLiveCutToFolio(
+                    policy = updatedPolicy,
+                    closedM5 = m5Res.bars,
+                    closedM1 = m1Res.bars,
+                    nowMillis = nowMs
+                )
+                if (liveFolio != null) {
+                    val insertedRow = dao.insertFolioIgnoreDuplicate(
+                        liveFolio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)
+                    )
+                    if (insertedRow != -1L) {
+                        newFolios++
+                        val anchorIso = liveFolio.bars.lastOrNull()?.closeTimeUtc ?: nowIso
+                        val dueIso = SessionCalendar.formatUtcIso(nowMs + 8 * 60_000L)
+                        dao.insertEpisodeIgnoreDuplicate(
+                            EpisodeEntity(
+                                episodeId = liveFolio.episodeId,
+                                symbol = liveFolio.symbol,
+                                engineId = liveFolio.engineId,
+                                familyId = liveFolio.engineId,
+                                anchorTimeUtc = anchorIso,
+                                confirmationDueUtc = dueIso,
+                                m1ClosedCount = m1Res.closedCount,
+                                state = liveFolio.governanceState.name,
+                                reasonCode = liveFolio.validityLabel,
+                                band = liveFolio.confidenceBand.name
+                            )
+                        )
+                        val outboxId = "out_${liveFolio.episodeId}"
+                        val riskCheck = RiskGate.assessFolio(
+                            folio = liveFolio,
+                            riskBaseUsd = RiskGate.FIXED_RISK_BASE_USD,
+                            spreadVerified = false,
+                            assetCircuitOpen = updatedPolicy.circuitBreakerOpen
+                        )
+                        val title = "${liveFolio.symbol} · ${liveFolio.direction.label} · ${liveFolio.strategyName}"
+                        val body = "${riskCheck.operationalStatus.label} · ${riskCheck.reason}"
+                        val initialStatus = if (riskCheck.allowedToNotify) OutboxStatus.PENDING else OutboxStatus.SUPPRESSED
+
+                        dao.insertOutboxIgnoreDuplicate(
+                            OutboxEntity(
+                                outboxId = outboxId,
+                                signalId = liveFolio.signalId,
+                                symbol = liveFolio.symbol,
+                                title = title,
+                                body = body,
+                                channel = OutboxChannel.LAB_UI.name,
+                                status = initialStatus.name,
+                                reason = riskCheck.reason,
+                                createdAtUtc = nowIso
+                            )
+                        )
+
+                        // Strict zero-spam rule (Pillar 6): notify Android ONLY when status is VIABLE with evidence AND alerts are not paused!
+                        if (riskCheck.allowedToNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                            val receipt = notifier.dispatchAlert(
+                                notificationId = liveFolio.episodeId.hashCode(),
+                                title = "Aviso VIABLE (info): ${liveFolio.symbol} (${liveFolio.direction.label})",
+                                body = body
+                            )
+                            if (receipt.acceptedByOs) alertsAccepted++
+                            if (receipt.shownInStatusBar) alertsShown++
+                            dao.updateOutboxReceipt(
+                                outboxId = outboxId,
+                                status = if (receipt.acceptedByOs) OutboxStatus.SENT.name else OutboxStatus.FAILED.name,
+                                acceptedAtUtc = if (receipt.acceptedByOs) SessionCalendar.formatUtcIso(System.currentTimeMillis()) else null,
+                                shown = receipt.shownInStatusBar,
+                                reason = receipt.statusDetail
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Fetch synchronized Motor #6 comparison (BTC/USD vs ETH/USD) if both returned M5 closed bars
+        val btcBars = liveM5BySymbol["BTC/USD"]
+        val ethBars = liveM5BySymbol["ETH/USD"]
+        val comparison = if (!btcBars.isNullOrEmpty() && !ethBars.isNullOrEmpty()) {
+            StrategyDetectors.compareM15DualCurves("BTC/USD", btcBars, "ETH/USD", ethBars)
+        } else {
+            null
+        }
+
+        // 3. Fetch FX reference snapshot (Frankfurter / ECB daily — explicitly marked NOT M5 CFD)
+        onProgress("Consultando referencia FX BCE (Frankfurter)...")
+        val fxRes = feedClient.fetchFxReferenceRates(nowMillis = nowMs)
+        dao.insertCaptureTrace(
+            CaptureTraceEntity(
+                timestampUtc = nowIso,
+                cotDisplay = cotDisplay,
+                symbol = "FX-10 REF",
+                timeframe = "D1",
+                source = "FRANKFURTER_ECB",
+                httpStatus = fxRes.httpCode,
+                latencyMs = fxRes.latencyMs,
+                candlesReceived = fxRes.rates.size,
+                closedCount = fxRes.rates.size,
+                reasonCode = fxRes.reasonCode,
+                detail = fxRes.detail
+            )
+        )
+        if (fxRes.rates.isNotEmpty()) {
+            dao.upsertFxRates(fxRes.rates)
+        }
+
+        dao.trimOldTraces()
+
+        val summaryText = "Corte $cotDisplay: Cripto $cryptoOk OK / $cryptoErr err · FX ${fxRes.rates.size}/10 · $newFolios folios nuevos"
+        ScanCutSummary(
+            timestampUtc = nowIso,
+            cotDisplay = cotDisplay,
+            cryptoOk = cryptoOk,
+            cryptoErrors = cryptoErr,
+            fxRefCount = fxRes.rates.size,
+            newLiveFolios = newFolios,
+            newAlertsAccepted = alertsAccepted,
+            alertsShown = alertsShown,
+            message = summaryText,
+            latestComparison = comparison
+        )
+    }
+
+    suspend fun sendDiagnosticTestNotification(): String = withContext(Dispatchers.IO) {
+        val nowIso = SessionCalendar.formatUtcIso(System.currentTimeMillis())
+        val cotDisplay = SessionCalendar.formatCotDisplay(System.currentTimeMillis())
+        val outboxId = "diag_${System.currentTimeMillis()}"
+        val title = "Prueba local · Scalping Mochila"
+        val body = "Verificación Android ($cotDisplay). Aviso informativo de diagnóstico (no es una orden)."
+
+        dao.insertOutboxIgnoreDuplicate(
+            OutboxEntity(
+                outboxId = outboxId,
+                signalId = "DIAG-TEST",
+                symbol = "SISTEMA",
+                title = title,
+                body = body,
+                channel = OutboxChannel.LAB_UI.name,
+                status = OutboxStatus.PENDING.name,
+                reason = "Prueba solicitada por el usuario (ING-08)",
+                createdAtUtc = nowIso
+            )
+        )
+
+        val local = notifier ?: return@withContext "Notificador local no inicializado."
+        val receipt = local.dispatchAlert(
+            notificationId = 35501,
+            title = title,
+            body = body
+        )
+        dao.updateOutboxReceipt(
+            outboxId = outboxId,
+            status = if (receipt.acceptedByOs) OutboxStatus.SENT.name else OutboxStatus.FAILED.name,
+            acceptedAtUtc = if (receipt.acceptedByOs) nowIso else null,
+            shown = receipt.shownInStatusBar,
+            reason = receipt.statusDetail
+        )
+        receipt.statusDetail
+    }
+
+    suspend fun getStoredM5Symbols(): List<String> = withContext(Dispatchers.IO) {
+        dao.getSymbolsWithStoredM5()
+    }
+
+    suspend fun compareStoredPairM15(symbolA: String, symbolB: String): M15CurveComparison =
+        withContext(Dispatchers.IO) {
+            val barsA = dao.getClosedM5Asc(symbolA).map { it.toDomain() }
+            val barsB = dao.getClosedM5Asc(symbolB).map { it.toDomain() }
+            StrategyDetectors.compareM15DualCurves(symbolA, barsA, symbolB, barsB)
+        }
+
+    /**
+     * Re-evaluates ONLY live-captured folios against subsequent closed M5 bars in Room (ING-10).
+     * Never overwrites historical 18 dic reference folios.
+     */
+    suspend fun reEvaluateLiveFolios(): Int = withContext(Dispatchers.IO) {
+        val liveEntities = dao.getLiveFolios()
+        var updated = 0
+        liveEntities.forEach { entity ->
+            val folio = entity.toDomain()
+            val allBars = dao.getClosedM5Asc(folio.symbol).map { it.toDomain() }
+            val eval = com.example.domain.HorizonVerifier.evaluateFolioAgainstSubsequentBars(folio, allBars)
+            val validity = when (eval.outcomeLight) {
+                com.example.data.OutcomeTrafficLight.BLANCO -> if (eval.isAmbiguousIntrabar) "Indeterminado (ING-10)" else "En seguimiento (${eval.barsEvaluated} M5)"
+                else -> "Verificado (${eval.barsEvaluated} M5)"
+            }
+            dao.updateLiveFolioOutcome(
+                signalId = folio.signalId,
+                light = eval.outcomeLight.name,
+                detail = eval.detail,
+                lateNote = eval.lateRecoveryNote ?: folio.lateRecoveryNote,
+                validity = validity,
+                isNoEval = eval.outcomeLight == com.example.data.OutcomeTrafficLight.BLANCO
+            )
+            updated++
+        }
+        updated
+    }
+
+    suspend fun evaluateAllInstruments(): Map<String, InstrumentEvalReport> = withContext(Dispatchers.IO) {
+        val policies = dao.getAllPolicies().map { it.toDomain() }
+        policies.associate { policy ->
+            val bars = dao.getClosedM5Asc(policy.symbol).map { it.toDomain() }
+            policy.symbol to InstrumentEvaluator.evaluate(policy, bars)
+        }
+    }
+
+    suspend fun runKrakenCrossCheck(symbol: String): String = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+        val nowIso = SessionCalendar.formatUtcIso(nowMs)
+        val cotDisplay = SessionCalendar.formatCotDisplay(nowMs)
+        val res = feedClient.fetchKrakenOhlc(symbol, Timeframe.M5, limit = 36, nowMillis = nowMs)
+        dao.insertCaptureTrace(
+            CaptureTraceEntity(
+                timestampUtc = nowIso,
+                cotDisplay = cotDisplay,
+                symbol = symbol,
+                timeframe = "M5",
+                source = "KRAKEN_SPOT",
+                httpStatus = res.httpCode,
+                latencyMs = res.latencyMs,
+                candlesReceived = res.bars.size,
+                closedCount = res.closedCount,
+                reasonCode = res.reasonCode,
+                detail = res.detail
+            )
+        )
+        if (res.bars.isNotEmpty()) {
+            dao.insertBarsIgnoreDuplicates(res.bars.map { it.toEntity() })
+        }
+        res.detail
+    }
+
+    suspend fun runSixEnginesOnSymbol(symbol: String): List<SixEngineResult> = withContext(Dispatchers.IO) {
+        val bars = dao.getClosedM5Asc(symbol).map { it.toDomain() }
+        // Keep Coinbase & Kraken strictly separated; prefer COINBASE_SPOT if available
+        val cb = bars.filter { it.source == "COINBASE_SPOT" }
+        val chosen = if (cb.isNotEmpty()) cb else bars
+        SixEnginesLab.evaluateAllSix(chosen)
+    }
+
+    suspend fun runNineDayDiagnostics(symbol: String): NineDayDiagnostics = withContext(Dispatchers.IO) {
+        val bars = dao.getClosedM5Asc(symbol).map { it.toDomain() }
+        // Keep sources strictly separated; never fill Coinbase gaps with Kraken
+        val cb = bars.filter { it.source == "COINBASE_SPOT" }
+        val chosen = if (cb.isNotEmpty()) cb else bars
+        NineDayObserverEngine.analyze(symbol, chosen)
+    }
+
+    suspend fun addJournalEntry(entry: JournalEntryEntity) = withContext(Dispatchers.IO) {
+        dao.insertJournalEntry(entry)
+    }
+
+    suspend fun deleteJournalEntry(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteJournalEntry(id)
+    }
+
+    suspend fun addNineDayStudy(
+        title: String,
+        symbol: String,
+        hypothesis: String,
+        structuralNotes: String
+    ) = withContext(Dispatchers.IO) {
+        dao.insertNineDayStudy(
+            NineDayStudyEntity(
+                title = title.trim(),
+                symbol = symbol.trim().uppercase(),
+                hypothesis = hypothesis.trim(),
+                phase = NineDayPhase.INVESTIGACION_D1_D3.name,
+                daysCompleted = 0,
+                verdict = NineDayVerdict.PENDIENTE.name,
+                structuralNotes = structuralNotes.trim(),
+                updatedAtUtc = SessionCalendar.formatUtcIso(System.currentTimeMillis())
+            )
+        )
+    }
+
+    suspend fun advanceNineDayStudy(id: Long, nextDays: Int, verdict: NineDayVerdict) = withContext(Dispatchers.IO) {
+        val clamped = nextDays.coerceIn(0, 9)
+        val phase = when {
+            clamped <= 3 -> NineDayPhase.INVESTIGACION_D1_D3
+            clamped <= 6 -> NineDayPhase.VERIFICACION_D4_D6
+            else -> NineDayPhase.CONSOLIDACION_D7_D9
+        }
+        dao.updateNineDayStudyProgress(
+            id = id,
+            days = clamped,
+            phase = phase.name,
+            verdict = verdict.name,
+            updatedAtUtc = SessionCalendar.formatUtcIso(System.currentTimeMillis())
+        )
+    }
+
+    suspend fun deleteNineDayStudy(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteNineDayStudy(id)
+    }
+
+    /**
+     * Generates a complete standalone JSON audit snapshot (policies, episodes, folios,
+     * outbox, traces, FX reference rates, financial journal, and 9-day studies).
+     */
+    suspend fun buildAuditExportJson(): String = withContext(Dispatchers.IO) {
+        val root = JSONObject()
+        root.put("app", "Scalping Mochila v355 (Android Local)")
+        root.put("exportedAtUtc", SessionCalendar.formatUtcIso(System.currentTimeMillis()))
+        root.put("disclaimer", "Informativo. No ejecuta órdenes XTB. Exportado localmente desde SQLite Room.")
+
+        val policies = dao.getAllPolicies()
+        val episodes = dao.getAllEpisodes()
+        val folios = dao.getAllFolios()
+        val outbox = dao.getAllOutbox()
+        val traces = dao.getAllCaptureTraces()
+        val fxRates = dao.getAllFxRates()
+        val journal = dao.getAllJournalEntries()
+        val studies = dao.getAllNineDayStudies()
+
+        root.put(
+            "counts",
+            JSONObject().apply {
+                put("asset_policies", policies.size)
+                put("episodes", episodes.size)
+                put("signal_folios", folios.size)
+                put("notification_outbox", outbox.size)
+                put("capture_traces", traces.size)
+                put("fx_reference_rates", fxRates.size)
+                put("journal_entries", journal.size)
+                put("nine_day_studies", studies.size)
+            }
+        )
+
+        val policiesArr = JSONArray()
+        policies.forEach { p ->
+            policiesArr.put(JSONObject().apply {
+                put("symbol", p.symbol)
+                put("basket", p.basket)
+                put("globalEnabled", p.globalEnabled)
+                put("intradayEnabled", p.intradayEnabled)
+                put("labEnabled", p.labEnabled)
+                put("circuitBreakerOpen", p.circuitBreakerOpen)
+                put("consecutiveHttp400", p.consecutiveHttp400)
+                put("lastHttpCode", p.lastHttpCode ?: JSONObject.NULL)
+                put("lastCutoffNote", p.lastCutoffNote)
+            })
+        }
+        root.put("asset_policies", policiesArr)
+
+        val episodesArr = JSONArray()
+        episodes.forEach { e ->
+            episodesArr.put(JSONObject().apply {
+                put("episodeId", e.episodeId)
+                put("symbol", e.symbol)
+                put("engineId", e.engineId)
+                put("familyId", e.familyId)
+                put("anchorTimeUtc", e.anchorTimeUtc)
+                put("confirmationDueUtc", e.confirmationDueUtc)
+                put("m1ClosedCount", e.m1ClosedCount)
+                put("state", e.state)
+                put("reasonCode", e.reasonCode)
+                put("band", e.band)
+            })
+        }
+        root.put("episodes", episodesArr)
+
+        val foliosArr = JSONArray()
+        folios.forEach { f ->
+            foliosArr.put(JSONObject().apply {
+                put("signalId", f.signalId)
+                put("episodeId", f.episodeId)
+                put("symbol", f.symbol)
+                put("basket", f.basket)
+                put("strategyName", f.strategyName)
+                put("engineId", f.engineId)
+                put("direction", f.direction)
+                put("sessionName", f.sessionName)
+                put("cotDisplayTime", f.cotDisplayTime)
+                put("validityLabel", f.validityLabel)
+                put("horizonLabel", f.horizonLabel)
+                put("governanceState", f.governanceState)
+                put("confidenceBand", f.confidenceBand)
+                put("outcomeLight", f.outcomeLight)
+                put("outcomeDetail", f.outcomeDetail)
+                put("lateRecoveryNote", f.lateRecoveryNote ?: JSONObject.NULL)
+                put("sourceLabel", f.sourceLabel)
+                put("isLiveCaptured", f.isLiveCaptured)
+                put("createdAtUtc", f.createdAtUtc)
+            })
+        }
+        root.put("signal_folios", foliosArr)
+
+        val outboxArr = JSONArray()
+        outbox.forEach { o ->
+            outboxArr.put(JSONObject().apply {
+                put("outboxId", o.outboxId)
+                put("signalId", o.signalId)
+                put("symbol", o.symbol)
+                put("title", o.title)
+                put("body", o.body)
+                put("channel", o.channel)
+                put("status", o.status)
+                put("reason", o.reason)
+                put("createdAtUtc", o.createdAtUtc)
+                put("acceptedByOsAtUtc", o.acceptedByOsAtUtc ?: JSONObject.NULL)
+                put("shownInAndroid", o.shownInAndroid)
+            })
+        }
+        root.put("notification_outbox", outboxArr)
+
+        val tracesArr = JSONArray()
+        traces.forEach { t ->
+            tracesArr.put(JSONObject().apply {
+                put("id", t.id)
+                put("timestampUtc", t.timestampUtc)
+                put("cotDisplay", t.cotDisplay)
+                put("symbol", t.symbol)
+                put("timeframe", t.timeframe)
+                put("source", t.source)
+                put("httpStatus", t.httpStatus ?: JSONObject.NULL)
+                put("latencyMs", t.latencyMs)
+                put("candlesReceived", t.candlesReceived)
+                put("closedCount", t.closedCount)
+                put("reasonCode", t.reasonCode)
+                put("detail", t.detail)
+            })
+        }
+        root.put("capture_traces", tracesArr)
+
+        val fxArr = JSONArray()
+        fxRates.forEach { fx ->
+            fxArr.put(JSONObject().apply {
+                put("symbol", fx.symbol)
+                put("rate", fx.rate)
+                put("referenceDate", fx.referenceDate)
+                put("source", fx.source)
+                put("fetchedAtUtc", fx.fetchedAtUtc)
+            })
+        }
+        root.put("fx_reference_rates", fxArr)
+
+        val journalArr = JSONArray()
+        journal.forEach { j ->
+            journalArr.put(JSONObject().apply {
+                put("id", j.id)
+                put("accountType", j.accountType)
+                put("symbol", j.symbol)
+                put("direction", j.direction)
+                put("strategyTag", j.strategyTag)
+                put("sessionTag", j.sessionTag)
+                put("grossPnlUsd", j.grossPnlUsd)
+                put("feesUsd", j.feesUsd)
+                put("netPnlUsd", j.netPnlUsd)
+                put("radarAdvised", j.radarAdvised)
+                put("priceHitTarget", j.priceHitTarget)
+                put("riskRespected", j.riskRespected)
+                put("notes", j.notes)
+                put("timestampUtc", j.timestampUtc)
+            })
+        }
+        root.put("journal_entries", journalArr)
+
+        val studiesArr = JSONArray()
+        studies.forEach { s ->
+            studiesArr.put(JSONObject().apply {
+                put("id", s.id)
+                put("title", s.title)
+                put("symbol", s.symbol)
+                put("hypothesis", s.hypothesis)
+                put("phase", s.phase)
+                put("daysCompleted", s.daysCompleted)
+                put("verdict", s.verdict)
+                put("structuralNotes", s.structuralNotes)
+                put("updatedAtUtc", s.updatedAtUtc)
+            })
+        }
+        root.put("nine_day_studies", studiesArr)
+
+        root.toString(2)
+    }
+}

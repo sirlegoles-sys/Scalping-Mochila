@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix Scalping Mochila",
+  "description": "Radar informativo determinista v355 (10+10 Forex/Cripto) con verificador, calendario COT y suite de paridad FX-01..FX-04.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

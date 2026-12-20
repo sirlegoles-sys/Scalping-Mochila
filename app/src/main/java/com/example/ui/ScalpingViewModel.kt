@@ -1,0 +1,636 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AssetPolicy
+import com.example.data.AuditCounters
+import com.example.data.AuditIssue
+import com.example.data.BasketBlock
+import com.example.data.EngineSpec
+import com.example.data.FixtureResult
+import com.example.data.JournalAccountType
+import com.example.data.MarketBar
+import com.example.data.NineDayVerdict
+import com.example.data.SessionEvaluation
+import com.example.data.SignalFolio
+import com.example.data.Timeframe
+import com.example.data.local.CaptureTraceEntity
+import com.example.data.local.FxReferenceRateEntity
+import com.example.data.local.JournalEntryEntity
+import com.example.data.local.NineDayStudyEntity
+import com.example.data.local.OutboxEntity
+import com.example.data.local.ScalpingDatabase
+import com.example.data.network.LocalNotifier
+import com.example.data.ScalpingRepository
+import com.example.domain.InstrumentEvalReport
+import com.example.domain.M15CurveComparison
+import com.example.domain.NineDayDiagnostics
+import com.example.domain.ParityFixtures
+import com.example.domain.RiskGate
+import com.example.domain.ScalpingEngine
+import com.example.domain.ScalpingSeedData
+import com.example.domain.SessionCalendar
+import com.example.domain.SixEngineResult
+import com.example.domain.StrategyDetectors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+import android.content.Context
+
+enum class AppTab(val label: String) {
+    RADAR("Inicio"),
+    AVISOS("Avisos"),
+    ESTRATEGIAS("Estrateg."),
+    MAS("Más")
+}
+
+/**
+ * Independent destinations matching PDF p.11–12 ("un toque, una pantalla").
+ */
+enum class AppScreen(val label: String) {
+    INICIO("Inicio"),
+    AVISOS("Avisos"),
+    FICHA("Ficha completa"),
+    ESTRATEGIAS("Estrategias"),
+    MAS("Más"),
+    ACTIVIDAD("Actividad"),
+    MERCADOS("Mercados"),
+    AJUSTES("Ajustes y Reglas"),
+    BITACORA("Bitácora / Diario"),
+    PARIDAD("Paridad y Pruebas")
+}
+
+enum class AvisosSubTab(val label: String) {
+    VIGENTES("Vigentes"),
+    HISTORIAL("Historial"),
+    VERIFICADOR("Verificador")
+}
+
+enum class AvisosFilter(val label: String) {
+    TODOS("Todos"),
+    ULTIMAS_6("Últimas 6"),
+    VIABLES("Viables"),
+    SEGUIMIENTOS("Seguimientos"),
+    NO_VIABLES("No viables"),
+    NO_EVALUABLES("No evaluables"),
+    SIN_ACUSE("Sin acuse Android"),
+    EN_VIVO("En vivo"),
+    REF_18DIC("Ref. 18 dic")
+}
+
+enum class StrategyTab(val label: String) {
+    INTRADIA("Intradía"),
+    LARGO_PLAZO("Largo plazo (pausa)")
+}
+
+enum class VerifierFilter(val label: String) {
+    ALL("Todas"),
+    LIVE_ONLY("En vivo"),
+    REF_ONLY("Ref. 18 dic"),
+    ACTIVE("Activas"),
+    LAST_SIX("Últimas 6"),
+    GREEN_YELLOW("Verde / Am."),
+    RED("Rojo"),
+    NO_EVAL("No eval.")
+}
+
+enum class RadarCohortFilter(val label: String) {
+    ALL("Todas"),
+    LIVE("En vivo (LAB)"),
+    REF_18DIC("Ref. 18 dic")
+}
+
+data class ClockPreset(
+    val id: String,
+    val label: String,
+    val epochMillis: Long
+)
+
+data class ScalpingUiState(
+    val currentTab: AppTab = AppTab.RADAR,
+    val currentScreen: AppScreen = AppScreen.INICIO,
+    val backStack: List<AppScreen> = emptyList(),
+    val avisosSubTab: AvisosSubTab = AvisosSubTab.VIGENTES,
+    val avisosFilter: AvisosFilter = AvisosFilter.TODOS,
+    val strategyTab: StrategyTab = StrategyTab.INTRADIA,
+    val alertsPaused: Boolean = false,
+    val counters: AuditCounters = ScalpingSeedData.counters,
+    val assetPolicies: List<AssetPolicy> = ScalpingSeedData.defaultAssetBasket(),
+    val folios: List<SignalFolio> = ScalpingSeedData.ny18DicReferenceFolios(),
+    val liveFolioIds: Set<String> = emptySet(),
+    val radarCohortFilter: RadarCohortFilter = RadarCohortFilter.ALL,
+    val selectedFolioId: String = "NY18-01",
+    val showDetailSheet: Boolean = false,
+    val verifierFilter: VerifierFilter = VerifierFilter.ALL,
+    val basketFilter: BasketBlock? = null,
+    val fixtureResults: List<FixtureResult> = ParityFixtures.runAll(),
+    val lastFixtureRunNote: String = "Verificados 4/4 fixtures deterministas (v355)",
+    val engines: List<EngineSpec> = ScalpingSeedData.engines,
+    val auditIssues: List<AuditIssue> = ScalpingSeedData.auditIssues,
+    val selectedClockPresetId: String = "LIVE_NOW",
+    val sessionEvaluation: SessionEvaluation = SessionCalendar.evaluateAt(System.currentTimeMillis()),
+    val motorGuardTestResult: String? = null,
+    val ing03TestResult: String? = null,
+    val isScanning: Boolean = false,
+    val scanProgressText: String? = null,
+    val lastScanSummary: String = "Sin escaneo en vivo en esta sesión (Room local listo)",
+    val autoScanEnabled: Boolean = false,
+    val captureTraces: List<CaptureTraceEntity> = emptyList(),
+    val outboxEntries: List<OutboxEntity> = emptyList(),
+    val fxReferenceRates: List<FxReferenceRateEntity> = emptyList(),
+    val totalStoredBars: Int = 0,
+    val notificationPermissionGranted: Boolean = false,
+    val lastNotificationReceipt: String? = null,
+    val latestM15Comparison: M15CurveComparison? = null,
+    val compareSymbolA: String = "BTC/USD",
+    val compareSymbolB: String = "ETH/USD",
+    val storedM5Symbols: List<String> = emptyList(),
+    val lastVerifyNote: String? = null,
+    val exportJsonReady: String? = null,
+    val riskBaseUsd: Double = RiskGate.FIXED_RISK_BASE_USD,
+    val instrumentReports: Map<String, InstrumentEvalReport> = emptyMap(),
+    val krakenCheckNote: String? = null,
+    val sixEngineSymbol: String = "BTC/USD",
+    val sixEngineResults: List<SixEngineResult> = emptyList(),
+    val journalEntries: List<JournalEntryEntity> = emptyList(),
+    val nineDayStudies: List<NineDayStudyEntity> = emptyList(),
+    val nineDaySymbol: String = "BTC/USD",
+    val nineDayDiagnostics: NineDayDiagnostics? = null
+) {
+    val selectedFolio: SignalFolio
+        get() = folios.firstOrNull { it.signalId == selectedFolioId } ?: folios.first()
+
+    val activeCryptoCount: Int
+        get() = assetPolicies.count { it.basket == BasketBlock.CRYPTO_10 && it.isSelectedForIntraday }
+
+    val activeTradCount: Int
+        get() = assetPolicies.count { it.basket == BasketBlock.TRAD_10 && it.isSelectedForIntraday }
+
+    val openCircuitCount: Int
+        get() = assetPolicies.count { it.circuitBreakerOpen }
+
+    val passedFixturesCount: Int
+        get() = fixtureResults.count { it.passed }
+
+    val liveFoliosCount: Int
+        get() = liveFolioIds.size
+}
+
+class ScalpingViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = application.getSharedPreferences("scalping_mochila_prefs", Context.MODE_PRIVATE)
+    private val database = ScalpingDatabase.getInstance(application)
+    private val notifier = LocalNotifier(application)
+    private val repository = ScalpingRepository(database.dao(), notifier = notifier)
+    private var autoScanJob: Job? = null
+
+    val clockPresets: List<ClockPreset> = listOf(
+        ClockPreset("LIVE_NOW", "Reloj real (ahora)", System.currentTimeMillis()),
+        ClockPreset("MORNING_1015", "18 dic 10:15 COT (Matinal)", SessionCalendar.cotMillis(2026, 12, 18, 10, 15)),
+        ClockPreset("CUTOFF_1145", "18 dic 11:45 COT (Límite)", SessionCalendar.cotMillis(2026, 12, 18, 11, 45)),
+        ClockPreset("NYSE_1545", "18 dic 15:45 COT (NYSE 30m)", SessionCalendar.cotMillis(2026, 12, 18, 15, 45)),
+        ClockPreset("NIGHT_2300", "18 dic 23:00 COT (FX-03)", SessionCalendar.cotMillis(2026, 12, 18, 23, 0)),
+        ClockPreset("DEC24_1400", "24 dic 14:00 COT (Corto)", SessionCalendar.cotMillis(2026, 12, 24, 14, 0)),
+        ClockPreset("DEC31_1630", "31 dic 16:30 COT (Anual)", SessionCalendar.cotMillis(2026, 12, 31, 16, 30))
+    )
+
+    private val _uiState = MutableStateFlow(
+        ScalpingUiState(
+            notificationPermissionGranted = notifier.hasNotificationPermission(),
+            alertsPaused = prefs.getBoolean("alerts_paused", false)
+        )
+    )
+    val uiState: StateFlow<ScalpingUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.ensureInitialized()
+        }
+        observeLocalDatabase()
+    }
+
+    private fun observeLocalDatabase() {
+        viewModelScope.launch {
+            repository.policiesFlow.collect { policies ->
+                if (policies.isNotEmpty()) {
+                    _uiState.update { it.copy(assetPolicies = policies) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.foliosFlow.collect { pairs ->
+                if (pairs.isNotEmpty()) {
+                    val folios = pairs.map { it.first }
+                    val liveIds = pairs.filter { it.second }.map { it.first.signalId }.toSet()
+                    _uiState.update { state ->
+                        val nextSelected = if (folios.any { it.signalId == state.selectedFolioId }) {
+                            state.selectedFolioId
+                        } else {
+                            folios.first().signalId
+                        }
+                        state.copy(
+                            folios = folios,
+                            liveFolioIds = liveIds,
+                            selectedFolioId = nextSelected
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.tracesFlow.collect { traces ->
+                _uiState.update { it.copy(captureTraces = traces) }
+            }
+        }
+        viewModelScope.launch {
+            repository.outboxFlow.collect { outbox ->
+                _uiState.update { it.copy(outboxEntries = outbox) }
+            }
+        }
+        viewModelScope.launch {
+            repository.fxRatesFlow.collect { fx ->
+                _uiState.update { it.copy(fxReferenceRates = fx) }
+            }
+        }
+        viewModelScope.launch {
+            repository.totalBarsCountFlow.collect { count ->
+                val symbols = if (count > 0) repository.getStoredM5Symbols() else emptyList()
+                val evals = repository.evaluateAllInstruments()
+                _uiState.update {
+                    it.copy(
+                        totalStoredBars = count,
+                        storedM5Symbols = symbols,
+                        instrumentReports = evals
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            repository.journalEntriesFlow.collect { entries ->
+                _uiState.update { it.copy(journalEntries = entries) }
+            }
+        }
+        viewModelScope.launch {
+            repository.nineDayStudiesFlow.collect { studies ->
+                _uiState.update { it.copy(nineDayStudies = studies) }
+            }
+        }
+    }
+
+    fun selectTab(tab: AppTab) {
+        val dest = when (tab) {
+            AppTab.RADAR -> AppScreen.INICIO
+            AppTab.AVISOS -> AppScreen.AVISOS
+            AppTab.ESTRATEGIAS -> AppScreen.ESTRATEGIAS
+            AppTab.MAS -> AppScreen.MAS
+        }
+        _uiState.update { it.copy(currentTab = tab, currentScreen = dest, backStack = emptyList()) }
+    }
+
+    fun navigateTo(screen: AppScreen) {
+        _uiState.update { state ->
+            if (state.currentScreen == screen) return@update state
+            val tabFor = when (screen) {
+                AppScreen.INICIO -> AppTab.RADAR
+                AppScreen.AVISOS, AppScreen.FICHA -> AppTab.AVISOS
+                AppScreen.ESTRATEGIAS -> AppTab.ESTRATEGIAS
+                else -> AppTab.MAS
+            }
+            state.copy(
+                currentTab = tabFor,
+                backStack = state.backStack + state.currentScreen,
+                currentScreen = screen
+            )
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        val current = _uiState.value
+        if (current.backStack.isEmpty()) {
+            if (current.currentScreen != AppScreen.INICIO) {
+                selectTab(AppTab.RADAR)
+                return true
+            }
+            return false
+        }
+        val prev = current.backStack.last()
+        val tabFor = when (prev) {
+            AppScreen.INICIO -> AppTab.RADAR
+            AppScreen.AVISOS, AppScreen.FICHA -> AppTab.AVISOS
+            AppScreen.ESTRATEGIAS -> AppTab.ESTRATEGIAS
+            else -> AppTab.MAS
+        }
+        _uiState.update {
+            it.copy(
+                currentTab = tabFor,
+                currentScreen = prev,
+                backStack = it.backStack.dropLast(1)
+            )
+        }
+        return true
+    }
+
+    fun openFolioScreen(folioId: String) {
+        _uiState.update { state ->
+            state.copy(
+                selectedFolioId = folioId,
+                backStack = if (state.currentScreen == AppScreen.FICHA) state.backStack else state.backStack + state.currentScreen,
+                currentScreen = AppScreen.FICHA,
+                showDetailSheet = false
+            )
+        }
+    }
+
+    fun setAvisosSubTab(tab: AvisosSubTab) {
+        _uiState.update { it.copy(avisosSubTab = tab) }
+    }
+
+    fun setAvisosFilter(filter: AvisosFilter) {
+        _uiState.update { it.copy(avisosFilter = filter) }
+    }
+
+    fun setStrategyTab(tab: StrategyTab) {
+        _uiState.update { it.copy(strategyTab = tab) }
+    }
+
+    fun toggleAlertsPaused(paused: Boolean) {
+        prefs.edit().putBoolean("alerts_paused", paused).apply()
+        _uiState.update { it.copy(alertsPaused = paused) }
+    }
+
+    fun selectFolio(folioId: String, openSheet: Boolean = false) {
+        if (openSheet) {
+            openFolioScreen(folioId)
+        } else {
+            _uiState.update { it.copy(selectedFolioId = folioId, showDetailSheet = false) }
+        }
+    }
+
+    fun closeDetailSheet() {
+        _uiState.update { it.copy(showDetailSheet = false) }
+    }
+
+    fun setVerifierFilter(filter: VerifierFilter) {
+        _uiState.update { it.copy(verifierFilter = filter) }
+    }
+
+    fun setRadarCohortFilter(filter: RadarCohortFilter) {
+        _uiState.update { it.copy(radarCohortFilter = filter) }
+    }
+
+    fun setBasketFilter(block: BasketBlock?) {
+        _uiState.update { it.copy(basketFilter = block) }
+    }
+
+    fun refreshNotificationPermissionState() {
+        _uiState.update {
+            it.copy(notificationPermissionGranted = notifier.hasNotificationPermission())
+        }
+    }
+
+    fun selectClockPreset(presetId: String) {
+        val millis = if (presetId == "LIVE_NOW") {
+            System.currentTimeMillis()
+        } else {
+            clockPresets.firstOrNull { it.id == presetId }?.epochMillis ?: return
+        }
+        val evaluation = SessionCalendar.evaluateAt(millis)
+        _uiState.update {
+            it.copy(
+                selectedClockPresetId = presetId,
+                sessionEvaluation = evaluation
+            )
+        }
+    }
+
+    fun triggerLiveScan() {
+        if (_uiState.value.isScanning) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isScanning = true,
+                    scanProgressText = "Iniciando corte real Coinbase + FX...",
+                    notificationPermissionGranted = notifier.hasNotificationPermission()
+                )
+            }
+            val summary = repository.runLiveScanCut(
+                alertsPaused = _uiState.value.alertsPaused
+            ) { progress ->
+                _uiState.update { it.copy(scanProgressText = progress) }
+            }
+            _uiState.update {
+                it.copy(
+                    isScanning = false,
+                    scanProgressText = null,
+                    lastScanSummary = summary.message,
+                    latestM15Comparison = summary.latestComparison ?: it.latestM15Comparison,
+                    sessionEvaluation = if (it.selectedClockPresetId == "LIVE_NOW") {
+                        SessionCalendar.evaluateAt(System.currentTimeMillis())
+                    } else it.sessionEvaluation
+                )
+            }
+        }
+    }
+
+    fun toggleAutoScan(enabled: Boolean) {
+        _uiState.update { it.copy(autoScanEnabled = enabled) }
+        autoScanJob?.cancel()
+        if (enabled) {
+            autoScanJob = viewModelScope.launch {
+                while (true) {
+                    triggerLiveScan()
+                    delay(5 * 60 * 1000L) // Strict M5 cadence while app is active
+                }
+            }
+        }
+    }
+
+    fun sendTestNotification() {
+        viewModelScope.launch {
+            val receipt = repository.sendDiagnosticTestNotification()
+            _uiState.update {
+                it.copy(
+                    lastNotificationReceipt = receipt,
+                    notificationPermissionGranted = notifier.hasNotificationPermission()
+                )
+            }
+        }
+    }
+
+    fun prepareAuditExport() {
+        viewModelScope.launch {
+            val json = repository.buildAuditExportJson()
+            _uiState.update { it.copy(exportJsonReady = json) }
+        }
+    }
+
+    fun clearAuditExport() {
+        _uiState.update { it.copy(exportJsonReady = null) }
+    }
+
+    fun toggleGlobalPermission(symbol: String) {
+        viewModelScope.launch {
+            repository.updatePolicyTransform(symbol) { it.copy(globalEnabled = !it.globalEnabled) }
+        }
+    }
+
+    fun toggleIntradayPermission(symbol: String) {
+        viewModelScope.launch {
+            repository.updatePolicyTransform(symbol) {
+                if (it.basket == BasketBlock.OBSERVATION_LAB) it
+                else it.copy(intradayEnabled = !it.intradayEnabled)
+            }
+        }
+    }
+
+    fun toggleLabPermission(symbol: String) {
+        viewModelScope.launch {
+            repository.updatePolicyTransform(symbol) { it.copy(labEnabled = !it.labEnabled) }
+        }
+    }
+
+    fun simulateHttp400On(symbol: String) {
+        viewModelScope.launch {
+            repository.updatePolicyTransform(symbol) { ScalpingEngine.recordHttpStatus(it, 400) }
+        }
+    }
+
+    fun resetCircuitBreaker(symbol: String) {
+        viewModelScope.launch {
+            repository.updatePolicyTransform(symbol) { ScalpingEngine.recordHttpStatus(it, 200) }
+        }
+    }
+
+    fun runParitySuite() {
+        val results = ParityFixtures.runAll()
+        val passed = results.count { it.passed }
+        _uiState.update {
+            it.copy(
+                fixtureResults = results,
+                lastFixtureRunNote = "Última corrida determinista: $passed/${results.size} PASSED · 0 alertas externas"
+            )
+        }
+    }
+
+    fun testForbiddenMotorSubstitution(engineId: Int, proxyName: String) {
+        val res = ScalpingEngine.validateEngineIntegrity(engineId, proxyName)
+        val message = res.exceptionOrNull()?.message
+            ?: "Permitido: detector $proxyName válido para Motor #$engineId"
+        _uiState.update { it.copy(motorGuardTestResult = message) }
+    }
+
+    fun testIng03DivergenceCheck() {
+        val m5 = MarketBar(
+            symbol = "BNB/USD",
+            basket = BasketBlock.CRYPTO_10,
+            timeframe = Timeframe.M5,
+            openTimeUtc = "2026-12-18T14:50:00Z",
+            closeTimeUtc = "2026-12-18T14:55:00Z",
+            open = 439.0, high = 441.2, low = 438.1, close = 440.64, volume = 120.0,
+            isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = "2026-12-18T14:55:03Z"
+        )
+        val m1Last = m5.copy(timeframe = Timeframe.M1, openTimeUtc = "2026-12-18T14:54:00Z", close = 438.24)
+        val check = StrategyDetectors.verifyM5AgainstM1Consistency(m5, listOf(m1Last))
+        _uiState.update { it.copy(ing03TestResult = check.detail) }
+    }
+
+    fun selectComparePair(symbolA: String, symbolB: String) {
+        _uiState.update { it.copy(compareSymbolA = symbolA, compareSymbolB = symbolB) }
+        viewModelScope.launch {
+            val comp = repository.compareStoredPairM15(symbolA, symbolB)
+            _uiState.update { it.copy(latestM15Comparison = comp) }
+        }
+    }
+
+    fun reVerifyLiveFolios() {
+        viewModelScope.launch {
+            val updated = repository.reEvaluateLiveFolios()
+            val note = if (updated > 0) {
+                "Re-evaluados $updated folios en vivo contra velas M5 cerradas en SQLite (ING-10)."
+            } else {
+                "Sin folios en vivo para re-evaluar todavía. Escanea el mercado en Radar primero."
+            }
+            _uiState.update { it.copy(lastVerifyNote = note) }
+        }
+    }
+
+    fun selectSixEngineSymbol(symbol: String) {
+        _uiState.update { it.copy(sixEngineSymbol = symbol) }
+    }
+
+    fun runSixEnginesEvaluation() {
+        val sym = _uiState.value.sixEngineSymbol
+        viewModelScope.launch {
+            val results = repository.runSixEnginesOnSymbol(sym)
+            _uiState.update { it.copy(sixEngineResults = results) }
+        }
+    }
+
+    fun runKrakenCrossCheck(symbol: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(krakenCheckNote = "Consultando Kraken spot para $symbol (fuente separada)...") }
+            val note = repository.runKrakenCrossCheck(symbol)
+            _uiState.update { it.copy(krakenCheckNote = note) }
+        }
+    }
+
+    fun refreshInstrumentReports() {
+        viewModelScope.launch {
+            val evals = repository.evaluateAllInstruments()
+            _uiState.update { it.copy(instrumentReports = evals) }
+        }
+    }
+
+    fun addJournalEntry(entry: JournalEntryEntity) {
+        viewModelScope.launch {
+            repository.addJournalEntry(entry)
+        }
+    }
+
+    fun deleteJournalEntry(id: Long) {
+        viewModelScope.launch {
+            repository.deleteJournalEntry(id)
+        }
+    }
+
+    fun addNineDayStudy(title: String, symbol: String, hypothesis: String, notes: String) {
+        viewModelScope.launch {
+            repository.addNineDayStudy(title, symbol, hypothesis, notes)
+        }
+    }
+
+    fun advanceNineDayStudy(id: Long, nextDays: Int, verdict: NineDayVerdict) {
+        viewModelScope.launch {
+            repository.advanceNineDayStudy(id, nextDays, verdict)
+        }
+    }
+
+    fun deleteNineDayStudy(id: Long) {
+        viewModelScope.launch {
+            repository.deleteNineDayStudy(id)
+        }
+    }
+
+    fun selectNineDaySymbol(symbol: String) {
+        _uiState.update { it.copy(nineDaySymbol = symbol) }
+    }
+
+    fun runNineDayDiagnostics() {
+        val sym = _uiState.value.nineDaySymbol
+        viewModelScope.launch {
+            val diag = repository.runNineDayDiagnostics(sym)
+            _uiState.update { it.copy(nineDayDiagnostics = diag) }
+        }
+    }
+
+    override fun onCleared() {
+        autoScanJob?.cancel()
+        super.onCleared()
+    }
+}

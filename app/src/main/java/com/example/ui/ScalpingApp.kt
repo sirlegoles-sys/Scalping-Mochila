@@ -1,0 +1,276 @@
+package com.example.ui
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.components.SignalDetailCard
+import com.example.ui.screens.ActividadScreen
+import com.example.ui.screens.AjustesScreen
+import com.example.ui.screens.AuditLogScreen
+import com.example.ui.screens.AvisosScreen
+import com.example.ui.screens.EstrategiasScreen
+import com.example.ui.screens.FichaScreen
+import com.example.ui.screens.InicioScreen
+import com.example.ui.screens.MasScreen
+import com.example.ui.screens.MercadosScreen
+import com.example.ui.screens.ParityLabScreen
+
+private data class NavDestination(
+    val tab: AppTab,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+// PDF p.12: Clean 4-tab mobile navigation bar (Inicio, Avisos, Estrategias, Más)
+private val destinations = listOf(
+    NavDestination(AppTab.RADAR, Icons.Filled.Home, Icons.Outlined.Home),
+    NavDestination(AppTab.AVISOS, Icons.Filled.Notifications, Icons.Outlined.Notifications),
+    NavDestination(AppTab.ESTRATEGIAS, Icons.Filled.Layers, Icons.Outlined.Layers),
+    NavDestination(AppTab.MAS, Icons.Filled.Menu, Icons.Outlined.Menu)
+)
+
+@Composable
+fun ScalpingApp(
+    viewModel: ScalpingViewModel = viewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    // Global JSON Share Sheet launcher so exporting works from both Bitácora and Ajustes
+    LaunchedEffect(state.exportJsonReady) {
+        val json = state.exportJsonReady ?: return@LaunchedEffect
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_SUBJECT, "Respaldo Scalping Mochila v355")
+            putExtra(Intent.EXTRA_TEXT, json)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Exportar respaldo JSON local"))
+        viewModel.clearAuditExport()
+    }
+
+    // Back stack preserves filters and returns cleanly across all dedicated screens
+    BackHandler(enabled = state.currentScreen != AppScreen.INICIO || state.backStack.isNotEmpty()) {
+        viewModel.navigateBack()
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isExpanded = maxWidth >= 840.dp
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        destinations.forEach { dest ->
+                            val selected = state.currentTab == dest.tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(dest.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.tab.label
+                                    )
+                                },
+                                label = { Text(dest.tab.label, maxLines = 1) },
+                                modifier = Modifier.testTag("nav_${dest.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useRail) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                        destinations.forEach { dest ->
+                            val selected = state.currentTab == dest.tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(dest.tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.tab.label
+                                    )
+                                },
+                                label = { Text(dest.tab.label, maxLines = 1) },
+                                modifier = Modifier.testTag("rail_${dest.tab.name.lowercase()}")
+                            )
+                        }
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    val contentModifier = if (!isExpanded) {
+                        Modifier.widthIn(max = 680.dp)
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+
+                    when (state.currentScreen) {
+                        AppScreen.INICIO -> InicioScreen(
+                            state = state,
+                            onNavigate = viewModel::navigateTo,
+                            onTriggerLiveScan = viewModel::triggerLiveScan,
+                            onToggleAutoScan = viewModel::toggleAutoScan,
+                            modifier = contentModifier
+                        )
+                        AppScreen.AVISOS -> AvisosScreen(
+                            state = state,
+                            onSubTabChange = viewModel::setAvisosSubTab,
+                            onFilterChange = viewModel::setAvisosFilter,
+                            onOpenFolio = viewModel::openFolioScreen,
+                            onVerifierFilterChange = viewModel::setVerifierFilter,
+                            onReVerifyLive = viewModel::reVerifyLiveFolios,
+                            modifier = contentModifier
+                        )
+                        AppScreen.FICHA -> FichaScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            modifier = contentModifier
+                        )
+                        AppScreen.ESTRATEGIAS -> EstrategiasScreen(
+                            state = state,
+                            onTabChange = viewModel::setStrategyTab,
+                            onSelectComparePair = viewModel::selectComparePair,
+                            onSelectSixEngineSymbol = viewModel::selectSixEngineSymbol,
+                            onRunSixEngines = viewModel::runSixEnginesEvaluation,
+                            onAddNineDayStudy = viewModel::addNineDayStudy,
+                            onAdvanceNineDayStudy = viewModel::advanceNineDayStudy,
+                            onDeleteNineDayStudy = viewModel::deleteNineDayStudy,
+                            onSelectNineDaySymbol = viewModel::selectNineDaySymbol,
+                            onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
+                            modifier = contentModifier
+                        )
+                        AppScreen.MAS -> MasScreen(
+                            state = state,
+                            onNavigate = viewModel::navigateTo,
+                            modifier = contentModifier
+                        )
+                        AppScreen.ACTIVIDAD -> ActividadScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            onOpenFolio = viewModel::openFolioScreen,
+                            onRefreshReports = viewModel::refreshInstrumentReports,
+                            modifier = contentModifier
+                        )
+                        AppScreen.MERCADOS -> MercadosScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            onFilterChange = viewModel::setBasketFilter,
+                            onToggleGlobal = viewModel::toggleGlobalPermission,
+                            onToggleIntraday = viewModel::toggleIntradayPermission,
+                            onToggleLab = viewModel::toggleLabPermission,
+                            onSimulateHttp400 = viewModel::simulateHttp400On,
+                            onResetCircuit = viewModel::resetCircuitBreaker,
+                            onKrakenCrossCheck = viewModel::runKrakenCrossCheck,
+                            modifier = contentModifier
+                        )
+                        AppScreen.AJUSTES -> AjustesScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            onToggleAlertsPaused = viewModel::toggleAlertsPaused,
+                            onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
+                            onSendTestNotification = viewModel::sendTestNotification,
+                            onExportAuditJson = viewModel::prepareAuditExport,
+                            modifier = contentModifier
+                        )
+                        AppScreen.BITACORA -> AuditLogScreen(
+                            state = state,
+                            onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
+                            onSendTestNotification = viewModel::sendTestNotification,
+                            onExportAuditJson = viewModel::prepareAuditExport,
+                            onClearExport = viewModel::clearAuditExport,
+                            onAddJournalEntry = viewModel::addJournalEntry,
+                            onDeleteJournalEntry = viewModel::deleteJournalEntry,
+                            modifier = contentModifier
+                        )
+                        AppScreen.PARIDAD -> ParityLabScreen(
+                            state = state,
+                            clockPresets = viewModel.clockPresets,
+                            onRunFixtures = viewModel::runParitySuite,
+                            onSelectClockPreset = viewModel::selectClockPreset,
+                            onTestForbiddenProxy = viewModel::testForbiddenMotorSubstitution,
+                            onTestIng03Divergence = viewModel::testIng03DivergenceCheck,
+                            onSelectComparePair = viewModel::selectComparePair,
+                            onSelectSixEngineSymbol = viewModel::selectSixEngineSymbol,
+                            onRunSixEngines = viewModel::runSixEnginesEvaluation,
+                            onAddNineDayStudy = viewModel::addNineDayStudy,
+                            onAdvanceNineDayStudy = viewModel::advanceNineDayStudy,
+                            onDeleteNineDayStudy = viewModel::deleteNineDayStudy,
+                            onSelectNineDaySymbol = viewModel::selectNineDaySymbol,
+                            onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
+                            modifier = contentModifier
+                        )
+                    }
+                }
+
+                // Expanded tablet / PC split pane when browsing Avisos
+                if (isExpanded && state.currentScreen == AppScreen.AVISOS) {
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Box(
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp)
+                    ) {
+                        SignalDetailCard(folio = state.selectedFolio)
+                    }
+                }
+            }
+        }
+    }
+}

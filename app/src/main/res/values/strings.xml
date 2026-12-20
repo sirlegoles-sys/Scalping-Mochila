@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Scalping Mochila</string>
+    <string name="disclaimer_informative">Aviso informativo · No es una orden</string>
+    <string name="badge_readonly_staging">Local independiente · Coinbase/FX + Fixtures v355</string>
+    <string name="nav_radar">Radar</string>
+    <string name="nav_verifier">Verificador</string>
+    <string name="nav_basket">Canasta</string>
+    <string name="nav_log">Bitácora</string>
+    <string name="nav_lab">Paridad</string>
+</resources>

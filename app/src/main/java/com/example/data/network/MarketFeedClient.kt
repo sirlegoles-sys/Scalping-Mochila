@@ -1,0 +1,409 @@
+package com.example.data.network
+
+import com.example.data.BasketBlock
+import com.example.data.MarketBar
+import com.example.data.Timeframe
+import com.example.data.local.FxReferenceRateEntity
+import com.example.domain.SessionCalendar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class CandleFetchResult(
+    val symbol: String,
+    val timeframe: Timeframe,
+    val httpCode: Int?,
+    val latencyMs: Long,
+    val bars: List<MarketBar>,
+    val closedCount: Int,
+    val reasonCode: String,
+    val detail: String
+)
+
+data class FxFetchResult(
+    val httpCode: Int?,
+    val latencyMs: Long,
+    val rates: List<FxReferenceRateEntity>,
+    val reasonCode: String,
+    val detail: String
+)
+
+/**
+ * Real public market-data client (Zero API keys / Zero broker credentials).
+ * - Crypto 10: Coinbase Exchange public OHLCV endpoint (M5=300s, M1=60s).
+ *   Filters strictly to CLOSED candles (closeTimeUtc <= nowUtc).
+ *   Errors (HTTP 400/404/429/timeout) are captured and isolated per symbol (ING-01 / ERR-01).
+ * - Forex 10: Frankfurter / ECB daily reference snapshot (explicitly marked NOT intraday M5 CFD).
+ */
+class MarketFeedClient(
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
+        .build()
+) {
+
+    suspend fun fetchCoinbaseCandles(
+        symbol: String,
+        timeframe: Timeframe,
+        limit: Int = 36,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CandleFetchResult = withContext(Dispatchers.IO) {
+        val productId = symbol.replace("/", "-")
+        val granularity = when (timeframe) {
+            Timeframe.M1 -> 60
+            Timeframe.M5 -> 300
+            Timeframe.M15 -> 900
+        }
+        val durationMs = granularity * 1000L
+        val url = "https://api.exchange.coinbase.com/products/$productId/candles?granularity=$granularity"
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "ScalpingMochilaAndroid/355")
+            .get()
+            .build()
+
+        val startNs = System.nanoTime()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                val code = response.code
+                if (!response.isSuccessful) {
+                    val reason = when (code) {
+                        400 -> "HTTP_400"
+                        404 -> "RESTRINGIDO_O_NO_LISTADO"
+                        429 -> "HTTP_429_RATE_LIMIT"
+                        else -> "HTTP_$code"
+                    }
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = timeframe,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = reason,
+                        detail = "Coinbase devolvió HTTP $code para $productId (${timeframe.name}). Aislado sin detener otros activos."
+                    )
+                }
+
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank()) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = timeframe,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "EMPTY_BODY",
+                        detail = "Respuesta vacía de Coinbase para $productId."
+                    )
+                }
+
+                val arr = JSONArray(body)
+                val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                val parsed = mutableListOf<MarketBar>()
+                val count = minOf(arr.length(), limit + 4)
+
+                for (i in 0 until count) {
+                    val row = arr.getJSONArray(i)
+                    if (row.length() < 6) continue
+                    // Coinbase array: [ time_sec, low, high, open, close, volume ]
+                    val openSec = row.getLong(0)
+                    val low = row.getDouble(1)
+                    val high = row.getDouble(2)
+                    val open = row.getDouble(3)
+                    val close = row.getDouble(4)
+                    val volume = row.getDouble(5)
+
+                    val openMs = openSec * 1000L
+                    val closeMs = openMs + durationMs
+                    // Strict v355 closed-candle rule: only candles whose close timestamp <= now
+                    val isClosed = closeMs <= nowMillis
+
+                    parsed.add(
+                        MarketBar(
+                            symbol = symbol,
+                            basket = BasketBlock.CRYPTO_10,
+                            timeframe = timeframe,
+                            openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                            closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
+                            open = open,
+                            high = high,
+                            low = low,
+                            close = close,
+                            volume = volume,
+                            isClosed = isClosed,
+                            source = "COINBASE_SPOT",
+                            ingestedAtUtc = ingestedIso
+                        )
+                    )
+                }
+
+                // Sort ascending chronologically for detectors & charts
+                val closedSorted = parsed
+                    .filter { it.isClosed }
+                    .sortedBy { it.openTimeUtc }
+                    .takeLast(limit)
+
+                CandleFetchResult(
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    httpCode = code,
+                    latencyMs = latencyMs,
+                    bars = closedSorted,
+                    closedCount = closedSorted.size,
+                    reasonCode = if (closedSorted.isNotEmpty()) "OK_CLOSED" else "NO_CLOSED_BARS",
+                    detail = "HTTP $code · ${parsed.size} leídas, ${closedSorted.size} cerradas (${latencyMs} ms)"
+                )
+            }
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            CandleFetchResult(
+                symbol = symbol,
+                timeframe = timeframe,
+                httpCode = null,
+                latencyMs = latencyMs,
+                bars = emptyList(),
+                closedCount = 0,
+                reasonCode = "NETWORK_ERROR",
+                detail = "Error de red (${e.javaClass.simpleName}): ${e.message?.take(80) ?: "sin conexión"}"
+            )
+        }
+    }
+
+    /**
+     * Fetches real ECB daily reference FX rates via Frankfurter (public, no key).
+     * Clearly labeled BIQUOTE_REF_DAILY so it is NEVER confused with intraday M5 CFD quotes.
+     */
+    suspend fun fetchFxReferenceRates(
+        nowMillis: Long = System.currentTimeMillis()
+    ): FxFetchResult = withContext(Dispatchers.IO) {
+        val url = "https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,AUD,NZD,CAD,CHF"
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "ScalpingMochilaAndroid/355")
+            .get()
+            .build()
+
+        val startNs = System.nanoTime()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                val code = response.code
+                if (!response.isSuccessful) {
+                    return@withContext FxFetchResult(
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        rates = emptyList(),
+                        reasonCode = "HTTP_$code",
+                        detail = "Frankfurter FX devolvió HTTP $code."
+                    )
+                }
+
+                val root = JSONObject(response.body?.string().orEmpty())
+                val refDate = root.optString("date", "")
+                val r = root.getJSONObject("rates")
+                val fetchedIso = SessionCalendar.formatUtcIso(nowMillis)
+
+                val usdPer = fun(ccy: String): Double {
+                    val ccyPerUsd = r.optDouble(ccy, Double.NaN)
+                    return if (ccyPerUsd > 0.0) 1.0 / ccyPerUsd else Double.NaN
+                }
+
+                val usdJpy = r.optDouble("JPY", Double.NaN)
+                val usdCad = r.optDouble("CAD", Double.NaN)
+                val usdChf = r.optDouble("CHF", Double.NaN)
+                val eurUsd = usdPer("EUR")
+                val gbpUsd = usdPer("GBP")
+                val audUsd = usdPer("AUD")
+                val nzdUsd = usdPer("NZD")
+
+                val computed = listOf(
+                    "EUR/USD" to eurUsd,
+                    "GBP/USD" to gbpUsd,
+                    "AUD/USD" to audUsd,
+                    "NZD/USD" to nzdUsd,
+                    "USD/JPY" to usdJpy,
+                    "USD/CAD" to usdCad,
+                    "USD/CHF" to usdChf,
+                    "EUR/JPY" to (if (!eurUsd.isNaN() && !usdJpy.isNaN()) eurUsd * usdJpy else Double.NaN),
+                    "GBP/JPY" to (if (!gbpUsd.isNaN() && !usdJpy.isNaN()) gbpUsd * usdJpy else Double.NaN),
+                    "AUD/JPY" to (if (!audUsd.isNaN() && !usdJpy.isNaN()) audUsd * usdJpy else Double.NaN)
+                ).filter { !it.second.isNaN() && it.second > 0.0 }
+                    .map { (pair, rate) ->
+                        FxReferenceRateEntity(
+                            symbol = pair,
+                            rate = rate,
+                            referenceDate = refDate,
+                            source = "BCE / Frankfurter (diario, no M5 CFD)",
+                            fetchedAtUtc = fetchedIso
+                        )
+                    }
+
+                FxFetchResult(
+                    httpCode = code,
+                    latencyMs = latencyMs,
+                    rates = computed,
+                    reasonCode = "OK_FX_DAILY_REF",
+                    detail = "HTTP $code · ${computed.size}/10 pares FX referencia BCE ($refDate · ${latencyMs} ms)"
+                )
+            }
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            FxFetchResult(
+                httpCode = null,
+                latencyMs = latencyMs,
+                rates = emptyList(),
+                reasonCode = "NETWORK_ERROR",
+                detail = "Error FX ref (${e.javaClass.simpleName}): ${e.message?.take(80) ?: "sin conexión"}"
+            )
+        }
+    }
+
+    /**
+     * Independent public Kraken Spot OHLC fetch (strictly separate source KRAKEN_SPOT).
+     * NEVER silently fills gaps in Coinbase bars — used strictly for cross-check / observation.
+     */
+    suspend fun fetchKrakenOhlc(
+        symbol: String,
+        timeframe: Timeframe,
+        limit: Int = 36,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CandleFetchResult = withContext(Dispatchers.IO) {
+        val krakenPair = when (symbol.uppercase()) {
+            "BTC/USD" -> "XBTUSD"
+            "ETH/USD" -> "ETHUSD"
+            "SOL/USD" -> "SOLUSD"
+            "XRP/USD" -> "XRPUSD"
+            "ADA/USD" -> "ADAUSD"
+            "AVAX/USD" -> "AVAXUSD"
+            "DOT/USD" -> "DOTUSD"
+            "LINK/USD" -> "LINKUSD"
+            "DOGE/USD" -> "XDGUSD"
+            "LTC/USD" -> "LTCUSD"
+            else -> symbol.replace("/", "").uppercase()
+        }
+        val intervalMin = when (timeframe) {
+            Timeframe.M1 -> 1
+            Timeframe.M5 -> 5
+            Timeframe.M15 -> 15
+        }
+        val durationMs = intervalMin * 60_000L
+        val url = "https://api.kraken.com/0/public/OHLC?pair=$krakenPair&interval=$intervalMin"
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "ScalpingMochilaAndroid/355")
+            .get()
+            .build()
+
+        val startNs = System.nanoTime()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                val code = response.code
+                if (!response.isSuccessful) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = timeframe,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "KRAKEN_HTTP_$code",
+                        detail = "Kraken devolvió HTTP $code para $krakenPair. Fuente separada (no rellena Coinbase)."
+                    )
+                }
+                val body = response.body?.string().orEmpty()
+                val root = JSONObject(body)
+                val errors = root.optJSONArray("error")
+                if (errors != null && errors.length() > 0) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = timeframe,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "KRAKEN_PAIR_ERROR",
+                        detail = "Kraken error para $krakenPair: ${errors.optString(0)} (skip/standby)."
+                    )
+                }
+                val resultObj = root.optJSONObject("result")
+                val pairKey = resultObj?.keys()?.asSequence()?.firstOrNull { it != "last" }
+                val rows = pairKey?.let { resultObj.optJSONArray(it) }
+                if (rows == null || rows.length() == 0) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = timeframe,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "KRAKEN_EMPTY",
+                        detail = "Kraken no devolvió velas para $krakenPair."
+                    )
+                }
+                val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                val closedBars = mutableListOf<MarketBar>()
+                val startIdx = maxOf(0, rows.length() - (limit + 2))
+                for (i in startIdx until rows.length()) {
+                    val row = rows.getJSONArray(i)
+                    if (row.length() < 7) continue
+                    val openSec = row.getLong(0)
+                    val openMs = openSec * 1000L
+                    val closeMs = openMs + durationMs
+                    if (closeMs > nowMillis) continue // Strictly closed candles only!
+                    closedBars.add(
+                        MarketBar(
+                            symbol = symbol,
+                            basket = BasketBlock.CRYPTO_10,
+                            timeframe = timeframe,
+                            openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                            closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
+                            open = row.getString(1).toDoubleOrNull() ?: continue,
+                            high = row.getString(2).toDoubleOrNull() ?: continue,
+                            low = row.getString(3).toDoubleOrNull() ?: continue,
+                            close = row.getString(4).toDoubleOrNull() ?: continue,
+                            volume = row.getString(6).toDoubleOrNull() ?: 0.0,
+                            isClosed = true,
+                            source = "KRAKEN_SPOT",
+                            ingestedAtUtc = ingestedIso
+                        )
+                    )
+                }
+                val trimmed = closedBars.sortedBy { it.openTimeUtc }.takeLast(limit)
+                CandleFetchResult(
+                    symbol = symbol,
+                    timeframe = timeframe,
+                    httpCode = code,
+                    latencyMs = latencyMs,
+                    bars = trimmed,
+                    closedCount = trimmed.size,
+                    reasonCode = "OK_KRAKEN_CLOSED",
+                    detail = "Kraken HTTP $code · ${trimmed.size} velas ${timeframe.name} cerradas (fuente separada KRAKEN_SPOT)."
+                )
+            }
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            CandleFetchResult(
+                symbol = symbol,
+                timeframe = timeframe,
+                httpCode = null,
+                latencyMs = latencyMs,
+                bars = emptyList(),
+                closedCount = 0,
+                reasonCode = "KRAKEN_NETWORK_ERROR",
+                detail = "Error Kraken (${e.javaClass.simpleName}): ${e.message?.take(80) ?: "sin conexión"}"
+            )
+        }
+    }
+}
