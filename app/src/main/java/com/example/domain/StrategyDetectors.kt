@@ -592,26 +592,26 @@ object StrategyDetectors {
             (staircaseUp || classicM15Up) && netMove > 0.0 && latestM15Up && lastBarConfirmsUp -> EngineDetection(
                 engineId = 4,
                 familyId = 4,
-                strategyName = "Tendencia largo plazo (#4)",
+                strategyName = "Tendencia a largo plazo intradía (#4)",
                 detectorKey = "SESSION_TREND_M5_M15",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = prevTwoM15.minOf { it.low },
-                ruleSummary = "Motor #4 (largo plazo): $risingM15/$totalM15Steps M15 al alza (+${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${longWick.label}."
+                ruleSummary = "Tendencia a largo plazo intradía (#4): $risingM15/$totalM15Steps M15 al alza (+${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${longWick.label}."
             )
             (staircaseDown || classicM15Down) && netMove < 0.0 && latestM15Down && lastBarConfirmsDown -> EngineDetection(
                 engineId = 4,
                 familyId = 4,
-                strategyName = "Tendencia largo plazo (#4)",
+                strategyName = "Tendencia a largo plazo intradía (#4)",
                 detectorKey = "SESSION_TREND_M5_M15",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = prevTwoM15.maxOf { it.high },
-                ruleSummary = "Motor #4 (largo plazo): $fallingM15/$totalM15Steps M15 a la baja (-${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${shortWick.label}."
+                ruleSummary = "Tendencia a largo plazo intradía (#4): $fallingM15/$totalM15Steps M15 a la baja (-${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${shortWick.label}."
             )
             else -> null
         }
@@ -677,26 +677,26 @@ object StrategyDetectors {
             risingFloor -> EngineDetection(
                 engineId = 4,
                 familyId = 41,
-                strategyName = "Piso ascendente lento (#4)",
+                strategyName = "Tendencia a largo plazo · Piso ascendente (#4)",
                 detectorKey = "RISING_FLOOR_GRIND_M15",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(wickLows[1], wickLows[2]),
-                ruleSummary = "Motor #4 Piso ascendente (60m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
+                ruleSummary = "Tendencia a largo plazo (#4 Piso ascendente 60m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
             )
             fallingCeiling -> EngineDetection(
                 engineId = 4,
                 familyId = 41,
-                strategyName = "Techo descendente lento (#4)",
+                strategyName = "Tendencia a largo plazo · Techo descendente (#4)",
                 detectorKey = "RISING_FLOOR_GRIND_M15",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(wickHighs[1], wickHighs[2]),
-                ruleSummary = "Motor #4 Techo descendente (60m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
+                ruleSummary = "Tendencia a largo plazo (#4 Techo descendente 60m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
             )
             else -> null
         }
@@ -766,26 +766,26 @@ object StrategyDetectors {
             reboundFromFloor -> EngineDetection(
                 engineId = 5,
                 familyId = 5,
-                strategyName = "Volatilidad de rango (#5)",
+                strategyName = "Volatilidad zigzag (#5)",
                 detectorKey = "RANGE_VALLEY_ZIGZAG",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = floor - width * 0.12,
-                ruleSummary = "Motor #5 (sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + rebote temprano (${w2Long.label})."
+                ruleSummary = "Volatilidad zigzag (#5, sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + rebote temprano (${w2Long.label})."
             ).copy(isProtectedContract = true)
             reboundFromCeil -> EngineDetection(
                 engineId = 5,
                 familyId = 5,
-                strategyName = "Volatilidad de rango (#5)",
+                strategyName = "Volatilidad zigzag (#5)",
                 detectorKey = "RANGE_VALLEY_ZIGZAG",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = ceiling + width * 0.12,
-                ruleSummary = "Motor #5 (sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + giro temprano (${w2Short.label})."
+                ruleSummary = "Volatilidad zigzag (#5, sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + giro temprano (${w2Short.label})."
             ).copy(isProtectedContract = true)
             else -> null
         }
@@ -897,6 +897,276 @@ object StrategyDetectors {
                 ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · Vol ${String.format(Locale.US, "%.1f", volRatio)}× + giro bajista$macroTag."
             )
             else -> null
+        }
+    }
+
+    /**
+     * Strategy #12 ("Cruce del canal ALMA-EMA"):
+     * Active parallel engine using Gaussian-weighted ALMA(9, offset=0.85, sigma=6) vs EMA(13)
+     * strictly on closed M5 bars with anti-wick protection.
+     */
+    fun detectMotor12AlmaEma(closedM5: List<MarketBar>): EngineDetection? {
+        if (closedM5.size < 18 || closedM5.any { !it.isClosed }) return null
+        val closes = closedM5.map { it.close }
+        val almaNow = computeAlma(closes.takeLast(9))
+        val almaPrev = computeAlma(closes.dropLast(1).takeLast(9))
+        val emaSeries = computeEmaSeries(closes, 13)
+        if (emaSeries.size < 2) return null
+        val emaNow = emaSeries.last()
+        val emaPrev = emaSeries[emaSeries.size - 2]
+
+        val last = closedM5.last()
+        val recent = closedM5.takeLast(12)
+        val floor = recent.minOf { it.low }
+        val ceiling = recent.maxOf { it.high }
+        val span = (ceiling - floor).coerceAtLeast(1e-9)
+
+        val crossUp = almaPrev <= emaPrev && almaNow > emaNow &&
+            last.close > almaNow && !analyzeCandleWick(last, SignalDirection.LONG).isWickTrap
+        val crossDown = almaPrev >= emaPrev && almaNow < emaNow &&
+            last.close < almaNow && !analyzeCandleWick(last, SignalDirection.SHORT).isWickTrap
+
+        return when {
+            crossUp -> EngineDetection(
+                engineId = 12,
+                familyId = 12,
+                strategyName = "Canal ALMA-EMA (#12)",
+                detectorKey = "ALMA_EMA_CROSS_M5",
+                direction = SignalDirection.LONG,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = minOf(last.low, closedM5[closedM5.size - 2].low) - span * 0.05,
+                ruleSummary = "Canal ALMA-EMA (#12): cruce alcista ALMA(9) sobre EMA(13) en M5 cerrado con cuerpo limpio."
+            )
+            crossDown -> EngineDetection(
+                engineId = 12,
+                familyId = 12,
+                strategyName = "Canal ALMA-EMA (#12)",
+                detectorKey = "ALMA_EMA_CROSS_M5",
+                direction = SignalDirection.SHORT,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = maxOf(last.high, closedM5[closedM5.size - 2].high) + span * 0.05,
+                ruleSummary = "Canal ALMA-EMA (#12): cruce bajista ALMA(9) bajo EMA(13) en M5 cerrado con cuerpo limpio."
+            )
+            else -> null
+        }
+    }
+
+    /**
+     * Strategy #13 ("Ruptura local con triple EMA"):
+     * Active parallel engine requiring clean EMA(5) / EMA(10) / EMA(21) fan alignment
+     * confirmed on closed M5 bodies (anti-wick & anti-late).
+     */
+    fun detectMotor13TripleEma(closedM5: List<MarketBar>): EngineDetection? {
+        if (closedM5.size < 22 || closedM5.any { !it.isClosed }) return null
+        val closes = closedM5.map { it.close }
+        val e5 = computeEmaSeries(closes, 5)
+        val e10 = computeEmaSeries(closes, 10)
+        val e21 = computeEmaSeries(closes, 21)
+        val n = closes.size
+        val alignedUpNow = e5[n - 1] > e10[n - 1] && e10[n - 1] > e21[n - 1]
+        val alignedUpPrev = e5[n - 2] > e10[n - 2] && e10[n - 2] > e21[n - 2]
+        val alignedDownNow = e5[n - 1] < e10[n - 1] && e10[n - 1] < e21[n - 1]
+        val alignedDownPrev = e5[n - 2] < e10[n - 2] && e10[n - 2] < e21[n - 2]
+
+        val last = closedM5.last()
+        val recent = closedM5.takeLast(14)
+        val floor = recent.minOf { it.low }
+        val ceiling = recent.maxOf { it.high }
+
+        val freshLong = alignedUpNow && !alignedUpPrev &&
+            last.close > e5[n - 1] && !analyzeCandleWick(last, SignalDirection.LONG).isWickTrap
+        val freshShort = alignedDownNow && !alignedDownPrev &&
+            last.close < e5[n - 1] && !analyzeCandleWick(last, SignalDirection.SHORT).isWickTrap
+
+        return when {
+            freshLong -> EngineDetection(
+                engineId = 13,
+                familyId = 13,
+                strategyName = "Triple EMA (#13)",
+                detectorKey = "TRIPLE_EMA_BREAK_M5",
+                direction = SignalDirection.LONG,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = minOf(e10[n - 1], last.low),
+                ruleSummary = "Triple EMA (#13): abanico alcista EMA 5>10>21 recién alineado en cierre M5."
+            )
+            freshShort -> EngineDetection(
+                engineId = 13,
+                familyId = 13,
+                strategyName = "Triple EMA (#13)",
+                detectorKey = "TRIPLE_EMA_BREAK_M5",
+                direction = SignalDirection.SHORT,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = maxOf(e10[n - 1], last.high),
+                ruleSummary = "Triple EMA (#13): abanico bajista EMA 5<10<21 recién alineado en cierre M5."
+            )
+            else -> null
+        }
+    }
+
+    private fun computeAlma(window: List<Double>, offset: Double = 0.85, sigma: Double = 6.0): Double {
+        val m = offset * (window.size - 1)
+        val s = window.size / sigma
+        var wSum = 0.0
+        var sum = 0.0
+        window.forEachIndexed { idx, v ->
+            val diff = idx - m
+            val w = kotlin.math.exp(-(diff * diff) / (2.0 * s * s))
+            wSum += w
+            sum += v * w
+        }
+        return if (wSum > 0.0) sum / wSum else window.last()
+    }
+
+    private fun computeEmaSeries(values: List<Double>, period: Int): List<Double> {
+        if (values.isEmpty()) return emptyList()
+        val k = 2.0 / (period + 1.0)
+        val out = ArrayList<Double>(values.size)
+        var ema = values.first()
+        out.add(ema)
+        for (i in 1 until values.size) {
+            ema = values[i] * k + ema * (1.0 - k)
+            out.add(ema)
+        }
+        return out
+    }
+
+    /**
+     * Motor #6 LIVE DIVERGENCE EMITTER (PROTECTED — ZERO RSI, ZERO lag, ZERO squeeze):
+     * Detects when anchor (e.g. BTC/USD or EUR/USD) moves clearly on M15 base-100 and a peer
+     * asset shows genuine geometric M15 curve divergence or drag confirmation, emitting
+     * actionable live "Divergencia (#6)" folios into the consolidation pipeline.
+     */
+    fun detectLiveDivergence6Folios(
+        liveM5BySymbol: Map<String, List<MarketBar>>,
+        policiesBySymbol: Map<String, AssetPolicy>,
+        anchorSymbol: String = "BTC/USD",
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<SignalFolio> {
+        val anchorBars = liveM5BySymbol[anchorSymbol]?.filter { it.isClosed } ?: return emptyList()
+        if (anchorBars.size < 16) return emptyList()
+        val anchorLast = anchorBars.last()
+        val cotLabel = SessionCalendar.formatCotDisplay(nowMillis)
+        val sessionEval = SessionCalendar.evaluateAt(nowMillis)
+
+        return liveM5BySymbol.entries.mapNotNull { (sym, peerBarsRaw) ->
+            if (sym == anchorSymbol) return@mapNotNull null
+            val policy = policiesBySymbol[sym] ?: return@mapNotNull null
+            if (!policy.isSelectedForIntraday || policy.circuitBreakerOpen) return@mapNotNull null
+            val peerBars = peerBarsRaw.filter { it.isClosed }
+            if (peerBars.size < 16) return@mapNotNull null
+
+            val comp = compareM15DualCurves(anchorSymbol, anchorBars, sym, peerBars)
+            if (!comp.isEvaluable || comp.normalizedSeriesA.size < 4 || comp.normalizedSeriesB.size < 4) {
+                return@mapNotNull null
+            }
+
+            val anchorDelta = comp.normalizedSeriesA.last() - comp.normalizedSeriesA.first()
+            val peerDelta = comp.normalizedSeriesB.last() - comp.normalizedSeriesB.first()
+            val spreadPp = comp.normalizedSeriesA.indices.maxOfOrNull { idx ->
+                abs(comp.normalizedSeriesB[idx] - comp.normalizedSeriesA[idx])
+            } ?: abs(peerDelta - anchorDelta)
+            val isFx = policy.basket == BasketBlock.TRAD_10
+            val minAnchorMove = if (isFx) 0.12 else 0.40
+            val minSpreadGap = if (isFx) 0.10 else 0.35
+            if (abs(anchorDelta) < minAnchorMove || spreadPp < minSpreadGap) return@mapNotNull null
+
+            // Determine peer live direction from geometric M15 divergence / anchor drag
+            val lastPeer = peerBars.last()
+            val dir = when {
+                // Opposite curve divergence with clean body in peer's own direction
+                anchorDelta < -minAnchorMove && peerDelta > minSpreadGap * 0.45 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap -> SignalDirection.LONG
+                anchorDelta > minAnchorMove && peerDelta < -minSpreadGap * 0.45 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap -> SignalDirection.SHORT
+                // Strong anchor drag (e.g., BTC pulling alts down/up on M15 while peer breaks in sync)
+                anchorDelta < -minAnchorMove * 1.35 && peerDelta < -minSpreadGap * 0.5 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap -> SignalDirection.SHORT
+                anchorDelta > minAnchorMove * 1.35 && peerDelta > minSpreadGap * 0.5 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap -> SignalDirection.LONG
+                else -> return@mapNotNull null
+            }
+
+            val recent = peerBars.takeLast(16)
+            val floor = recent.minOf { it.low }
+            val ceiling = recent.maxOf { it.high }
+            val span = (ceiling - floor).coerceAtLeast(1e-9)
+            val inv = if (dir == SignalDirection.LONG) {
+                minOf(lastPeer.low, peerBars[peerBars.size - 2].low) - span * 0.06
+            } else {
+                maxOf(lastPeer.high, peerBars[peerBars.size - 2].high) + span * 0.06
+            }
+            val (episode, _) = ScalpingEngine.evaluateBarGate(
+                bar = lastPeer,
+                policy = policy,
+                engineId = 6,
+                familyId = 6,
+                closedM1SinceAnchor = emptyList(),
+                detectorKey = "M15_DUAL_CURVE_DIVERGENCE"
+            )
+            val displayBars = peerBars.takeLast(24)
+            val scoreReport = CompositeSignalScorer.score(
+                symbol = sym,
+                direction = dir,
+                closedM5 = peerBars,
+                trendSnapshot = IntradayTrendAnalyzer.analyze(sym, peerBars, emptyList()),
+                riskReward = 1.65
+            )
+            val relationText = if ((anchorDelta > 0.0) == (peerDelta > 0.0)) {
+                "Arrastre sincronizado con ${InstrumentCatalog.shortFullName(anchorSymbol)}"
+            } else {
+                "Divergencia opuesta frente a ${InstrumentCatalog.shortFullName(anchorSymbol)}"
+            }
+            val stratTitle = if (InstrumentCatalog.isColombiaCurrency(sym)) {
+                "Estrategia Colombia · Divergencia (#6)"
+            } else {
+                "Divergencia (#6)"
+            }
+            val srcLabel = if (isFx) "YAHOO_FX_REF (divisas en vivo)" else "COINBASE_SPOT (en vivo)"
+
+            SignalFolio(
+                signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
+                episodeId = episode.episodeId,
+                symbol = sym,
+                basket = policy.basket,
+                strategyName = stratTitle,
+                engineId = 6,
+                direction = dir,
+                sessionName = "${sessionEval.sessionLabel} · Vivo",
+                cotDisplayTime = cotLabel,
+                validityLabel = "Índice ${scoreReport.totalScore}/100 · Divergencia M15",
+                horizonLabel = "Divergencia M15 (+30m / sesión)",
+                rankLive = scoreReport.totalScore,
+                rankAtEmission = scoreReport.totalScore,
+                rankExclusionReason = scoreReport.bandLabel,
+                governanceState = episode.state,
+                confidenceBand = ConfidenceBand.LAB,
+                outcomeLight = OutcomeTrafficLight.BLANCO,
+                outcomeDetail = "Divergencia (#6 sin RSI): $relationText · Brecha M15 base 100 = ${"%.2f".format(Locale.US, spreadPp)} pp (${anchorSymbol} ${"%+.2f".format(Locale.US, anchorDelta)}% vs $sym ${"%+.2f".format(Locale.US, peerDelta)}%).",
+                lateRecoveryNote = "Curvas M15 sincronizadas (${comp.normalizedSeriesA.size} bloques, 0 RSI/squeeze). Anchor cierre: ${"%.4f".format(Locale.US, anchorLast.close)}.",
+                sourceLabel = srcLabel,
+                isActive = episode.state != GovernanceState.BLOQUEA,
+                isWithinLastSix = true,
+                isNonViableOrNoEval = episode.state == GovernanceState.BLOQUEA,
+                bars = displayBars,
+                annotation = ChartAnnotation(
+                    floorPrice = floor,
+                    ceilingPrice = ceiling,
+                    entryRefPrice = lastPeer.close,
+                    invalidationPrice = inv,
+                    anchorBarIndex = (displayBars.size - 2).coerceAtLeast(0),
+                    confirmationBarIndex = displayBars.size - 1,
+                    ruleSummary = "Divergencia (#6): $relationText (brecha M15 ${"%.2f".format(Locale.US, spreadPp)} pp).",
+                    levelsExplanation = "Comparación geométrica M15 base 100 entre $anchorSymbol y $sym (sin RSI ni squeeze)."
+                )
+            )
         }
     }
 
@@ -1050,6 +1320,8 @@ object StrategyDetectors {
             detectConfirmedReversalTrend3(closedM5),
             detectMotor4SessionTrend(closedM5, effectiveTrend),
             detectRisingFloorGrindTrend4b(closedM5),
+            detectMotor12AlmaEma(closedM5),
+            detectMotor13TripleEma(closedM5),
             detectMacroShockExhaustion15(closedM5, macroLevel)
         )
         if (rawDetections.isEmpty()) return emptyList()
@@ -1108,6 +1380,8 @@ object StrategyDetectors {
             val isLongTermStaircase = det.engineId == 4 && det.familyId == 4
             val isRisingFloorGrind = det.engineId == 4 && det.familyId == 41
             val isRapidTrendOrBreakout = det.engineId == 8 ||
+                det.engineId == 12 ||
+                det.engineId == 13 ||
                 (det.engineId == 1 && det.familyId == 2) ||
                 (det.engineId == 3 && det.familyId == 3)
             val isReversalTrend = det.engineId == 3 && det.familyId == 31
@@ -1194,12 +1468,22 @@ object StrategyDetectors {
             val confIdx = if (episode.state != GovernanceState.BLOQUEA) displayBars.size - 1 else null
             // Freshly emitted live folios start as BLANCO ("En seguimiento") until HorizonVerifier checks subsequent M5 bars!
             val light = OutcomeTrafficLight.BLANCO
+            val formattedStrategyName = if (InstrumentCatalog.isColombiaCurrency(policy.symbol)) {
+                "Estrategia Colombia · ${detection.strategyName}"
+            } else {
+                detection.strategyName
+            }
+            val actualSourceLabel = if (isFx) {
+                "YAHOO_FX_REF (divisas en vivo)"
+            } else {
+                "COINBASE_SPOT (en vivo)"
+            }
             SignalFolio(
                 signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
                 episodeId = episode.episodeId,
                 symbol = policy.symbol,
                 basket = policy.basket,
-                strategyName = detection.strategyName,
+                strategyName = formattedStrategyName,
                 engineId = detection.engineId,
                 direction = detection.direction,
                 sessionName = "${sessionEval.sessionLabel} · Vivo",
@@ -1207,9 +1491,9 @@ object StrategyDetectors {
                 validityLabel = if (episode.state == GovernanceState.BLOQUEA) {
                     "Bloqueado (${episode.reasonCode})"
                 } else {
-                    "Índice ${scoreReport.totalScore}/100 · Spot LAB"
+                    "Índice ${scoreReport.totalScore}/100 · Activo"
                 },
-                horizonLabel = if (detection.engineId == 4) "Largo plazo (sesión 30m–12h)" else "Rápida (+30 min)",
+                horizonLabel = if (detection.engineId == 4) "Largo plazo intradía (30m–12h)" else "Rápida (+30 min)",
                 rankLive = scoreReport.totalScore,
                 rankAtEmission = scoreReport.totalScore,
                 rankExclusionReason = if (episode.state == GovernanceState.BLOQUEA) episode.reasonCode else scoreReport.bandLabel,
@@ -1217,8 +1501,8 @@ object StrategyDetectors {
                 confidenceBand = ConfidenceBand.LAB,
                 outcomeLight = light,
                 outcomeDetail = "${detection.ruleSummary} | $mtfAuditTag | ${scoreReport.summary} | $consistencyNote",
-                lateRecoveryNote = "Fuente: Coinbase Spot real (velas cerradas). No es cotización CFD XTB ni orden.",
-                sourceLabel = "COINBASE_SPOT (en vivo)",
+                lateRecoveryNote = "Fuente: $actualSourceLabel (velas cerradas). No es cotización CFD XTB ni orden.",
+                sourceLabel = actualSourceLabel,
                 isActive = episode.state != GovernanceState.BLOQUEA,
                 isWithinLastSix = true,
                 isNonViableOrNoEval = episode.state == GovernanceState.BLOQUEA,
@@ -1231,7 +1515,7 @@ object StrategyDetectors {
                     anchorBarIndex = anchorIdx,
                     confirmationBarIndex = confIdx,
                     ruleSummary = "${detection.ruleSummary} ($mtfAuditTag)",
-                    levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas (Coinbase Spot). $mtfAuditTag · ${scoreReport.summary}"
+                    levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas ($actualSourceLabel). $mtfAuditTag · ${scoreReport.summary}"
                 )
             )
         }

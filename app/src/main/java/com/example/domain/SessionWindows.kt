@@ -103,12 +103,23 @@ object SessionWindowEvaluator {
         evaluateOne(window, epochMillis, window in enabled)
     }
 
-    fun shouldScanFx(enabled: Set<MarketWindow>): Boolean =
-        enabled.any { it.isFxWindow }
+    /**
+     * Data capture ALWAYS stays active for FX and Crypto (including USD/COP & USD/BRL)
+     * so long-term trends, Volatility, and Divergence never lose data.
+     * Session chips strictly control NOTIFICATIONS!
+     */
+    fun shouldScanFx(enabled: Set<MarketWindow>): Boolean = true
 
-    fun shouldScanCrypto(enabled: Set<MarketWindow>, epochMillis: Long): Boolean {
-        if (MarketWindow.CRYPTO_24_7 in enabled) return true
-        return enabled.any { evaluateOne(it, epochMillis, true).isOpenNow }
+    fun shouldScanCrypto(enabled: Set<MarketWindow>, epochMillis: Long): Boolean = true
+
+    fun shouldNotifyFx(enabled: Set<MarketWindow>, epochMillis: Long): Boolean {
+        val fxWindows = enabled.filter { it.isFxWindow }
+        if (fxWindows.isEmpty()) return false
+        return fxWindows.any { evaluateOne(it, epochMillis, true).isOpenNow }
+    }
+
+    fun shouldNotifyCrypto(enabled: Set<MarketWindow>, epochMillis: Long): Boolean {
+        return MarketWindow.CRYPTO_24_7 in enabled
     }
 
     fun activeWindowShortSummary(
@@ -119,9 +130,9 @@ object SessionWindowEvaluator {
             .filter { it.isEnabled && it.isOpenNow }
             .map { it.window.shortLabel }
         return if (openEnabled.isEmpty()) {
-            "Sin ventana abierta ahora"
+            "Avisos en silencio (datos siguen capturando)"
         } else {
-            openEnabled.joinToString(" · ")
+            "Avisos: " + openEnabled.joinToString(" · ")
         }
     }
 

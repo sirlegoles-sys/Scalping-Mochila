@@ -66,12 +66,12 @@ fun VentanasScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Aperturas y cierres",
+                    text = "Aperturas y cierres (avisos)",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Elige con qué sesiones quieres operar hoy. Todos los horarios están en hora de Colombia.",
+                    text = "Apagar cualquier sesión (incluyendo Cripto 24/7, Tokio, NY o Londres) solo silencia sus notificaciones. La captura de datos y gráficas sigue activa 24/7 sin pausa.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

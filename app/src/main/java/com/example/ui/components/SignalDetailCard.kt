@@ -15,8 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.SignalFolio
+import com.example.domain.InstrumentCatalog
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -24,6 +26,7 @@ fun SignalDetailCard(
     folio: SignalFolio,
     modifier: Modifier = Modifier
 ) {
+    val displayTitle = InstrumentCatalog.displayName(folio.symbol)
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -41,8 +44,8 @@ fun SignalDetailCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = folio.symbol,
-                        style = MaterialTheme.typography.headlineMedium,
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -53,12 +56,12 @@ fun SignalDetailCard(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (folio.rankLive != null) "Vivo #${folio.rankLive}" else "Sin puesto",
+                        text = if (folio.rankLive != null) "Índice ${folio.rankLive}/100" else "Sin puesto",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (folio.rankAtEmission != null) "Al emitir #${folio.rankAtEmission}" else (folio.rankExclusionReason ?: "Excluido"),
+                        text = if (folio.rankAtEmission != null) "Al emitir ${folio.rankAtEmission}" else (folio.rankExclusionReason ?: "Excluido"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -76,6 +79,13 @@ fun SignalDetailCard(
             }
 
             val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
+
+            // Gráfica 1: Velas M5 + niveles de entrada, recoger y quiebra
+            Text(
+                text = "Gráfica 1 · Velas M5, techo/piso y niveles clave",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
             CandlestickChart(
                 bars = folio.bars,
                 annotation = folio.annotation,
@@ -84,7 +94,24 @@ fun SignalDetailCard(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            // Gráfica 2: Curva de tendencia y temporalidades (% desde ancla)
+            TrendCurveChartCard(
+                bars = folio.bars,
+                annotation = folio.annotation
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Gráfica 3: Volumen comparado y fuerza cuerpo/mecha
+            VolumeAndWickStatsChartCard(
+                bars = folio.bars,
+                direction = folio.direction
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DetailRow("Instrumento / XTB", displayTitle)
                 DetailRow("Folio / ID determinista", "${folio.signalId} · ${folio.episodeId}")
                 DetailRow("Hora / Vigencia", "${folio.cotDisplayTime} · ${folio.validityLabel}")
                 DetailRow("Horizonte", folio.horizonLabel)

@@ -40,12 +40,12 @@ object ScalpingSeedData {
                 sourceRef = "Coinbase Spot USD",
                 contractNote = note,
                 globalEnabled = true,
-                intradayEnabled = sym != "SOL/USD", // Reflects FX-02 toggle state safely reversible
+                intradayEnabled = true,
                 labEnabled = true,
                 consecutiveHttp400 = initial400,
                 circuitBreakerOpen = false,
                 lastHttpCode = if (sym == "DOGE/USD") 400 else 200,
-                lastCutoffNote = if (sym == "DOGE/USD") "Ref. HTTP 400 (1/3)" else if (sym == "SOL/USD") "Excluido en selector" else "OK · v354 ref."
+                lastCutoffNote = if (sym == "DOGE/USD") "Ref. HTTP 400 (1/3)" else "OK · activo 24/7"
             )
         }
 
@@ -56,31 +56,53 @@ object ScalpingSeedData {
             AssetPolicy(
                 symbol = sym,
                 basket = BasketBlock.TRAD_10,
-                sourceRef = "Biquote FX indicativo",
-                contractNote = "Spread/margen/lote/horario XTB: NO VERIFICADO (API oficial discontinuada)",
+                sourceRef = "Yahoo FX intradía + BCE",
+                contractNote = "Divisa activa (verifica spread en XTB)",
                 globalEnabled = true,
                 intradayEnabled = true,
                 labEnabled = true,
                 lastHttpCode = 200,
-                lastCutoffNote = "OK · ventana COT"
+                lastCutoffNote = "OK · activo"
             )
         }
 
-        val observationOnly = listOf(
+        val colombiaAndExtended = listOf(
             AssetPolicy(
                 symbol = "USD/COP",
-                basket = BasketBlock.OBSERVATION_LAB,
-                sourceRef = "Observación local separada",
-                contractNote = "Fuera de operativa intradía 10+10 (solo estudio/lab)",
+                basket = BasketBlock.TRAD_10,
+                sourceRef = "Estrategia Colombia · Yahoo FX",
+                contractNote = "Estrategia dedicada Colombia (Dólar / Peso Colombiano · USDCOP)",
                 globalEnabled = true,
-                intradayEnabled = false,
+                intradayEnabled = true,
                 labEnabled = true,
-                lastHttpCode = null,
-                lastCutoffNote = "Solo laboratorio"
+                lastHttpCode = 200,
+                lastCutoffNote = "Activo · Colombia"
+            ),
+            AssetPolicy(
+                symbol = "USD/BRL",
+                basket = BasketBlock.TRAD_10,
+                sourceRef = "Divisa extendida · Largo plazo",
+                contractNote = "Dólar / Real Brasileño — captura continua de tendencia larga",
+                globalEnabled = true,
+                intradayEnabled = true,
+                labEnabled = true,
+                lastHttpCode = 200,
+                lastCutoffNote = "Captura continua"
+            ),
+            AssetPolicy(
+                symbol = "USD/MXN",
+                basket = BasketBlock.TRAD_10,
+                sourceRef = "Divisa extendida · Largo plazo",
+                contractNote = "Dólar / Peso Mexicano — captura continua de tendencia larga",
+                globalEnabled = true,
+                intradayEnabled = true,
+                labEnabled = true,
+                lastHttpCode = 200,
+                lastCutoffNote = "Captura continua"
             )
         )
 
-        return crypto + forex + observationOnly
+        return crypto + forex + colombiaAndExtended
     }
 
     val engines: List<EngineSpec> = listOf(
@@ -90,7 +112,7 @@ object ScalpingSeedData {
             role = "Congela piso/techo antes del toque M5; evalúa ruptura (#2) y barrido (#11).",
             strictGuard = "Una mecha sola no valida ruptura. Reingreso invalida.",
             forbiddenSubstitution = null,
-            statusBadge = "Vela cerrada"
+            statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 2,
@@ -98,7 +120,7 @@ object ScalpingSeedData {
             role = "Cierre M5 fuera de nivel previo con contexto M15.",
             strictGuard = "Cripto exige continuidad comprobada en velas cerradas.",
             forbiddenSubstitution = null,
-            statusBadge = "Componente #1"
+            statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 3,
@@ -106,31 +128,31 @@ object ScalpingSeedData {
             role = "Fija sentido y nivel con M5; evita demora desproporcionada.",
             strictGuard = "Volumen comparable y progresión sostenida en la misma fuente.",
             forbiddenSubstitution = null,
-            statusBadge = "Activo v354"
+            statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 4,
-            name = "Motor #4 · Tendencia de jornada",
-            role = "A largo plazo intradía: contraste M5/M15/M30 desde ancla de sesión.",
-            strictGuard = "Horizonte al cierre del ejercicio (ej. 17:10 COT), no a +30 min.",
+            name = "Motor #4 · Tendencia a largo plazo intradía",
+            role = "Tendencia de toda la jornada (30m–12h) + pisos ascendentes lentos tras rebote.",
+            strictGuard = "Horizonte sesión completa (hasta 12h), no a +30 min.",
             forbiddenSubstitution = null,
-            statusBadge = "Sesión"
+            statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 5,
-            name = "Motor #5 · Volatilidad de rango",
+            name = "Motor #5 · Volatilidad zigzag",
             role = "Zigzag/rebote dentro de un valle amplio entre mismo piso y techo.",
             strictGuard = "Dos visitas alternadas y dos cierres M5 consecutivos avanzando.",
             forbiddenSubstitution = "PROHIBIDO sustituir por RSI o estocástico genérico (ERR-03)",
-            statusBadge = "Protegido"
+            statusBadge = "Protegido · Activo"
         ),
         EngineSpec(
             engineId = 6,
-            name = "Motor #6 · Divergencia M15",
-            role = "Comparación geométrica de forma y sentido entre dos curvas M15.",
+            name = "Motor #6 · Divergencia",
+            role = "Comparación geométrica M15 base 100 entre dos curvas (ej. Bitcoin vs criptos y FX).",
             strictGuard = "No exigir rezago ni ruptura obligatoria. Hueco = no evaluable.",
             forbiddenSubstitution = "PROHIBIDO sustituir por Squeeze Bollinger/Keltner o RSI (ERR-03)",
-            statusBadge = "Protegido"
+            statusBadge = "Protegido · Activo"
         ),
         EngineSpec(
             engineId = 7,

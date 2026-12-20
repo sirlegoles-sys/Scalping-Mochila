@@ -5,7 +5,6 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,11 +23,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -41,13 +42,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,19 +58,17 @@ import com.example.domain.SessionWindowEvaluator
 import com.example.ui.AppScreen
 import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
-import com.example.ui.components.IntradayTrendBoardCard
 import com.example.ui.components.RadarMessageCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.EmeraldOnContainer
 
 /**
- * Simplified, airy "WhatsApp-style" Radar home screen:
- * 1) Live status & Colombia 12h clock
- * 2) One-tap session chips (NY, Londres, Tokio, Apertura FX, Cierres, Cripto 24/7)
- * 3) Single primary Scan button + Auto toggle
- * 4) Latest radar messages preview (tap any message -> full chart Ficha)
- * 5) Heavy trend table collapsed cleanly by default
+ * Clean desktop Radar home screen:
+ * 1) Live status, Colombia 12h clock & auto-scan
+ * 2) One-tap session chips (control notifications only; data capture stays 24/7)
+ * 3) Quick desktop access cards (Tendencias, Volatilidad, Inversión/Colombia, Estrategias)
+ * 4) Latest radar messages preview (tap -> full 3-chart Ficha)
  */
 @Composable
 fun InicioScreen(
@@ -91,7 +88,6 @@ fun InicioScreen(
     ) {
         onRequestPermissionRefresh()
     }
-    var showTrendTable by remember { mutableStateOf(false) }
 
     val nowMs = System.currentTimeMillis()
     val activeWinSummary = SessionWindowEvaluator.activeWindowShortSummary(nowMs, state.enabledMarketWindows)
@@ -169,7 +165,7 @@ fun InicioScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Anti-mecha · M15/H1 · Piso lento #4 · Top 8",
+                                text = "Paralelo · FX $2–$10 · Cripto ≤$25 · Colombia USD/COP",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -195,7 +191,7 @@ fun InicioScreen(
                     }
 
                     Text(
-                        text = state.scanProgressText ?: "Activas: $activeWinSummary · ${state.liveFoliosCount} mensajes en vivo",
+                        text = state.scanProgressText ?: "Avisos: $activeWinSummary · Datos 24/7 activos · ${state.liveFoliosCount} en vivo",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -295,7 +291,7 @@ fun InicioScreen(
             }
         }
 
-        // 4. Compact Selectable Market Windows Strip
+        // 4. Compact Selectable Market Windows Strip (notifications only; capture never stops)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -314,7 +310,7 @@ fun InicioScreen(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Sesiones activas",
+                            text = "Sesiones (solo avisos · datos 24/7)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -342,7 +338,56 @@ fun InicioScreen(
             }
         }
 
-        // 5. WhatsApp-style Recent Messages Section
+        // 5. Desktop Quick-Access Modules (everything visible in 1 tap!)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Escritorio rápido",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DesktopShortcutCard(
+                        icon = Icons.Filled.Bolt,
+                        title = "Volatilidad hoy",
+                        subtitle = "${state.dailyVolatility.count { it.recommendedToStart }} recomendados",
+                        onClick = { onNavigate(AppScreen.VOLATILIDAD) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_volatilidad")
+                    )
+                    DesktopShortcutCard(
+                        icon = Icons.Filled.AccountBalance,
+                        title = "Inversión / COL",
+                        subtitle = "ETFs y Solo Colombia",
+                        onClick = { onNavigate(AppScreen.INVERSION) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_inversion")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DesktopShortcutCard(
+                        icon = Icons.Filled.TrendingUp,
+                        title = "Tendencias M15",
+                        subtitle = "${state.trendSnapshots.size} activos vivos",
+                        onClick = { onNavigate(AppScreen.TENDENCIAS) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_tendencias")
+                    )
+                    DesktopShortcutCard(
+                        icon = Icons.Filled.Layers,
+                        title = "Estrategias",
+                        subtitle = "Todas en paralelo",
+                        onClick = { onNavigate(AppScreen.ESTRATEGIAS) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_estrategias")
+                    )
+                }
+            }
+        }
+
+        // 6. WhatsApp-style Recent Messages Section
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -366,41 +411,6 @@ fun InicioScreen(
                 isLive = state.liveFolioIds.contains(folio.signalId),
                 onClick = { onOpenFolio(folio.signalId) }
             )
-        }
-
-        // 6. Collapsible Trend Board (keeps Home super light!)
-        if (state.trendSnapshots.isNotEmpty()) {
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showTrendTable = !showTrendTable },
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Tablero vivo M15/H1 + escalera % apertura (${state.trendSnapshots.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            imageVector = if (showTrendTable) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = if (showTrendTable) "Ocultar" else "Mostrar"
-                        )
-                    }
-                }
-            }
-            item {
-                AnimatedVisibility(visible = showTrendTable) {
-                    IntradayTrendBoardCard(snapshots = state.trendSnapshots)
-                }
-            }
         }
 
         // 7. Calm Honest Footer + 1-tap Manual PDF
@@ -431,6 +441,49 @@ fun InicioScreen(
                 ) {
                     Text("Manual PDF")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopShortcutCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
             }
         }
     }

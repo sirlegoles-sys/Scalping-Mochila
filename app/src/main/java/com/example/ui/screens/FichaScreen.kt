@@ -28,14 +28,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.domain.InstrumentCatalog
 import com.example.domain.RiskGate
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.DirectionBadge
-import com.example.ui.components.GovernanceBadge
-import com.example.ui.components.OperationalStatusBadge
 import com.example.ui.components.RiskGateSummaryCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.components.SignalDetailCard
+import com.example.ui.components.ThreeWayVerificationCard
 import com.example.ui.components.TrafficLightBadge
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -44,8 +44,8 @@ import com.example.ui.theme.CyanOnContainer
 import java.util.Locale
 
 /**
- * PDF p.4–8 & p.13: Full dedicated folio screen with 3 clean action tabs:
- * 1) Gráfica y evidencia   2) Resultado (+30m / sesión)   3) Envío y diagnóstico (4 etapas).
+ * Full dedicated folio screen with explicit 3-way verification ("VERDE DEFINITIVO 3/3")
+ * and 3 charts + statistics in the primary tab.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -60,14 +60,15 @@ fun FichaScreen(
     val risk = RiskGate.assessFolio(folio, state.riskBaseUsd, spreadVerified = false, assetCircuitOpen = circuitOpen)
     val viableSpot = RiskGate.assessViableSpot(folio, assetCircuitOpen = circuitOpen)
     val outbox = state.outboxEntries.firstOrNull { it.signalId == folio.signalId }
-    var section by remember { mutableIntStateOf(0) } // 0=Gráfica, 1=Resultado, 2=Envío
+    val displayTitle = InstrumentCatalog.displayName(folio.symbol)
+    var section by remember { mutableIntStateOf(0) } // 0=3 Gráficas, 1=Resultado, 2=Envío
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header with Back preserving filters
+        // Header with full XTB name & Back preserving filters
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -78,8 +79,8 @@ fun FichaScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${folio.symbol} · ${folio.direction.label}",
-                        style = MaterialTheme.typography.headlineSmall,
+                        text = "$displayTitle · ${folio.direction.label}",
+                        style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -91,7 +92,12 @@ fun FichaScreen(
             }
         }
 
-        // First-glance Summary Card: VIABLE? + Aviso / Recoger / Quiebra / Mín-Máx
+        // Explicit 3-way verification card ("CUMPLIÓ · CUMPLIÓ · CUMPLIÓ -> VERDE DEFINITIVO")
+        item {
+            ThreeWayVerificationCard(viable = viableSpot)
+        }
+
+        // First-glance Summary Card: Aviso / Recoger / Quiebra / Mín-Máx / Presupuesto
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -108,7 +114,7 @@ fun FichaScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         SemanticPill(
-                            text = if (viableSpot.isViableSpot) "VIABLE (Spot)" else "NO VIABLE / SEG.",
+                            text = if (viableSpot.isViableSpot) "VIABLE 3/3 ✓" else "NO VIABLE / SEG.",
                             containerColor = if (viableSpot.isViableSpot) {
                                 com.example.ui.theme.EmeraldContainer.copy(alpha = 0.75f)
                             } else {
@@ -121,6 +127,19 @@ fun FichaScreen(
                             }
                         )
                         DirectionBadge(folio.direction)
+                        SemanticPill(
+                            text = viableSpot.budgetLabel,
+                            containerColor = if (viableSpot.withinBudget) {
+                                com.example.ui.theme.EmeraldContainer.copy(alpha = 0.55f)
+                            } else {
+                                AmberContainer.copy(alpha = 0.55f)
+                            },
+                            contentColor = if (viableSpot.withinBudget) {
+                                com.example.ui.theme.EmeraldOnContainer
+                            } else {
+                                AmberOnContainer
+                            }
+                        )
                         SemanticPill(
                             text = if (isLive) "EN VIVO" else "REF. HISTÓRICA",
                             containerColor = if (isLive) CyanContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -175,8 +194,8 @@ fun FichaScreen(
                             modifier = Modifier.weight(1f)
                         )
                         LevelMiniBox(
-                            label = "Mín / Máx",
-                            value = "${"%.4f".format(Locale.US, viableSpot.minPrice)} / ${"%.4f".format(Locale.US, viableSpot.maxPrice)}",
+                            label = "Ganancia est. / Mín-Máx",
+                            value = "+$${"%.1f".format(Locale.US, viableSpot.estimatedProfitUsd)} · ${"%.2f".format(Locale.US, viableSpot.minPrice)}–${"%.2f".format(Locale.US, viableSpot.maxPrice)}",
                             color = AmberOnContainer,
                             modifier = Modifier.weight(1f)
                         )
@@ -196,13 +215,13 @@ fun FichaScreen(
             }
         }
 
-        // The 3 dedicated section buttons from PDF p.13
+        // The 3 dedicated section buttons
         item {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf("Gráfica y evidencia", "Resultado", "Envío y diagnóstico").forEachIndexed { idx, label ->
+                listOf("3 Gráficas y estadística", "Resultado", "Envío y diagnóstico").forEachIndexed { idx, label ->
                     FilterChip(
                         selected = section == idx,
                         onClick = { section = idx },
@@ -255,7 +274,7 @@ fun FichaScreen(
                                 )
                             }
                             Text(
-                                text = "Regla ING-10: una rápida (+30 min) y Tendencia de sesión no comparten reloj. Si TP y SL colisionan en la misma vela, se marca NO EVALUABLE.",
+                                text = "Regla ING-10: una rápida (+30 min) y Tendencia a largo plazo intradía no comparten reloj. Si TP y SL colisionan en la misma vela, se marca NO EVALUABLE.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

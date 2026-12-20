@@ -52,19 +52,27 @@ import kotlinx.coroutines.launch
 
 import android.content.Context
 
+import com.example.data.network.InvestmentBoardState
+import com.example.data.network.InvestmentMarketClient
+import com.example.domain.DailyVolatilityItem
+
 enum class AppTab(val label: String) {
     RADAR("Radar"),
     AVISOS("Avisos"),
-    SESIONES("Sesiones"),
+    VOLATILIDAD("Volatilidad"),
+    INVERSION("Inversión"),
     MAS("Más")
 }
 
 /**
- * Independent destinations matching PDF p.11–12 ("un toque, una pantalla").
+ * Independent destinations ("un toque, una pantalla").
  */
 enum class AppScreen(val label: String) {
     INICIO("Radar"),
     AVISOS("Avisos"),
+    VOLATILIDAD("Volatilidad del día"),
+    INVERSION("Planes de Inversión"),
+    TENDENCIAS("Tendencias M15/H1"),
     SESIONES("Ventanas y sesiones"),
     FICHA("Ficha completa"),
     ESTRATEGIAS("Estrategias"),
@@ -185,7 +193,9 @@ data class ScalpingUiState(
     val updateStatus: AppUpdateStatus? = null,
     val isCheckingUpdate: Boolean = false,
     val updateProgressPct: Int? = null,
-    val updateActionMessage: String? = null
+    val updateActionMessage: String? = null,
+    val dailyVolatility: List<DailyVolatilityItem> = emptyList(),
+    val investmentBoard: InvestmentBoardState = InvestmentBoardState()
 ) {
     val selectedFolio: SignalFolio
         get() = folios.firstOrNull { it.signalId == selectedFolioId } ?: folios.first()
@@ -212,6 +222,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val database = ScalpingDatabase.getInstance(application)
     private val notifier = LocalNotifier(application)
     private val updateChecker = AppUpdateChecker(application)
+    private val investmentClient = InvestmentMarketClient()
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
 
@@ -250,6 +261,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             ScalpingForegroundService.start(getApplication())
         }
         checkForAppUpdate()
+        refreshInvestmentBoard()
     }
 
     private fun observeLocalDatabase() {
@@ -324,10 +336,14 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         val dest = when (tab) {
             AppTab.RADAR -> AppScreen.INICIO
             AppTab.AVISOS -> AppScreen.AVISOS
-            AppTab.SESIONES -> AppScreen.SESIONES
+            AppTab.VOLATILIDAD -> AppScreen.VOLATILIDAD
+            AppTab.INVERSION -> AppScreen.INVERSION
             AppTab.MAS -> AppScreen.MAS
         }
         _uiState.update { it.copy(currentTab = tab, currentScreen = dest, backStack = emptyList()) }
+        if (tab == AppTab.INVERSION && _uiState.value.investmentBoard.globalInstruments.isEmpty()) {
+            refreshInvestmentBoard()
+        }
     }
 
     fun navigateTo(screen: AppScreen) {
@@ -336,7 +352,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             val tabFor = when (screen) {
                 AppScreen.INICIO -> AppTab.RADAR
                 AppScreen.AVISOS, AppScreen.FICHA -> AppTab.AVISOS
-                AppScreen.SESIONES -> AppTab.SESIONES
+                AppScreen.VOLATILIDAD -> AppTab.VOLATILIDAD
+                AppScreen.INVERSION -> AppTab.INVERSION
                 else -> AppTab.MAS
             }
             state.copy(
@@ -344,6 +361,9 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 backStack = state.backStack + state.currentScreen,
                 currentScreen = screen
             )
+        }
+        if (screen == AppScreen.INVERSION && _uiState.value.investmentBoard.globalInstruments.isEmpty()) {
+            refreshInvestmentBoard()
         }
     }
 
@@ -360,7 +380,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         val tabFor = when (prev) {
             AppScreen.INICIO -> AppTab.RADAR
             AppScreen.AVISOS, AppScreen.FICHA -> AppTab.AVISOS
-            AppScreen.SESIONES -> AppTab.SESIONES
+            AppScreen.VOLATILIDAD -> AppTab.VOLATILIDAD
+            AppScreen.INVERSION -> AppTab.INVERSION
             else -> AppTab.MAS
         }
         _uiState.update {
@@ -371,6 +392,15 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             )
         }
         return true
+    }
+
+    fun refreshInvestmentBoard() {
+        if (_uiState.value.investmentBoard.isLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(investmentBoard = it.investmentBoard.copy(isLoading = true, errorNote = null)) }
+            val loaded = investmentClient.fetchFullBoard()
+            _uiState.update { it.copy(investmentBoard = loaded) }
+        }
     }
 
     fun openFolioScreen(folioId: String) {
@@ -513,6 +543,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 basketDivergence = if (summary.basketDivergence.isNotEmpty()) summary.basketDivergence else state.basketDivergence,
                 liveSixEnginesBySymbol = if (summary.liveSixEnginesBySymbol.isNotEmpty()) summary.liveSixEnginesBySymbol else state.liveSixEnginesBySymbol,
                 macroSnapshot = summary.macroSnapshot ?: state.macroSnapshot,
+                dailyVolatility = if (summary.dailyVolatility.isNotEmpty()) summary.dailyVolatility else state.dailyVolatility,
                 sixEngineResults = updatedSix,
                 sessionEvaluation = if (state.selectedClockPresetId == "LIVE_NOW") {
                     SessionCalendar.evaluateAt(System.currentTimeMillis())

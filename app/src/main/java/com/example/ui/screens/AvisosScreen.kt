@@ -70,11 +70,7 @@ fun AvisosScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = if (state.viableOnlyNotifications) {
-                    "Solo VIABLES (Aviso, Recoger e Inval.) · Toca para abrir gráfica"
-                } else {
-                    "VIABLES + Seguimientos en observación · Toca para ver gráfica"
-                },
+                text = "Top 8 VIABLES (3/3 ✓ · FX $2–$10 · Cripto ≤$25) · Sin repetir activo",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -110,9 +106,7 @@ fun AvisosScreen(
                     liveFolioIds = state.liveFolioIds
                 ) { f ->
                     val open = state.assetPolicies.firstOrNull { it.symbol == f.symbol }?.circuitBreakerOpen ?: false
-                    val viableSpot = RiskGate.assessViableSpot(f, assetCircuitOpen = open)
-                    val isLive = state.liveFolioIds.contains(f.signalId)
-                    viableSpot.isViableSpot || (!state.viableOnlyNotifications && isLive && f.isActive)
+                    RiskGate.assessViableSpot(f, assetCircuitOpen = open).isViableSpot
                 }
             } else {
                 state.folios.sortedByDescending { state.liveFolioIds.contains(it.signalId) }

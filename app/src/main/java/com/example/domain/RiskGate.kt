@@ -26,6 +26,13 @@ data class RiskAssessment(
     val allowedToNotify: Boolean
 )
 
+data class VerificationCheckItem(
+    val id: Int,
+    val title: String,
+    val passed: Boolean,
+    val detail: String
+)
+
 data class ViableSpotEvaluation(
     val isViableSpot: Boolean,
     val takeProfitRef: Double,
@@ -34,6 +41,11 @@ data class ViableSpotEvaluation(
     val rrEstimate: Double,
     val minPrice: Double,
     val maxPrice: Double,
+    val estimatedCostUsd: Double = 8.0,
+    val estimatedProfitUsd: Double = 12.0,
+    val withinBudget: Boolean = true,
+    val budgetLabel: String = "Riesgo est. $8 · Retorno est. +$12",
+    val threeWayChecks: List<VerificationCheckItem> = emptyList(),
     val whyText: String
 )
 
@@ -48,9 +60,10 @@ object RiskGate {
     const val MIN_RISK_REWARD_RATIO = 1.5
 
     /**
-     * Evaluates whether an active closed-candle setup is technically VIABLE on indicative Spot data
-     * (never claims XTB CFD spread/margin is verified — always informs user honestly).
-     * Used when the user enables "Solo avisos VIABLES" so valid setups DO notify while NO_VIABLE stays silent.
+     * Evaluates whether an active closed-candle setup is technically VIABLE on indicative Spot data,
+     * checks Juan's capital budget ($2-$10 FX, max $20-$25 Crypto — rejecting $50+ setups),
+     * and returns the explicit 3-way verification checks so the Ficha displays
+     * "CUMPLIÓ · CUMPLIÓ · CUMPLIÓ -> VERDE DEFINITIVO".
      */
     fun assessViableSpot(
         folio: SignalFolio,
@@ -99,15 +112,71 @@ object RiskGate {
         val stopPct = if (entry > 0.0) stopDist / entry * 100.0 else 0.0
         val targetPct = if (entry > 0.0) rewardDist / entry * 100.0 else 0.0
 
-        val (viable, why) = when {
-            assetCircuitOpen -> false to "Circuito abierto por fallos HTTP previos."
-            folio.basket == BasketBlock.OBSERVATION_LAB -> false to "Instrumento en laboratorio de observación."
-            folio.governanceState == GovernanceState.BLOQUEA -> false to "Bloqueado por regla (${folio.validityLabel})."
-            folio.bars.isEmpty() || !hasPrices -> false to "Faltan velas cerradas o niveles verificables."
-            folio.direction == SignalDirection.NEUTRAL -> false to "Contexto neutral sin dirección clara."
-            !stopOk -> false to "Nivel de invalidación fuera de posición para ${folio.direction.label}."
-            !folio.isActive -> false to "Señal histórica o ya cerrada."
-            else -> true to "VIABLE TÉCNICO (Spot) · Velas cerradas y riesgo definido · verifica spread en XTB."
+        // Capital-cost & profitability estimation aligned to Juan's budget ($2-$10 FX, <=$25 Crypto)
+        val meta = InstrumentCatalog.metaFor(folio.symbol)
+        val isFx = folio.basket == BasketBlock.TRAD_10 || (folio.basket == BasketBlock.OBSERVATION_LAB && meta.basket == BasketBlock.TRAD_10)
+        val minBudget = if (isFx) 2.0 else 5.0
+        val maxBudget = if (isFx) 10.0 else 25.0
+        val estCostUsd = if (isFx) {
+            // Typical micro-lot FX risk scaled by stop % (0.05%..0.60% -> $2..$15+)
+            (stopPct * 22.0).coerceAtLeast(minBudget)
+        } else {
+            // Fractional crypto risk scaled by stop % (0.20%..3.0% -> $5..$50+)
+            (stopPct * 12.0).coerceAtLeast(minBudget)
+        }
+        val withinBudget = estCostUsd <= maxBudget
+        val clampedBudgetUsed = estCostUsd.coerceIn(minBudget, maxBudget)
+        val estProfitUsd = clampedBudgetUsed * rr.coerceAtLeast(0.0)
+        val budgetLabel = if (withinBudget) {
+            "Entrada est. $${"%.0f".format(java.util.Locale.US, estCostUsd)} (rango $${"%.0f".format(java.util.Locale.US, minBudget)}–$${"%.0f".format(java.util.Locale.US, maxBudget)}) · Ganancia est. +$${"%.1f".format(java.util.Locale.US, estProfitUsd)}"
+        } else {
+            "Costo excedido ($${"%.0f".format(java.util.Locale.US, estCostUsd)} > máx $${"%.0f".format(java.util.Locale.US, maxBudget)})"
+        }
+
+        // Explicit 3-way verification checklist
+        val lastBar = folio.bars.lastOrNull()
+        val wickOk = lastBar != null && !StrategyDetectors.analyzeCandleWick(lastBar, folio.direction).isWickTrap
+        val check1Pass = folio.bars.isNotEmpty() && hasPrices && stopOk && wickOk && folio.direction != SignalDirection.NEUTRAL
+        val check1Detail = when {
+            folio.bars.isEmpty() || !hasPrices -> "Faltan velas cerradas o niveles técnicos."
+            !stopOk -> "Nivel de invalidación mal ubicado."
+            !wickOk -> "Vela con mecha larga de rechazo (descartada)."
+            else -> "Vela M5 cerrada con cuerpo limpio y niveles congelados."
+        }
+
+        val rawRank = folio.rankLive ?: folio.rankAtEmission ?: 60
+        val scoreOk = rawRank in 1..8 || rawRank >= 52
+        val check2Pass = !assetCircuitOpen &&
+            folio.governanceState != GovernanceState.BLOQUEA &&
+            folio.isActive &&
+            scoreOk
+        val check2Detail = when {
+            assetCircuitOpen -> "Circuito pausado por error HTTP previo."
+            folio.governanceState == GovernanceState.BLOQUEA -> "Bloqueado por regla (${folio.validityLabel})."
+            !folio.isActive -> "Señal ya cerrada o histórica."
+            !scoreOk -> "Índice de confluencia ($rawRank/100) inferior al umbral mínimo (52)."
+            else -> "Alineación M5/M15/H1 y vigencia confirmada (Índice $rawRank)."
+        }
+
+        val check3Pass = withinBudget && rr >= 1.20
+        val check3Detail = when {
+            !withinBudget -> "Costo estimado $${"%.0f".format(java.util.Locale.US, estCostUsd)} supera tu tope de $${"%.0f".format(java.util.Locale.US, meta.maxBudgetUsd)}."
+            rr < 1.20 -> "Rentabilidad R:R ${"%.2f".format(java.util.Locale.US, rr)} demasiado baja."
+            else -> "R:R ${"%.2f".format(java.util.Locale.US, rr)} · $budgetLabel."
+        }
+
+        val checks = listOf(
+            VerificationCheckItem(1, "1. Estructura y anti-mecha (M5 cerrado)", check1Pass, check1Detail),
+            VerificationCheckItem(2, "2. Contexto M15/H1 y vigencia activa", check2Pass, check2Detail),
+            VerificationCheckItem(3, "3. Presupuesto ($${"%.0f".format(java.util.Locale.US, meta.minBudgetUsd)}–$${"%.0f".format(java.util.Locale.US, meta.maxBudgetUsd)}) y rentabilidad R:R", check3Pass, check3Detail)
+        )
+
+        val viable = check1Pass && check2Pass && check3Pass
+        val why = when {
+            !check1Pass -> check1Detail
+            !check2Pass -> check2Detail
+            !check3Pass -> check3Detail
+            else -> "VERDE DEFINITIVO (3/3 cumplidas) · $budgetLabel · Verifica spread en XTB."
         }
 
         return ViableSpotEvaluation(
@@ -118,6 +187,11 @@ object RiskGate {
             rrEstimate = rr,
             minPrice = minLevel,
             maxPrice = maxLevel,
+            estimatedCostUsd = estCostUsd,
+            estimatedProfitUsd = estProfitUsd,
+            withinBudget = withinBudget,
+            budgetLabel = budgetLabel,
+            threeWayChecks = checks,
             whyText = why
         )
     }

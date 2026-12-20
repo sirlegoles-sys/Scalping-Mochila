@@ -188,9 +188,10 @@ class PillarEnginesTest {
         val crypto = basket.filter { it.basket == BasketBlock.CRYPTO_10 }.map { it.symbol }.toSet()
         val lab = basket.filter { it.basket == BasketBlock.OBSERVATION_LAB }.map { it.symbol }.toSet()
 
-        assertEquals(10, fx.size)
+        // 10 major FX pairs + dedicated active Colombia USD/COP + extended USD/BRL & USD/MXN
+        assertEquals(13, fx.size)
         assertEquals(
-            setOf("GBP/JPY", "USD/CHF", "GBP/USD", "AUD/JPY", "EUR/JPY", "EUR/USD", "AUD/USD", "NZD/USD", "USD/JPY", "USD/CAD"),
+            setOf("GBP/JPY", "USD/CHF", "GBP/USD", "AUD/JPY", "EUR/JPY", "EUR/USD", "AUD/USD", "NZD/USD", "USD/JPY", "USD/CAD", "USD/COP", "USD/BRL", "USD/MXN"),
             fx
         )
         assertEquals(10, crypto.size)
@@ -199,7 +200,7 @@ class PillarEnginesTest {
             crypto
         )
         assertTrue(crypto.none { it.contains("USDT") })
-        assertEquals(setOf("USD/COP"), lab)
+        assertTrue(lab.isEmpty())
     }
 
     @Test
@@ -342,13 +343,21 @@ class PillarEnginesTest {
         val base = com.example.domain.ScalpingSeedData.ny18DicReferenceFolios().first { it.signalId == "NY18-01" }
         val entry = base.annotation.entryRefPrice
         val labFolio = base.copy(
+            symbol = "ETH/USD",
             basket = BasketBlock.CRYPTO_10,
             direction = SignalDirection.LONG,
             governanceState = com.example.data.GovernanceState.SOLO_LABORATORIO,
+            rankLive = 76,
             isActive = true,
             annotation = base.annotation.copy(
                 invalidationPrice = entry - 1.0,
                 ceilingPrice = entry + 2.5
+            ),
+            bars = base.bars.dropLast(1) + base.bars.last().copy(
+                open = entry - 0.8,
+                high = entry + 0.1,
+                low = entry - 0.9,
+                close = entry
             )
         )
         val strict = RiskGate.assessFolio(labFolio, spreadVerified = false, allowSpotCandidateAlert = false)

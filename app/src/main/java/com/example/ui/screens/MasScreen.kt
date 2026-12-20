@@ -18,8 +18,10 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,21 +60,35 @@ fun MasScreen(
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = "Herramientas avanzadas y manual en español.",
+                text = "Tendencias, sesiones, estrategias en paralelo y manual.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         item {
-            MenuLinkRow(Icons.Filled.Description, "Manual PDF (español)", "Guía rápida de 2 páginas lista para abrir o compartir") {
-                val ok = ManualPdfExporter.generateAndShare(context)
-                if (!ok) {
-                    Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
-                }
+            MenuLinkRow(
+                Icons.Filled.TrendingUp,
+                "Tendencias M15 / H1",
+                "Escalera % desde apertura y lectura anti-mechas (${state.trendSnapshots.size} activos)"
+            ) {
+                onNavigate(AppScreen.TENDENCIAS)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.Layers, "Estrategias", "Intradía, divergencia M15, burbuja/pánico y 3+3+3 en pausa") {
+            MenuLinkRow(
+                Icons.Filled.Schedule,
+                "Sesiones y Horarios (avisos)",
+                "NY, Londres, Tokio (7pm), Cripto 24/7 · Solo apaga avisos, datos siguen 24/7"
+            ) {
+                onNavigate(AppScreen.SESIONES)
+            }
+        }
+        item {
+            MenuLinkRow(
+                Icons.Filled.Layers,
+                "Estrategias (todas activas)",
+                "Tendencia largo plazo, Volatilidad zigzag, Divergencia, ALMA/EMA y Colombia USD/COP"
+            ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }
         }
@@ -82,7 +98,7 @@ fun MasScreen(
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.BarChart, "Mercados 10+10", "Activar o desactivar cada cripto y par Forex") {
+            MenuLinkRow(Icons.Filled.BarChart, "Mercados 10+10 + Colombia", "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano") {
                 onNavigate(AppScreen.MERCADOS)
             }
         }
@@ -92,8 +108,16 @@ fun MasScreen(
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.ReceiptLong, "Bitácora / Diario", "Anotaciones y respaldo JSON (${state.journalEntries.size} reg.)") {
+            MenuLinkRow(Icons.Filled.ReceiptLong, "Bitácora / Diario", "Anotaciones, paquetes guardados y respaldo JSON (${state.journalEntries.size} reg.)") {
                 onNavigate(AppScreen.BITACORA)
+            }
+        }
+        item {
+            MenuLinkRow(Icons.Filled.Description, "Manual PDF (español)", "Guía rápida de 2 páginas lista para abrir o compartir") {
+                val ok = ManualPdfExporter.generateAndShare(context)
+                if (!ok) {
+                    Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         item {

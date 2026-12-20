@@ -14,14 +14,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -44,6 +46,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.JournalAccountType
+import com.example.data.local.JournalEntryEntity
+import com.example.domain.SessionCalendar
 import com.example.ui.components.SignalDetailCard
 import com.example.ui.screens.ActividadScreen
 import com.example.ui.screens.AjustesScreen
@@ -52,10 +57,13 @@ import com.example.ui.screens.AvisosScreen
 import com.example.ui.screens.EstrategiasScreen
 import com.example.ui.screens.FichaScreen
 import com.example.ui.screens.InicioScreen
+import com.example.ui.screens.InvestmentPlansScreen
 import com.example.ui.screens.MasScreen
 import com.example.ui.screens.MercadosScreen
 import com.example.ui.screens.ParityLabScreen
+import com.example.ui.screens.TendenciasScreen
 import com.example.ui.screens.VentanasScreen
+import com.example.ui.screens.VolatilidadScreen
 
 private data class NavDestination(
     val tab: AppTab,
@@ -63,11 +71,12 @@ private data class NavDestination(
     val unselectedIcon: ImageVector
 )
 
-// Clean 4-tab bar: Radar, Avisos (WhatsApp badge), Sesiones (NY/Londres/Tokio/FX), Más
+// Clean 5-tab bar: Radar, Avisos (Top 8), Volatilidad del día, Planes de Inversión, Más
 private val destinations = listOf(
     NavDestination(AppTab.RADAR, Icons.Filled.Home, Icons.Outlined.Home),
     NavDestination(AppTab.AVISOS, Icons.Filled.Notifications, Icons.Outlined.Notifications),
-    NavDestination(AppTab.SESIONES, Icons.Filled.Schedule, Icons.Outlined.Schedule),
+    NavDestination(AppTab.VOLATILIDAD, Icons.Filled.Bolt, Icons.Outlined.Bolt),
+    NavDestination(AppTab.INVERSION, Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance),
     NavDestination(AppTab.MAS, Icons.Filled.Menu, Icons.Outlined.Menu)
 )
 
@@ -213,6 +222,42 @@ fun ScalpingApp(
                             onOpenFolio = viewModel::openFolioScreen,
                             onVerifierFilterChange = viewModel::setVerifierFilter,
                             onReVerifyLive = viewModel::reVerifyLiveFolios,
+                            modifier = contentModifier
+                        )
+                        AppScreen.VOLATILIDAD -> VolatilidadScreen(
+                            state = state,
+                            onTriggerLiveScan = viewModel::triggerLiveScan,
+                            modifier = contentModifier
+                        )
+                        AppScreen.INVERSION -> InvestmentPlansScreen(
+                            state = state,
+                            onRefresh = viewModel::refreshInvestmentBoard,
+                            onSavePlanToJournal = { planTitle, notes ->
+                                viewModel.addJournalEntry(
+                                    JournalEntryEntity(
+                                        accountType = JournalAccountType.SIMULACION.name,
+                                        symbol = planTitle,
+                                        direction = "LONG",
+                                        strategyTag = "Plan de Inversión",
+                                        sessionTag = "Largo Plazo",
+                                        entryPrice = null,
+                                        exitPrice = null,
+                                        grossPnlUsd = 0.0,
+                                        feesUsd = 0.0,
+                                        netPnlUsd = 0.0,
+                                        radarAdvised = true,
+                                        priceHitTarget = false,
+                                        riskRespected = true,
+                                        notes = notes,
+                                        timestampUtc = SessionCalendar.formatUtcIso(System.currentTimeMillis())
+                                    )
+                                )
+                            },
+                            modifier = contentModifier
+                        )
+                        AppScreen.TENDENCIAS -> TendenciasScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
                             modifier = contentModifier
                         )
                         AppScreen.SESIONES -> VentanasScreen(

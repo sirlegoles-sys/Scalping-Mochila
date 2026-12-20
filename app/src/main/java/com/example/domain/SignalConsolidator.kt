@@ -133,7 +133,12 @@ object SignalConsolidator {
             }
             .sortedWith(
                 compareByDescending<SignalFolio> { liveFolioIds.contains(it.signalId) }
+                    .thenByDescending {
+                        val v = RiskGate.assessViableSpot(it)
+                        v.isViableSpot && v.withinBudget
+                    }
                     .thenByDescending { it.rankLive ?: it.rankAtEmission ?: 0 }
+                    .thenByDescending { RiskGate.assessViableSpot(it).rrEstimate }
                     .thenByDescending { extractRatificationCount(it.strategyName) }
             )
             .take(8)

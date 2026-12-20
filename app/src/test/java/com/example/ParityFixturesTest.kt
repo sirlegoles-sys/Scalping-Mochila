@@ -672,4 +672,99 @@ class ParityFixturesTest {
             folios.any { it.direction == com.example.data.SignalDirection.LONG && it.engineId == 4 }
         )
     }
+
+    @Test
+    fun riskGate_enforcesBudgetLimitAndThreeWayGreenChecks() {
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first { it.signalId == "NY18-01" }
+        val entry = base.annotation.entryRefPrice
+        // 1) Normal FX setup (~0.25% stop -> ~$5.50 cost, well inside $2-$10 FX budget) -> 3/3 VERDE DEFINITIVO
+        val goodFx = base.copy(
+            symbol = "EUR/USD",
+            basket = BasketBlock.TRAD_10,
+            direction = com.example.data.SignalDirection.LONG,
+            rankLive = 78,
+            isActive = true,
+            annotation = base.annotation.copy(
+                entryRefPrice = 1.1000,
+                invalidationPrice = 1.0975, // 0.227% stop -> ~$5.0 cost
+                ceilingPrice = 1.1050
+            ),
+            bars = listOf(
+                MarketBar(
+                    symbol = "EUR/USD", basket = BasketBlock.TRAD_10, timeframe = Timeframe.M5,
+                    openTimeUtc = "2026-12-20T14:00:00Z", closeTimeUtc = "2026-12-20T14:05:00Z",
+                    open = 1.0988, high = 1.1002, low = 1.0986, close = 1.1000, volume = 100.0,
+                    isClosed = true, source = "YAHOO_FX_REF", ingestedAtUtc = "2026-12-20T14:05:02Z"
+                )
+            )
+        )
+        val okEval = com.example.domain.RiskGate.assessViableSpot(goodFx)
+        assertTrue("Entrada FX económica debe ser VIABLE 3/3: ${okEval.whyText}", okEval.isViableSpot)
+        assertTrue(okEval.withinBudget)
+        assertEquals(3, okEval.threeWayChecks.count { it.passed })
+
+        // 2) Expensive $50+ stop setup (e.g. 5% crypto stop -> $60 cost > $25 cap) -> MUST be rejected!
+        val expensiveCrypto = goodFx.copy(
+            symbol = "ETH/USD",
+            basket = BasketBlock.CRYPTO_10,
+            annotation = goodFx.annotation.copy(
+                entryRefPrice = 3000.0,
+                invalidationPrice = 2850.0, // 5% stop -> ~$60 cost (> $25 max)
+                ceilingPrice = 3300.0
+            )
+        )
+        val badEval = com.example.domain.RiskGate.assessViableSpot(expensiveCrypto)
+        assertFalse("Entrada de $60 debe ser rechazada por tope de presupuesto", badEval.withinBudget)
+        assertFalse("Entrada fuera de presupuesto NO puede ser VIABLE", badEval.isViableSpot)
+    }
+
+    @Test
+    fun sessionWindows_disablingAllWindowsSilencesNotificationsButKeepsDataCaptureAlwaysOn() {
+        val nowMs = SessionCalendar.cotMillis(2026, 12, 21, 10, 0) // Monday 10:00 AM COT
+        val noneEnabled = emptySet<com.example.domain.MarketWindow>()
+        // Capture MUST stay active 24/7 even when every window is toggled off
+        assertTrue(com.example.domain.SessionWindowEvaluator.shouldScanFx(noneEnabled))
+        assertTrue(com.example.domain.SessionWindowEvaluator.shouldScanCrypto(noneEnabled, nowMs))
+        // Notifications MUST be silenced when toggled off
+        assertFalse(com.example.domain.SessionWindowEvaluator.shouldNotifyFx(noneEnabled, nowMs))
+        assertFalse(com.example.domain.SessionWindowEvaluator.shouldNotifyCrypto(noneEnabled, nowMs))
+
+        // Enabling only Londres + NY notifies FX during NY morning, keeps Crypto strictly silent!
+        val fxOnly = setOf(com.example.domain.MarketWindow.NY, com.example.domain.MarketWindow.LONDRES)
+        assertTrue(com.example.domain.SessionWindowEvaluator.shouldNotifyFx(fxOnly, nowMs))
+        assertFalse(com.example.domain.SessionWindowEvaluator.shouldNotifyCrypto(fxOnly, nowMs))
+    }
+
+    @Test
+    fun volatilityAnalyzer_ranksOscillatingAssetsAndTagsColombiaFullXtbName() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 21, 9, 0)
+        // Build oscillating USD/COP M5 bars (6+ swings, clean M30 movement)
+        val copBars = (0 until 20).map { i ->
+            val openMs = startMs + i * 300_000L
+            val wave = if (i % 2 == 0) 6.0 else -4.0
+            val o = 4200.0 + i * 1.2
+            val c = o + wave
+            MarketBar(
+                symbol = "USD/COP",
+                basket = BasketBlock.TRAD_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = maxOf(o, c) + 2.0, low = minOf(o, c) - 2.0, close = c, volume = 120.0,
+                isClosed = true, source = "YAHOO_FX_REF", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val item = com.example.domain.VolatilityAnalyzer.analyzeInstrument(
+            symbol = "USD/COP",
+            closedM5 = copBars,
+            closedM1 = emptyList()
+        )
+        assertTrue("USD/COP debe producir lectura de volatilidad", item != null)
+        assertEquals("Dólar / Peso Colombiano (USDCOP)", item?.displayName)
+        assertTrue("USD/COP oscilando debe registrar cambios M5", (item?.m5SwingCount ?: 0) >= 3)
+        assertTrue(com.example.domain.InstrumentCatalog.isColombiaCurrency("USD/COP"))
+        assertEquals("Ethereum (ETHEREUM)", com.example.domain.InstrumentCatalog.displayName("ETH/USD"))
+        assertEquals("Dólar / Real Brasileño (USDBRL)", com.example.domain.InstrumentCatalog.displayName("USD/BRL"))
+    }
 }
+

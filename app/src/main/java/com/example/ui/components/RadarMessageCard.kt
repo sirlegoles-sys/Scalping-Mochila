@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.OutcomeTrafficLight
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
+import com.example.domain.InstrumentCatalog
+import com.example.domain.RiskGate
 import com.example.domain.SessionCalendar
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -43,11 +45,12 @@ import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import java.util.Locale
 
 /**
  * Clean, WhatsApp-simple radar message card.
- * One quick glance tells the user: WHICH asset, UP/DOWN suggestion, WHY (strategy),
- * WHEN (Colombia 12h), confluence score, and outcome light — tap to open full chart.
+ * One quick glance tells the user: WHICH asset (full XTB name), UP/DOWN suggestion, WHY (strategy),
+ * WHEN (Colombia 12h), 3/3 green checks, budget fit ($2–$10 FX / <=$25 Crypto), and outcome light.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,15 +82,22 @@ fun RadarMessageCard(
         )
     }
 
+    val viable = RiskGate.assessViableSpot(folio)
+    val passedChecks = viable.threeWayChecks.count { it.passed }
+    val displayTitle = InstrumentCatalog.displayName(folio.symbol)
     val timeLabel = formatShortCot(folio)
     val (lightText, lightBg, lightFg) = when (folio.outcomeLight) {
         OutcomeTrafficLight.VERDE -> Triple("VERDE", EmeraldContainer.copy(alpha = 0.65f), EmeraldOnContainer)
         OutcomeTrafficLight.AMARILLO -> Triple("AMARILLO", AmberContainer.copy(alpha = 0.65f), AmberOnContainer)
         OutcomeTrafficLight.ROJO -> Triple("ROJO", CrimsonContainer.copy(alpha = 0.65f), CrimsonOnContainer)
         OutcomeTrafficLight.BLANCO -> Triple(
-            if (isLive) "EN VIVO" else "SIN EVAL.",
-            if (isLive) CyanContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            if (isLive) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            if (viable.isViableSpot) "3/3 VERDE ✓" else if (isLive) "EN VIVO" else "SIN EVAL.",
+            if (viable.isViableSpot) EmeraldContainer.copy(alpha = 0.72f)
+            else if (isLive) CyanContainer.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.surfaceContainerHigh,
+            if (viable.isViableSpot) EmeraldOnContainer
+            else if (isLive) CyanOnContainer
+            else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
@@ -99,9 +109,10 @@ fun RadarMessageCard(
         color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
-            width = if (isSelected || isLive) 1.dp else 0.75.dp,
+            width = if (isSelected || viable.isViableSpot) 1.1.dp else 0.75.dp,
             color = when {
                 isSelected -> MaterialTheme.colorScheme.primary
+                viable.isViableSpot -> EmeraldOnContainer.copy(alpha = 0.45f)
                 isLive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                 else -> MaterialTheme.colorScheme.outlineVariant
             }
@@ -114,7 +125,6 @@ fun RadarMessageCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // WhatsApp-style circular avatar showing direction at a glance
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -130,7 +140,6 @@ fun RadarMessageCard(
                 )
             }
 
-            // Message body (3 calm lines max)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -141,13 +150,17 @@ fun RadarMessageCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = folio.symbol,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = displayTitle,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Text(
                             text = dirLabel,
@@ -158,7 +171,8 @@ fun RadarMessageCard(
                     Text(
                         text = timeLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp)
                     )
                 }
 
@@ -171,7 +185,7 @@ fun RadarMessageCard(
                 )
 
                 Text(
-                    text = folio.outcomeDetail.ifBlank { "Toca para abrir gráfica y detalle." },
+                    text = folio.outcomeDetail.ifBlank { "Toca para abrir las 3 gráficas y el checklist 3/3." },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -188,17 +202,22 @@ fun RadarMessageCard(
                         containerColor = lightBg,
                         contentColor = lightFg
                     )
+                    SemanticPill(
+                        text = "Est. $${"%.0f".format(Locale.US, viable.estimatedCostUsd)} · R:R ${"%.1f".format(Locale.US, viable.rrEstimate)}",
+                        containerColor = if (viable.withinBudget) EmeraldContainer.copy(alpha = 0.5f) else AmberContainer.copy(alpha = 0.5f),
+                        contentColor = if (viable.withinBudget) EmeraldOnContainer else AmberOnContainer
+                    )
                     val displayScore = folio.rankLive ?: folio.rankAtEmission
                     displayScore?.let { score ->
                         SemanticPill(
-                            text = "Índice $score/100",
+                            text = "$score/100 · $passedChecks/3",
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     val clockOrHorizon = when {
                         folio.validityLabel.contains("Reloj", ignoreCase = true) -> folio.validityLabel
-                        folio.engineId == 4 || folio.horizonLabel.contains("Largo", ignoreCase = true) -> "Largo plazo 30m–12h"
+                        folio.engineId == 4 || folio.horizonLabel.contains("Largo", ignoreCase = true) -> "Largo plazo intradía"
                         else -> null
                     }
                     clockOrHorizon?.let { badge ->
