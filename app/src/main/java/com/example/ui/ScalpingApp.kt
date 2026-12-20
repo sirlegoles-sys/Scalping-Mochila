@@ -170,6 +170,7 @@ fun ScalpingApp(
                             onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
                             onToggleBackgroundService = viewModel::toggleBackgroundService,
                             onCheckUpdate = viewModel::checkForAppUpdate,
+                            onInstallUpdate = viewModel::installUpdateNow,
                             modifier = contentModifier
                         )
                         AppScreen.AVISOS -> AvisosScreen(
@@ -231,6 +232,7 @@ fun ScalpingApp(
                             onSetScanInterval = viewModel::setScanIntervalSeconds,
                             onToggleBackgroundService = viewModel::toggleBackgroundService,
                             onCheckUpdate = viewModel::checkForAppUpdate,
+                            onInstallUpdate = viewModel::installUpdateNow,
                             onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
                             onSendTestNotification = viewModel::sendTestNotification,
                             onExportAuditJson = viewModel::prepareAuditExport,

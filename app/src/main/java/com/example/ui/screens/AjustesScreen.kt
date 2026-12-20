@@ -63,6 +63,7 @@ fun AjustesScreen(
     onSetScanInterval: (Int) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     onRequestPermissionRefresh: () -> Unit,
     onSendTestNotification: () -> Unit,
     onExportAuditJson: () -> Unit,
@@ -214,38 +215,57 @@ fun AjustesScreen(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Actualizaciones de APK (GitHub)", style = MaterialTheme.typography.titleSmall)
+                        Text("Actualizaciones de APK (dentro de la app)", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = state.updateStatus?.statusMessage
-                                ?: "Android no permite sobrescribir una APK en silencio sin tu toque. Pulsa para verificar Releases o abrir Actions.",
+                            text = state.updateActionMessage
+                                ?: state.updateStatus?.statusMessage
+                                ?: "Descarga e instala la APK nueva desde GitHub Releases sin abrir el navegador ni descomprimir ZIP. Android solo pide 1 toque en «Actualizar».",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        state.updateProgressPct?.let { pct ->
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { pct / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             OutlinedButton(
                                 onClick = onCheckUpdate,
-                                enabled = !state.isCheckingUpdate,
+                                enabled = !state.isCheckingUpdate && state.updateProgressPct == null,
                                 modifier = Modifier.testTag("btn_check_update")
                             ) {
                                 Text(if (state.isCheckingUpdate) "Buscando..." else "Buscar actualización")
                             }
-                            OutlinedButton(onClick = {
-                                val target = state.updateStatus?.apkDownloadUrl
-                                    ?: state.updateStatus?.actionsPageUrl
-                                    ?: com.example.data.network.AppUpdateStatus.DEFAULT_ACTIONS_URL
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(target)
-                                        )
+                            if (state.updateStatus?.apkDownloadUrl != null && state.updateStatus.isUpdateAvailable) {
+                                Button(
+                                    onClick = onInstallUpdate,
+                                    enabled = state.updateProgressPct == null,
+                                    modifier = Modifier.testTag("btn_install_update_ajustes")
+                                ) {
+                                    Text(
+                                        if (state.updateProgressPct != null) "Descargando ${state.updateProgressPct}%..."
+                                        else "Actualizar ahora"
                                     )
                                 }
-                            }) {
-                                Text(if (state.updateStatus?.apkDownloadUrl != null) "Descargar APK" else "Abrir GitHub Actions")
+                            } else {
+                                OutlinedButton(onClick = {
+                                    val target = state.updateStatus?.releasePageUrl
+                                        ?: com.example.data.network.AppUpdateStatus.DEFAULT_RELEASES_URL
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(target)
+                                            )
+                                        )
+                                    }
+                                }) {
+                                    Text("Abrir Releases")
+                                }
                             }
                         }
                     }

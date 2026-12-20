@@ -72,6 +72,7 @@ fun InicioScreen(
     onRequestPermissionRefresh: () -> Unit = {},
     onToggleBackgroundService: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -248,21 +249,40 @@ fun InicioScreen(
                     }
 
                     state.updateStatus?.takeIf { it.isUpdateAvailable }?.let { upd ->
-                        Button(
-                            onClick = {
-                                val target = upd.apkDownloadUrl ?: upd.releasePageUrl
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(target)
-                                        )
-                                    )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = {
+                                    if (upd.apkDownloadUrl != null) {
+                                        onInstallUpdate()
+                                    } else {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(upd.releasePageUrl)
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                                enabled = state.updateProgressPct == null,
+                                modifier = Modifier.fillMaxWidth().testTag("btn_update_apk_home")
+                            ) {
+                                val label = when {
+                                    state.updateProgressPct != null -> "Descargando ${upd.latestTag ?: ""} (${state.updateProgressPct}%)..."
+                                    else -> "Actualizar ahora ${upd.latestTag ?: ""} (1 toque)"
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth().testTag("btn_update_apk_home")
-                        ) {
-                            Text("Actualización ${upd.latestTag ?: ""} lista · Toca para bajar APK")
+                                Text(label)
+                            }
+                            state.updateProgressPct?.let { pct ->
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { pct / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            state.updateActionMessage?.let { msg ->
+                                Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
 

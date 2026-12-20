@@ -21,6 +21,7 @@ import com.example.data.local.JournalEntryEntity
 import com.example.data.local.NineDayStudyEntity
 import com.example.data.local.OutboxEntity
 import com.example.data.local.ScalpingDatabase
+import com.example.data.network.ApkInstallResult
 import com.example.data.network.AppUpdateChecker
 import com.example.data.network.AppUpdateStatus
 import com.example.data.network.LocalNotifier
@@ -179,7 +180,9 @@ data class ScalpingUiState(
     val macroSnapshot: MacroRiskSnapshot? = null,
     val backgroundServiceEnabled: Boolean = false,
     val updateStatus: AppUpdateStatus? = null,
-    val isCheckingUpdate: Boolean = false
+    val isCheckingUpdate: Boolean = false,
+    val updateProgressPct: Int? = null,
+    val updateActionMessage: String? = null
 ) {
     val selectedFolio: SignalFolio
         get() = folios.firstOrNull { it.signalId == selectedFolioId } ?: folios.first()
@@ -508,11 +511,29 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun checkForAppUpdate() {
-        if (_uiState.value.isCheckingUpdate) return
+        if (_uiState.value.isCheckingUpdate || _uiState.value.updateProgressPct != null) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isCheckingUpdate = true) }
+            _uiState.update { it.copy(isCheckingUpdate = true, updateActionMessage = null) }
             val status = updateChecker.checkForUpdate()
             _uiState.update { it.copy(updateStatus = status, isCheckingUpdate = false) }
+        }
+    }
+
+    fun installUpdateNow() {
+        val status = _uiState.value.updateStatus ?: return
+        val apkUrl = status.apkDownloadUrl ?: return
+        if (_uiState.value.updateProgressPct != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(updateProgressPct = 0, updateActionMessage = "Descargando ${status.latestTag ?: "APK"} dentro de la app...") }
+            val result = updateChecker.downloadAndInstallApk(apkUrl, status.latestTag) { pct ->
+                _uiState.update { it.copy(updateProgressPct = pct) }
+            }
+            val msg = when (result) {
+                is ApkInstallResult.InstallerLaunched -> "Descarga lista (${result.fileBytes / (1024 * 1024)} MB). Confirma «Actualizar» en Android."
+                is ApkInstallResult.PermissionNeeded -> result.message
+                is ApkInstallResult.Failed -> result.message
+            }
+            _uiState.update { it.copy(updateProgressPct = null, updateActionMessage = msg) }
         }
     }
 
