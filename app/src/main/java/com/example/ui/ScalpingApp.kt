@@ -15,13 +15,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -53,6 +55,7 @@ import com.example.ui.screens.InicioScreen
 import com.example.ui.screens.MasScreen
 import com.example.ui.screens.MercadosScreen
 import com.example.ui.screens.ParityLabScreen
+import com.example.ui.screens.VentanasScreen
 
 private data class NavDestination(
     val tab: AppTab,
@@ -60,20 +63,30 @@ private data class NavDestination(
     val unselectedIcon: ImageVector
 )
 
-// PDF p.12: Clean 4-tab mobile navigation bar (Inicio, Avisos, Estrategias, Más)
+// Clean 4-tab bar: Radar, Avisos (WhatsApp badge), Sesiones (NY/Londres/Tokio/FX), Más
 private val destinations = listOf(
     NavDestination(AppTab.RADAR, Icons.Filled.Home, Icons.Outlined.Home),
     NavDestination(AppTab.AVISOS, Icons.Filled.Notifications, Icons.Outlined.Notifications),
-    NavDestination(AppTab.ESTRATEGIAS, Icons.Filled.Layers, Icons.Outlined.Layers),
+    NavDestination(AppTab.SESIONES, Icons.Filled.Schedule, Icons.Outlined.Schedule),
     NavDestination(AppTab.MAS, Icons.Filled.Menu, Icons.Outlined.Menu)
 )
 
 @Composable
 fun ScalpingApp(
-    viewModel: ScalpingViewModel = viewModel()
+    viewModel: ScalpingViewModel = viewModel(),
+    initialSignalIdFromNotification: String? = null,
+    onNotificationSignalConsumed: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    LaunchedEffect(initialSignalIdFromNotification, state.folios.size) {
+        val sigId = initialSignalIdFromNotification ?: return@LaunchedEffect
+        if (state.folios.any { it.signalId == sigId }) {
+            viewModel.openFolioScreen(sigId)
+            onNotificationSignalConsumed()
+        }
+    }
 
     // Global JSON Share Sheet launcher so exporting works from both Bitácora and Ajustes
     LaunchedEffect(state.exportJsonReady) {
@@ -108,10 +121,21 @@ fun ScalpingApp(
                                 selected = selected,
                                 onClick = { viewModel.selectTab(dest.tab) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.tab.label
-                                    )
+                                    if (dest.tab == AppTab.AVISOS && state.liveFoliosCount > 0) {
+                                        BadgedBox(badge = {
+                                            Badge { Text(state.liveFoliosCount.coerceAtMost(99).toString()) }
+                                        }) {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.tab.label
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.tab.label
+                                        )
+                                    }
                                 },
                                 label = { Text(dest.tab.label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_${dest.tab.name.lowercase()}")
@@ -134,10 +158,21 @@ fun ScalpingApp(
                                 selected = selected,
                                 onClick = { viewModel.selectTab(dest.tab) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.tab.label
-                                    )
+                                    if (dest.tab == AppTab.AVISOS && state.liveFoliosCount > 0) {
+                                        BadgedBox(badge = {
+                                            Badge { Text(state.liveFoliosCount.coerceAtMost(99).toString()) }
+                                        }) {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.tab.label
+                                            )
+                                        }
+                                    } else {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.tab.label
+                                        )
+                                    }
                                 },
                                 label = { Text(dest.tab.label, maxLines = 1) },
                                 modifier = Modifier.testTag("rail_${dest.tab.name.lowercase()}")
@@ -163,13 +198,11 @@ fun ScalpingApp(
                         AppScreen.INICIO -> InicioScreen(
                             state = state,
                             onNavigate = viewModel::navigateTo,
+                            onOpenFolio = viewModel::openFolioScreen,
                             onTriggerLiveScan = viewModel::triggerLiveScan,
                             onToggleAutoScan = viewModel::toggleAutoScan,
-                            onToggleViableOnly = viewModel::toggleViableOnlyNotifications,
-                            onSetScanInterval = viewModel::setScanIntervalSeconds,
+                            onToggleMarketWindow = viewModel::toggleMarketWindow,
                             onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
-                            onToggleBackgroundService = viewModel::toggleBackgroundService,
-                            onCheckUpdate = viewModel::checkForAppUpdate,
                             onInstallUpdate = viewModel::installUpdateNow,
                             modifier = contentModifier
                         )
@@ -180,6 +213,11 @@ fun ScalpingApp(
                             onOpenFolio = viewModel::openFolioScreen,
                             onVerifierFilterChange = viewModel::setVerifierFilter,
                             onReVerifyLive = viewModel::reVerifyLiveFolios,
+                            modifier = contentModifier
+                        )
+                        AppScreen.SESIONES -> VentanasScreen(
+                            state = state,
+                            onToggleWindow = viewModel::toggleMarketWindow,
                             modifier = contentModifier
                         )
                         AppScreen.FICHA -> FichaScreen(

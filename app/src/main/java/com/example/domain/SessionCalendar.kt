@@ -32,9 +32,21 @@ object SessionCalendar {
     }
 
     fun formatCotDisplay(millis: Long): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm 'COT'", Locale.US)
+        val sdf = SimpleDateFormat("dd/MM HH:mm 'COT'", Locale.US)
         sdf.timeZone = cotTz
         return sdf.format(millis)
+    }
+
+    fun formatCotClock12h(millis: Long): String {
+        val sdf = SimpleDateFormat("hh:mm a 'COT (Colombia)'", Locale.US)
+        sdf.timeZone = cotTz
+        return sdf.format(millis)
+    }
+
+    fun formatCotFromUtcIso(isoUtc: String): String = try {
+        formatCotDisplay(parseUtcMillis(isoUtc))
+    } catch (_: Exception) {
+        isoUtc
     }
 
     fun formatNyseDisplay(millis: Long): String {

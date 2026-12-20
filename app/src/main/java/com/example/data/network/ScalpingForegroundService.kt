@@ -15,6 +15,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.ScalpingRepository
 import com.example.data.local.ScalpingDatabase
+import com.example.domain.MarketWindow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -100,15 +101,17 @@ class ScalpingForegroundService : Service() {
                     val paused = prefs.getBoolean("alerts_paused", false)
                     val viableOnly = prefs.getBoolean("viable_only_notifications", false)
                     val intervalSec = prefs.getInt("scan_interval_seconds", 15).coerceIn(10, 300)
+                    val savedWinIds = prefs.getStringSet("enabled_market_windows", null)
+                    val enabledWindows = MarketWindow.fromIds(savedWinIds)
 
                     try {
                         val summary = repository.runLiveScanCut(
                             alertsPaused = paused,
-                            viableOnlyNotifications = viableOnly
+                            viableOnlyNotifications = viableOnly,
+                            enabledWindows = enabledWindows
                         )
-                        val modeLabel = if (viableOnly) "Solo VIABLES" else "Spot 24/7"
                         updateStatusNotification(
-                            "Cada ${intervalSec}s · ${summary.cryptoOk} OK · ${summary.newAlertsAccepted} avisos ($modeLabel)"
+                            "Cada ${intervalSec}s · Cripto ${summary.cryptoOk} OK · ${summary.newAlertsAccepted} mensajes"
                         )
                     } catch (_: Exception) {
                         updateStatusNotification("Reintentando escaneo en ${intervalSec}s (sin conexión)...")

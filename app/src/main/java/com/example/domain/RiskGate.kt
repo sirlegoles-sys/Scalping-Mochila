@@ -98,7 +98,12 @@ object RiskGate {
             }
             rrEstimate != null && rrEstimate < MIN_RISK_REWARD_RATIO -> {
                 status = OperationalStatus.SEGUIMIENTO
-                reason = "R:R indicativo %.2f < %.1f mínimo; queda en seguimiento interno.".format(rrEstimate, MIN_RISK_REWARD_RATIO)
+                candidateSpotAlert = allowSpotCandidateAlert && folio.isActive && folio.governanceState != GovernanceState.BLOQUEA
+                reason = if (candidateSpotAlert) {
+                    "CANDIDATO SPOT (R:R %.2f < %.1f, avisa 24/7 en modo laboratorio; spread XTB no verificado).".format(rrEstimate, MIN_RISK_REWARD_RATIO)
+                } else {
+                    "R:R indicativo %.2f < %.1f mínimo; queda en seguimiento interno.".format(rrEstimate, MIN_RISK_REWARD_RATIO)
+                }
             }
             folio.governanceState == GovernanceState.SOLO_LABORATORIO && !spreadVerified -> {
                 // Public spot feeds do not carry verified XTB CFD spread/margin

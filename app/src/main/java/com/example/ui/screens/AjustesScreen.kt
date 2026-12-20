@@ -302,6 +302,21 @@ fun AjustesScreen(
                                 Text("Abrir Releases")
                             }
                         }
+                        OutlinedButton(
+                            onClick = {
+                                val ok = com.example.ui.ManualPdfExporter.generateAndShare(context)
+                                if (!ok) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "No se pudo generar el Manual PDF en este dispositivo.",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.testTag("btn_manual_pdf_ajustes")
+                        ) {
+                            Text("Manual PDF")
+                        }
                         OutlinedButton(onClick = onExportAuditJson) {
                             Icon(Icons.Filled.Share, contentDescription = null)
                             Text("Respaldo JSON")

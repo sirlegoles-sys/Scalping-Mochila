@@ -32,6 +32,7 @@ import com.example.domain.InstrumentEvalReport
 import com.example.domain.IntradayTrendSnapshot
 import com.example.domain.M15CurveComparison
 import com.example.domain.MacroRiskSnapshot
+import com.example.domain.MarketWindow
 import com.example.domain.Motor5Diagnostic
 import com.example.domain.NineDayDiagnostics
 import com.example.domain.ParityFixtures
@@ -52,9 +53,9 @@ import kotlinx.coroutines.launch
 import android.content.Context
 
 enum class AppTab(val label: String) {
-    RADAR("Inicio"),
+    RADAR("Radar"),
     AVISOS("Avisos"),
-    ESTRATEGIAS("Estrateg."),
+    SESIONES("Sesiones"),
     MAS("Más")
 }
 
@@ -62,8 +63,9 @@ enum class AppTab(val label: String) {
  * Independent destinations matching PDF p.11–12 ("un toque, una pantalla").
  */
 enum class AppScreen(val label: String) {
-    INICIO("Inicio"),
+    INICIO("Radar"),
     AVISOS("Avisos"),
+    SESIONES("Ventanas y sesiones"),
     FICHA("Ficha completa"),
     ESTRATEGIAS("Estrategias"),
     MAS("Más"),
@@ -178,7 +180,8 @@ data class ScalpingUiState(
     val basketDivergence: List<BasketDivergenceRow> = emptyList(),
     val liveSixEnginesBySymbol: Map<String, List<SixEngineResult>> = emptyMap(),
     val macroSnapshot: MacroRiskSnapshot? = null,
-    val backgroundServiceEnabled: Boolean = false,
+    val backgroundServiceEnabled: Boolean = true,
+    val enabledMarketWindows: Set<MarketWindow> = MarketWindow.defaultEnabled,
     val updateStatus: AppUpdateStatus? = null,
     val isCheckingUpdate: Boolean = false,
     val updateProgressPct: Int? = null,
@@ -229,7 +232,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             viableOnlyNotifications = prefs.getBoolean("viable_only_notifications", false),
             scanIntervalSeconds = prefs.getInt("scan_interval_seconds", 15).coerceIn(10, 300),
             autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
-            backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", false)
+            backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", true),
+            enabledMarketWindows = MarketWindow.fromIds(prefs.getStringSet("enabled_market_windows", null))
         )
     )
     val uiState: StateFlow<ScalpingUiState> = _uiState.asStateFlow()
@@ -242,7 +246,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.autoScanEnabled) {
             startAutoScanLoop()
         }
-        if (prefs.getBoolean("bg_service_enabled", false) && notifier.hasNotificationPermission()) {
+        if (prefs.getBoolean("bg_service_enabled", true) && notifier.hasNotificationPermission()) {
             ScalpingForegroundService.start(getApplication())
         }
         checkForAppUpdate()
@@ -320,7 +324,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         val dest = when (tab) {
             AppTab.RADAR -> AppScreen.INICIO
             AppTab.AVISOS -> AppScreen.AVISOS
-            AppTab.ESTRATEGIAS -> AppScreen.ESTRATEGIAS
+            AppTab.SESIONES -> AppScreen.SESIONES
             AppTab.MAS -> AppScreen.MAS
         }
         _uiState.update { it.copy(currentTab = tab, currentScreen = dest, backStack = emptyList()) }
@@ -332,7 +336,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             val tabFor = when (screen) {
                 AppScreen.INICIO -> AppTab.RADAR
                 AppScreen.AVISOS, AppScreen.FICHA -> AppTab.AVISOS
-                AppScreen.ESTRATEGIAS -> AppTab.ESTRATEGIAS
+                AppScreen.SESIONES -> AppTab.SESIONES
                 else -> AppTab.MAS
             }
             state.copy(
@@ -356,7 +360,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         val tabFor = when (prev) {
             AppScreen.INICIO -> AppTab.RADAR
             AppScreen.AVISOS, AppScreen.FICHA -> AppTab.AVISOS
-            AppScreen.ESTRATEGIAS -> AppTab.ESTRATEGIAS
+            AppScreen.SESIONES -> AppTab.SESIONES
             else -> AppTab.MAS
         }
         _uiState.update {
@@ -435,9 +439,26 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(basketFilter = block) }
     }
 
+    fun toggleMarketWindow(window: MarketWindow) {
+        _uiState.update { state ->
+            val next = state.enabledMarketWindows.toMutableSet().apply {
+                if (contains(window)) remove(window) else add(window)
+            }
+            prefs.edit().putStringSet("enabled_market_windows", next.map { it.id }.toSet()).apply()
+            state.copy(enabledMarketWindows = next)
+        }
+    }
+
     fun refreshNotificationPermissionState() {
+        val granted = notifier.hasNotificationPermission()
+        if (granted && prefs.getBoolean("bg_service_enabled", true) && !ScalpingForegroundService.isRunning) {
+            ScalpingForegroundService.start(getApplication())
+        }
         _uiState.update {
-            it.copy(notificationPermissionGranted = notifier.hasNotificationPermission())
+            it.copy(
+                notificationPermissionGranted = granted,
+                backgroundServiceEnabled = ScalpingForegroundService.isRunning || it.backgroundServiceEnabled
+            )
         }
     }
 
@@ -475,7 +496,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         val summary = repository.runLiveScanCut(
             alertsPaused = _uiState.value.alertsPaused,
-            viableOnlyNotifications = _uiState.value.viableOnlyNotifications
+            viableOnlyNotifications = _uiState.value.viableOnlyNotifications,
+            enabledWindows = _uiState.value.enabledMarketWindows
         ) { progress ->
             _uiState.update { it.copy(scanProgressText = progress) }
         }

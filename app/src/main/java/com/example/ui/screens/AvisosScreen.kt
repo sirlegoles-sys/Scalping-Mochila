@@ -19,8 +19,13 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.OperationalStatus
 import com.example.domain.RiskGate
@@ -28,10 +33,12 @@ import com.example.ui.AvisosFilter
 import com.example.ui.AvisosSubTab
 import com.example.ui.ScalpingUiState
 import com.example.ui.VerifierFilter
+import com.example.ui.components.RadarMessageCard
 
 /**
- * PDF p.3 & p.11–12: Avisos screen with 3 clear tabs (Vigentes / Historial / Verificador),
- * persistent filters, honest empty ranking, and one-tap navigation to FichaCompleta.
+ * Clean WhatsApp-style inbox for radar alerts.
+ * Every card reads at a glance (asset, ALZA/BAJA, time COT, score, outcome light)
+ * and opens straight into FichaScreen with the full chart and explanation.
  */
 @Composable
 fun AvisosScreen(
@@ -43,18 +50,29 @@ fun AvisosScreen(
     onReVerifyLive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showAllFilters by remember { mutableStateOf(false) }
+
+    val primaryFilters = remember {
+        listOf(
+            AvisosFilter.TODOS,
+            AvisosFilter.EN_VIVO,
+            AvisosFilter.ULTIMAS_6,
+            AvisosFilter.VIABLES
+        )
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(
                 text = "Avisos",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = if (state.viableOnlyNotifications) {
-                    "Modo estricto: solo VIABLES con spread verificado notifican."
+                    "Solo VIABLES con spread verificado"
                 } else {
-                    "Modo 24/7 activo: VIABLES + CANDIDATOS SPOT cerrados (sin spread XTB)."
+                    "Mensajes de Cripto + Forex · Toca uno para ver la gráfica"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -63,10 +81,15 @@ fun AvisosScreen(
 
         TabRow(selectedTabIndex = state.avisosSubTab.ordinal) {
             AvisosSubTab.entries.forEach { tab ->
+                val tabLabel = when (tab) {
+                    AvisosSubTab.VIGENTES -> "Vigentes"
+                    AvisosSubTab.HISTORIAL -> "Historial"
+                    AvisosSubTab.VERIFICADOR -> "Resultado"
+                }
                 Tab(
                     selected = state.avisosSubTab == tab,
                     onClick = { onSubTabChange(tab) },
-                    text = { Text(tab.label, maxLines = 1) }
+                    text = { Text(tabLabel, maxLines = 1) }
                 )
             }
         }
@@ -90,10 +113,11 @@ fun AvisosScreen(
                         assetCircuitOpen = open,
                         allowSpotCandidateAlert = !state.viableOnlyNotifications
                     )
-                    f.isActive && assess.allowedToNotify
-                }
+                    val isLive = state.liveFolioIds.contains(f.signalId)
+                    (f.isActive && assess.allowedToNotify) || (!state.viableOnlyNotifications && isLive && f.isActive)
+                }.sortedByDescending { state.liveFolioIds.contains(it.signalId) }
             } else {
-                state.folios
+                state.folios.sortedByDescending { state.liveFolioIds.contains(it.signalId) }
             }
 
             val shownIdsWithoutReceipt = state.outboxEntries.filter { !it.shownInAndroid }.map { it.signalId }.toSet()
@@ -114,6 +138,12 @@ fun AvisosScreen(
                 }
             }
 
+            val visibleChips = if (showAllFilters || state.avisosFilter !in primaryFilters) {
+                AvisosFilter.entries
+            } else {
+                primaryFilters
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -121,12 +151,21 @@ fun AvisosScreen(
             ) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AvisosFilter.entries) { chip ->
+                        items(visibleChips) { chip ->
                             FilterChip(
                                 selected = state.avisosFilter == chip,
                                 onClick = { onFilterChange(chip) },
                                 label = { Text(chip.label, style = MaterialTheme.typography.labelSmall) }
                             )
+                        }
+                        if (!showAllFilters) {
+                            item {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { showAllFilters = true },
+                                    label = { Text("+ filtros", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
                         }
                     }
                 }
@@ -139,15 +178,15 @@ fun AvisosScreen(
                     ) {
                         Text(
                             text = if (state.avisosSubTab == AvisosSubTab.VIGENTES) {
-                                "Ranking actualizado (${filtered.size})"
+                                "${filtered.size} activos"
                             } else {
-                                "Historial archivado (${filtered.size})"
+                                "${filtered.size} en historial"
                             },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Toca un folio → Ficha completa",
+                            text = "Toca para abrir gráfica",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -159,14 +198,14 @@ fun AvisosScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
                                 text = if (state.avisosSubTab == AvisosSubTab.VIGENTES) {
-                                    "0 viabilidades abiertas verificadas en este momento. Esto NO significa que se borró el historial: consulta la pestaña «Historial» para revisar seguimientos y fichas archivadas (no se fabrican ejemplos para llenar el ranking)."
+                                    "Aún no hay mensajes activos en esta ventana. El historial sigue intacto en la pestaña «Historial»."
                                 } else {
-                                    "Ningún folio coincide con el filtro «${state.avisosFilter.label}»."
+                                    "Ningún mensaje coincide con «${state.avisosFilter.label}»."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -176,7 +215,7 @@ fun AvisosScreen(
                     }
                 } else {
                     items(filtered, key = { it.signalId }) { folio ->
-                        FolioRowCard(
+                        RadarMessageCard(
                             folio = folio,
                             isLive = state.liveFolioIds.contains(folio.signalId),
                             isSelected = folio.signalId == state.selectedFolioId,

@@ -83,8 +83,9 @@ object HorizonVerifier {
         var hitTarget = false
         var hadSignificantDrawdown = false
         var ambiguous = false
+        var stopBarIndex = -1
 
-        for (bar in window) {
+        for ((idx, bar) in window.withIndex()) {
             val favMove = if (folio.direction == SignalDirection.SHORT) entry - bar.low else bar.high - entry
             val advMove = if (folio.direction == SignalDirection.SHORT) bar.high - entry else entry - bar.low
             if (favMove > maxFav) maxFav = favMove
@@ -99,6 +100,7 @@ object HorizonVerifier {
             }
             if (barHitsInv) {
                 hitInvalidation = true
+                stopBarIndex = idx
                 break
             }
             if (barHitsTarget) {
@@ -113,12 +115,36 @@ object HorizonVerifier {
         val mfePct = if (entry > 0.0) (maxFav / entry) * 100.0 else 0.0
         val maePct = if (entry > 0.0) (maxAdv / entry) * 100.0 else 0.0
 
-        val lateRecovery = if (!hitTarget && !hitInvalidation && !ambiguous && afterWindow.isNotEmpty()) {
-            val hitLater = afterWindow.any { b ->
-                if (folio.direction == SignalDirection.SHORT) b.low <= target else b.high >= target
+        val lateRecovery = when {
+            hitInvalidation && stopBarIndex >= 0 && forwardBars.size > stopBarIndex + 1 -> {
+                val postStop = forwardBars.drop(stopBarIndex + 1)
+                val fullMae = postStop.maxOfOrNull { b ->
+                    if (folio.direction == SignalDirection.SHORT) b.high - entry else entry - b.low
+                } ?: maxAdv
+                val fullMaePct = if (entry > 0.0) (maxOf(maxAdv, fullMae) / entry) * 100.0 else mfePct
+                val recoveredTargetIdx = postStop.indexOfFirst { b ->
+                    if (folio.direction == SignalDirection.SHORT) b.low <= target else b.high >= target
+                }
+                val recoveredEntryIdx = postStop.indexOfFirst { b ->
+                    if (folio.direction == SignalDirection.SHORT) b.low <= entry else b.high >= entry
+                }
+                when {
+                    recoveredTargetIdx >= 0 ->
+                        "Auditoría sin stop (NO altera ROJO): tras tocar invalidación, MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}% y SÍ alcanzó objetivo +${(stopBarIndex + recoveredTargetIdx + 2) * 5} min después."
+                    recoveredEntryIdx >= 0 ->
+                        "Auditoría sin stop (NO altera ROJO): tras tocar invalidación, MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}%, volvió a entrada (+${(stopBarIndex + recoveredEntryIdx + 2) * 5} min) pero NO al objetivo."
+                    else ->
+                        "Auditoría sin stop (NO altera ROJO): en ${postStop.size} velas M5 extra NO recuperó la entrada (MAE máx ${"%.2f".format(java.util.Locale.US, fullMaePct)}%)."
+                }
             }
-            if (hitLater) "Recuperación tardía fuera de la ventana original (+${horizonLimit * 5} min); no altera veredicto." else null
-        } else null
+            !hitTarget && !hitInvalidation && !ambiguous && afterWindow.isNotEmpty() -> {
+                val hitLater = afterWindow.any { b ->
+                    if (folio.direction == SignalDirection.SHORT) b.low <= target else b.high >= target
+                }
+                if (hitLater) "Recuperación tardía fuera de la ventana original (+${horizonLimit * 5} min); no altera veredicto." else null
+            }
+            else -> null
+        }
 
         val (light, detail) = when {
             ambiguous -> OutcomeTrafficLight.BLANCO to
@@ -156,6 +182,7 @@ object HorizonVerifier {
                     5 -> "Motor #5 (Volatilidad rango)"
                     6 -> "Motor #6 (Divergencia M15)"
                     8 -> "Motor #8 (ORB / +8 min)"
+                    15 -> "Motor #15 (Burbuja/Pánico)"
                     else -> "Otros / Ref."
                 }
             }

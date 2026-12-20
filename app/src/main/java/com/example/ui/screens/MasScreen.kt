@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.ShowChart
@@ -26,12 +29,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.AppScreen
+import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
 
 /**
- * PDF p.12: "Más" hub routing directly to Actividad, Mercados, Bitácora/Diario, Ajustes/Reglas, and Paridad.
+ * Clean "Más" menu keeping advanced tools neatly organized out of the main radar flow.
  */
 @Composable
 fun MasScreen(
@@ -39,41 +45,59 @@ fun MasScreen(
     onNavigate: (AppScreen) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("Más módulos", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Cada sección abre su propia pantalla independiente sin desplazar listados largos.",
+                text = "Más",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = "Herramientas avanzadas y manual en español.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         item {
-            MenuLinkRow(Icons.Filled.ShowChart, "Actividad", "Seguimientos internos, cortes HTTP y volatilidad (${state.captureTraces.size} trazas)") {
-                onNavigate(AppScreen.ACTIVIDAD)
+            MenuLinkRow(Icons.Filled.Description, "Manual PDF (español)", "Guía rápida de 2 páginas lista para abrir o compartir") {
+                val ok = ManualPdfExporter.generateAndShare(context)
+                if (!ok) {
+                    Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.BarChart, "Mercados y Canasta 10+10", "Categorías, evaluación Pilar 1, Kraken y circuitos HTTP") {
-                onNavigate(AppScreen.MERCADOS)
+            MenuLinkRow(Icons.Filled.Layers, "Estrategias", "Intradía, divergencia M15, burbuja/pánico y 3+3+3 en pausa") {
+                onNavigate(AppScreen.ESTRATEGIAS)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.ReceiptLong, "Bitácora y Diario financiero", "Pilar 4: Real/Demo/Sim, informes, curva de capital y exportar JSON (${state.journalEntries.size} reg.)") {
-                onNavigate(AppScreen.BITACORA)
-            }
-        }
-        item {
-            MenuLinkRow(Icons.Filled.Tune, "Ajustes, Reglas fijas e Inventario", "Pausa de avisos, receptor Android, R-01..R-12 y barrido T-01..T-15") {
+            MenuLinkRow(Icons.Filled.Tune, "Ajustes rápidos", "Notificaciones, frecuencia, modo estricto y actualizar APK") {
                 onNavigate(AppScreen.AJUSTES)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.Science, "Paridad v355 y Pruebas", "Fixtures FX-01..FX-04, reloj COT/NYSE, ING-03, errores y guía APK") {
+            MenuLinkRow(Icons.Filled.BarChart, "Mercados 10+10", "Activar o desactivar cada cripto y par Forex") {
+                onNavigate(AppScreen.MERCADOS)
+            }
+        }
+        item {
+            MenuLinkRow(Icons.Filled.ShowChart, "Actividad", "Seguimientos y cortes HTTP (${state.captureTraces.size} registros)") {
+                onNavigate(AppScreen.ACTIVIDAD)
+            }
+        }
+        item {
+            MenuLinkRow(Icons.Filled.ReceiptLong, "Bitácora / Diario", "Anotaciones y respaldo JSON (${state.journalEntries.size} reg.)") {
+                onNavigate(AppScreen.BITACORA)
+            }
+        }
+        item {
+            MenuLinkRow(Icons.Filled.Science, "Pruebas técnicas", "Paridad determinista, calendario y auditoría interna") {
                 onNavigate(AppScreen.PARIDAD)
             }
         }
@@ -91,7 +115,7 @@ private fun MenuLinkRow(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier.padding(14.dp),

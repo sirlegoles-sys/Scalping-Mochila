@@ -439,4 +439,123 @@ class MarketFeedClient(
             )
         }
     }
+    /**
+     * Public keyless intraday 5m Forex candles via Yahoo Finance v8 chart endpoint.
+     * Source is honestly labeled YAHOO_FX_REF (indicative; NOT broker CFD spread).
+     * Strictly returns CLOSED bars (closeTimeUtc <= nowMillis). Never fills gaps.
+     */
+    suspend fun fetchYahooFxCandles(
+        symbol: String,
+        limit: Int = 48,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CandleFetchResult = withContext(Dispatchers.IO) {
+        val yahooTicker = symbol.replace("/", "").uppercase() + "=X"
+        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$yahooTicker?interval=5m&range=1d"
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "Mozilla/5.0 ScalpingMochilaAndroid/355")
+            .get()
+            .build()
+
+        val startNs = System.nanoTime()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                val code = response.code
+                if (!response.isSuccessful) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = Timeframe.M5,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "FX_HTTP_$code",
+                        detail = "Feed FX intradía devolvió HTTP $code para $yahooTicker."
+                    )
+                }
+                val root = JSONObject(response.body?.string().orEmpty())
+                val chart = root.optJSONObject("chart")
+                val resultArr = chart?.optJSONArray("result")
+                val first = resultArr?.optJSONObject(0)
+                val timestamps = first?.optJSONArray("timestamp")
+                val quote = first?.optJSONObject("indicators")
+                    ?.optJSONArray("quote")
+                    ?.optJSONObject(0)
+                if (timestamps == null || quote == null || timestamps.length() == 0) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = Timeframe.M5,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "FX_MERCADO_CERRADO_O_VACIO",
+                        detail = "Sin velas M5 activas para $symbol (posible cierre fin de semana FX)."
+                    )
+                }
+                val opens = quote.optJSONArray("open")
+                val highs = quote.optJSONArray("high")
+                val lows = quote.optJSONArray("low")
+                val closes = quote.optJSONArray("close")
+                val volumes = quote.optJSONArray("volume")
+                val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                val durationMs = 300_000L
+                val bars = mutableListOf<MarketBar>()
+
+                for (i in 0 until timestamps.length()) {
+                    val o = opens?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val h = highs?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val l = lows?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val c = closes?.optDouble(i, Double.NaN) ?: Double.NaN
+                    if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) continue
+                    val openMs = timestamps.getLong(i) * 1000L
+                    val closeMs = openMs + durationMs
+                    if (closeMs > nowMillis) continue // Strictly closed candles only!
+                    val v = volumes?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0
+                    bars.add(
+                        MarketBar(
+                            symbol = symbol,
+                            basket = BasketBlock.TRAD_10,
+                            timeframe = Timeframe.M5,
+                            openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                            closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
+                            open = o,
+                            high = h,
+                            low = l,
+                            close = c,
+                            volume = v,
+                            isClosed = true,
+                            source = "YAHOO_FX_REF",
+                            ingestedAtUtc = ingestedIso
+                        )
+                    )
+                }
+                val trimmed = bars.sortedBy { it.openTimeUtc }.takeLast(limit)
+                CandleFetchResult(
+                    symbol = symbol,
+                    timeframe = Timeframe.M5,
+                    httpCode = code,
+                    latencyMs = latencyMs,
+                    bars = trimmed,
+                    closedCount = trimmed.size,
+                    reasonCode = if (trimmed.isNotEmpty()) "OK_FX_M5_CLOSED" else "FX_MERCADO_CERRADO",
+                    detail = "FX M5 ($yahooTicker): ${trimmed.size} velas cerradas (${latencyMs} ms · indicativo, no spread XTB)."
+                )
+            }
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            CandleFetchResult(
+                symbol = symbol,
+                timeframe = Timeframe.M5,
+                httpCode = null,
+                latencyMs = latencyMs,
+                bars = emptyList(),
+                closedCount = 0,
+                reasonCode = "FX_NETWORK_ERROR",
+                detail = "Error FX M5 (${e.javaClass.simpleName}): ${e.message?.take(60) ?: "sin conexión"}"
+            )
+        }
+    }
 }

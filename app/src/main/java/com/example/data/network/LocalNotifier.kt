@@ -27,8 +27,9 @@ data class NotificationDispatchReceipt(
 class LocalNotifier(private val context: Context) {
 
     companion object {
-        const val CHANNEL_ID = "scalping_mochila_radar"
-        const val CHANNEL_NAME = "Radar Scalping Mochila"
+        const val CHANNEL_ID = "scalping_radar_alerts_v2"
+        const val CHANNEL_NAME = "Mensajes Mi Radar"
+        const val EXTRA_SIGNAL_ID = "extra_signal_id"
     }
 
     init {
@@ -55,8 +56,10 @@ class LocalNotifier(private val context: Context) {
                     CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Avisos informativos locales del motor determinista (no son órdenes)."
+                    description = "Avisos tipo mensaje cuando un activo coincide con una estrategia (informativo, no es orden)."
                     enableVibration(true)
+                    enableLights(true)
+                    setShowBadge(true)
                 }
                 mgr.createNotificationChannel(channel)
             }
@@ -66,7 +69,8 @@ class LocalNotifier(private val context: Context) {
     fun dispatchAlert(
         notificationId: Int,
         title: String,
-        body: String
+        body: String,
+        signalId: String? = null
     ): NotificationDispatchReceipt {
         if (!hasNotificationPermission()) {
             return NotificationDispatchReceipt(
@@ -78,6 +82,9 @@ class LocalNotifier(private val context: Context) {
         return try {
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (!signalId.isNullOrBlank()) {
+                    putExtra(EXTRA_SIGNAL_ID, signalId)
+                }
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
@@ -91,7 +98,10 @@ class LocalNotifier(private val context: Context) {
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setNumber(1)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()

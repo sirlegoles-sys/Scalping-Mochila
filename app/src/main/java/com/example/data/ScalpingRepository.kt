@@ -20,6 +20,7 @@ import com.example.domain.M15CurveComparison
 import com.example.domain.MacroEventEngine
 import com.example.domain.MacroRiskLevel
 import com.example.domain.MacroRiskSnapshot
+import com.example.domain.MarketWindow
 import com.example.domain.Motor5Diagnostic
 import com.example.domain.NineDayDiagnostics
 import com.example.domain.NineDayObserverEngine
@@ -27,6 +28,7 @@ import com.example.domain.RiskGate
 import com.example.domain.ScalpingEngine
 import com.example.domain.ScalpingSeedData
 import com.example.domain.SessionCalendar
+import com.example.domain.SessionWindowEvaluator
 import com.example.domain.SixEngineResult
 import com.example.domain.SixEnginesLab
 import com.example.domain.StrategyDetectors
@@ -126,18 +128,23 @@ class ScalpingRepository(
     private var lastFxCount: Int = 0
     private var lastMacroFetchMs: Long = 0L
     private var lastMacroSnapshot: MacroRiskSnapshot? = null
+    private var lastAutoVerifyMs: Long = 0L
+    private var lastFxM5FetchMs: Long = 0L
     private val rateLimitCooldownBySymbol = mutableMapOf<String, Long>()
 
     suspend fun runLiveScanCut(
         alertsPaused: Boolean = false,
         viableOnlyNotifications: Boolean = false,
+        enabledWindows: Set<MarketWindow> = MarketWindow.defaultEnabled,
         onProgress: (String) -> Unit = {}
     ): ScanCutSummary = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val nowIso = SessionCalendar.formatUtcIso(nowMs)
         val cotDisplay = SessionCalendar.formatCotDisplay(nowMs)
         val policies = dao.getAllPolicies().map { it.toDomain() }
-        val cryptoPolicies = policies.filter { it.basket == BasketBlock.CRYPTO_10 }
+        val shouldScanCrypto = SessionWindowEvaluator.shouldScanCrypto(enabledWindows, nowMs)
+        val shouldScanFx = SessionWindowEvaluator.shouldScanFx(enabledWindows)
+        val cryptoPolicies = if (shouldScanCrypto) policies.filter { it.basket == BasketBlock.CRYPTO_10 } else emptyList()
 
         var cryptoOk = 0
         var cryptoErr = 0
@@ -291,9 +298,16 @@ class ScalpingRepository(
                             assetCircuitOpen = updatedPolicy.circuitBreakerOpen,
                             allowSpotCandidateAlert = !viableOnlyNotifications
                         )
-                        val tag = if (riskCheck.operationalStatus == OperationalStatus.VIABLE) "VIABLE" else "CANDIDATO SPOT"
-                        val title = "${liveFolio.symbol} · ${liveFolio.direction.label} · ${liveFolio.strategyName}"
-                        val body = "$tag · ${riskCheck.reason}"
+                        val arrow = when (liveFolio.direction) {
+                            SignalDirection.LONG -> "ALZA ↑"
+                            SignalDirection.SHORT -> "BAJA ↓"
+                            SignalDirection.NEUTRAL -> "OBS."
+                        }
+                        val scoreTxt = liveFolio.rankAtEmission?.let { " · $it/100" } ?: ""
+                        val refTxt = "%.4f".format(java.util.Locale.US, liveFolio.annotation.entryRefPrice)
+                        val invTxt = "%.4f".format(java.util.Locale.US, liveFolio.annotation.invalidationPrice)
+                        val title = "${liveFolio.symbol} · $arrow$scoreTxt"
+                        val body = "${liveFolio.strategyName}\nRef $refTxt · Inv $invTxt · Sugerencia informativa (tú decides).\nToca para abrir gráfica y análisis."
                         val initialStatus = if (riskCheck.allowedToNotify) OutboxStatus.PENDING else OutboxStatus.SUPPRESSED
 
                         dao.insertOutboxIgnoreDuplicate(
@@ -302,7 +316,7 @@ class ScalpingRepository(
                                 signalId = liveFolio.signalId,
                                 symbol = liveFolio.symbol,
                                 title = title,
-                                body = body,
+                                body = "$body | ${riskCheck.reason}",
                                 channel = OutboxChannel.LAB_UI.name,
                                 status = initialStatus.name,
                                 reason = riskCheck.reason,
@@ -313,8 +327,9 @@ class ScalpingRepository(
                         if (riskCheck.allowedToNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
                             val receipt = notifier.dispatchAlert(
                                 notificationId = liveFolio.episodeId.hashCode(),
-                                title = "Aviso $tag: ${liveFolio.symbol} (${liveFolio.direction.label})",
-                                body = body
+                                title = title,
+                                body = body,
+                                signalId = liveFolio.signalId
                             )
                             if (receipt.acceptedByOs) alertsAccepted++
                             if (receipt.shownInStatusBar) alertsShown++
@@ -371,10 +386,109 @@ class ScalpingRepository(
             lastFxCount
         }
 
+        // 3b. Intraday FX-10 M5 scan (Yahoo Finance public ref, throttled every 60s, gated by enabled windows)
+        val fxM5NeedsRefresh = shouldScanFx && (lastFxM5FetchMs == 0L || (nowMs - lastFxM5FetchMs) >= 60_000L)
+        var fxM5Ok = 0
+        if (fxM5NeedsRefresh) {
+            val tradPolicies = policies.filter { it.basket == BasketBlock.TRAD_10 && it.isSelectedForIntraday }
+            tradPolicies.forEach { fxPolicy ->
+                val fxM5Res = feedClient.fetchYahooFxCandles(fxPolicy.symbol, limit = 48, nowMillis = nowMs)
+                if (fxM5Res.httpCode == 200 && fxM5Res.closedCount > 0) {
+                    fxM5Ok++
+                    dao.insertBarsIgnoreDuplicates(fxM5Res.bars.map { it.toEntity() })
+                    val fxTrend = IntradayTrendAnalyzer.analyze(
+                        symbol = fxPolicy.symbol,
+                        closedM5 = fxM5Res.bars,
+                        closedM1 = emptyList(),
+                        liveTickerPrice = fxM5Res.bars.lastOrNull()?.close
+                    )
+                    fxTrend?.let { trendSnapshots.add(it) }
+                    motor5Diagnostics.add(StrategyDetectors.diagnoseMotor5Range(fxPolicy.symbol, fxM5Res.bars))
+
+                    val fxFolios = StrategyDetectors.evaluateAllLiveDetectorsToFolios(
+                        policy = fxPolicy,
+                        closedM5 = fxM5Res.bars,
+                        closedM1 = emptyList(),
+                        nowMillis = nowMs,
+                        trendSnapshot = fxTrend,
+                        macroLevel = activeMacroLevel
+                    )
+                    fxFolios.forEach { liveFolio ->
+                        val insertedRow = dao.insertFolioIgnoreDuplicate(
+                            liveFolio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)
+                        )
+                        if (insertedRow != -1L) {
+                            newFolios++
+                            val outboxId = "out_${liveFolio.episodeId}"
+                            val riskCheck = RiskGate.assessFolio(
+                                folio = liveFolio,
+                                riskBaseUsd = RiskGate.FIXED_RISK_BASE_USD,
+                                spreadVerified = false,
+                                assetCircuitOpen = fxPolicy.circuitBreakerOpen,
+                                allowSpotCandidateAlert = !viableOnlyNotifications
+                            )
+                            val arrow = when (liveFolio.direction) {
+                                SignalDirection.LONG -> "ALZA ↑"
+                                SignalDirection.SHORT -> "BAJA ↓"
+                                SignalDirection.NEUTRAL -> "OBS."
+                            }
+                            val scoreTxt = liveFolio.rankAtEmission?.let { " · $it/100" } ?: ""
+                            val refTxt = "%.5f".format(java.util.Locale.US, liveFolio.annotation.entryRefPrice)
+                            val invTxt = "%.5f".format(java.util.Locale.US, liveFolio.annotation.invalidationPrice)
+                            val title = "${liveFolio.symbol} · $arrow$scoreTxt"
+                            val body = "${liveFolio.strategyName} (FX)\nRef $refTxt · Inv $invTxt · Sugerencia informativa (tú decides).\nToca para abrir gráfica y análisis."
+                            dao.insertOutboxIgnoreDuplicate(
+                                OutboxEntity(
+                                    outboxId = outboxId,
+                                    signalId = liveFolio.signalId,
+                                    symbol = liveFolio.symbol,
+                                    title = title,
+                                    body = body,
+                                    channel = OutboxChannel.LAB_UI.name,
+                                    status = if (riskCheck.allowedToNotify) OutboxStatus.PENDING.name else OutboxStatus.SUPPRESSED.name,
+                                    reason = riskCheck.reason,
+                                    createdAtUtc = nowIso
+                                )
+                            )
+                            if (riskCheck.allowedToNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                                val receipt = notifier.dispatchAlert(
+                                    notificationId = liveFolio.episodeId.hashCode(),
+                                    title = title,
+                                    body = body,
+                                    signalId = liveFolio.signalId
+                                )
+                                if (receipt.acceptedByOs) alertsAccepted++
+                                if (receipt.shownInStatusBar) alertsShown++
+                                dao.updateOutboxReceipt(
+                                    outboxId = outboxId,
+                                    status = if (receipt.acceptedByOs) OutboxStatus.SENT.name else OutboxStatus.FAILED.name,
+                                    acceptedAtUtc = if (receipt.acceptedByOs) SessionCalendar.formatUtcIso(System.currentTimeMillis()) else null,
+                                    shown = receipt.shownInStatusBar,
+                                    reason = receipt.statusDetail
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            lastFxM5FetchMs = nowMs
+        }
+
+        // 4. Auto-verify live folios against new closed M5 bars (+30m / session) every 60s
+        if (lastAutoVerifyMs == 0L || (nowMs - lastAutoVerifyMs) >= 60_000L) {
+            reEvaluateLiveFolios()
+            lastAutoVerifyMs = nowMs
+        }
+
         dao.trimOldTraces()
 
-        val modeTxt = if (viableOnlyNotifications) "Solo VIABLES" else "Candidatos Spot 24/7"
-        val summaryText = "Corte $cotDisplay: Cripto $cryptoOk OK / $cryptoErr err · $newFolios folios nuevos · $alertsAccepted avisos · 6-Lab: $sixEngineHits · ($modeTxt)"
+        val activeWin = SessionWindowEvaluator.activeWindowShortSummary(nowMs, enabledWindows)
+        val fxLabel = when {
+            !shouldScanFx -> "FX apagado"
+            fxM5NeedsRefresh -> "FX $fxM5Ok/10"
+            else -> "FX OK"
+        }
+        val summaryText = "$cotDisplay · $activeWin · Cripto $cryptoOk OK · $fxLabel · $newFolios nuevos"
         ScanCutSummary(
             timestampUtc = nowIso,
             cotDisplay = cotDisplay,

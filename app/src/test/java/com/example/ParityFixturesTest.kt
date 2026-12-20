@@ -209,6 +209,22 @@ class ParityFixturesTest {
             listOf(stopBar)
         )
         assertEquals(com.example.data.OutcomeTrafficLight.ROJO, stopEval.outcomeLight)
+
+        // Post-stop reversal bar: keeps ROJO verdict untouched, but reports honest counterfactual recovery
+        val recoveryBar = ambiguousBar.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(anchorMs + 600_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(anchorMs + 900_000L),
+            high = entry + 0.05,
+            low = entry - 5.0,
+            close = entry - 4.0
+        )
+        val postStopEval = com.example.domain.HorizonVerifier.evaluateFolioAgainstSubsequentBars(
+            baseFolio,
+            listOf(stopBar, recoveryBar)
+        )
+        assertEquals(com.example.data.OutcomeTrafficLight.ROJO, postStopEval.outcomeLight)
+        assertTrue(postStopEval.lateRecoveryNote?.contains("NO altera ROJO") == true)
+        assertTrue(postStopEval.lateRecoveryNote?.contains("SÍ alcanzó objetivo") == true)
     }
 
     @Test
