@@ -2,6 +2,14 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -49,9 +57,8 @@ import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 
 /**
- * PDF p.20: Ajustes — User preferences, alerts pause (does NOT stop capture!),
- * Android notification receiver, locked Fixed Rules Registry (R-01..R-12),
- * and live Task Sweep Inventory (T-01..T-15).
+ * PDF p.20: Ajustes — Clean 4-step user configuration at top;
+ * technical Fixed Rules (R-01..R-12) and Master Inventory (39 IDs) collapsed by default.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +82,8 @@ fun AjustesScreen(
     ) {
         onRequestPermissionRefresh()
     }
+    var showRules by remember { mutableStateOf(false) }
+    var showInventory by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -87,9 +96,9 @@ fun AjustesScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                 }
                 Column {
-                    Text("Ajustes y Reglas fijas", style = MaterialTheme.typography.headlineSmall)
+                    Text("Ajustes rápidos", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Controla avisos, cadencia rápida en segundos y reglas bloqueadas.",
+                        "Solo estos 4 pasos importan para recibir avisos y actualizar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -97,7 +106,7 @@ fun AjustesScreen(
             }
         }
 
-        // Alerts mode, pause switch, fast scan cadence & Android notification permission
+        // PASO 1: Permiso de notificaciones en Android
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -105,19 +114,81 @@ fun AjustesScreen(
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("1. Avisos en tu celular", style = MaterialTheme.typography.titleSmall)
+                        SemanticPill(
+                            text = if (state.notificationPermissionGranted) "ACTIVO" else "FALTA ACTIVAR",
+                            containerColor = if (state.notificationPermissionGranted) EmeraldContainer.copy(alpha = 0.65f) else AmberContainer.copy(alpha = 0.65f),
+                            contentColor = if (state.notificationPermissionGranted) EmeraldOnContainer else AmberOnContainer
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (!state.notificationPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            Button(onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                Icon(Icons.Filled.NotificationsActive, contentDescription = null)
+                                Text("Permitir alertas")
+                            }
+                        }
+                        OutlinedButton(onClick = onSendTestNotification) {
+                            Text("Enviar alerta de prueba")
+                        }
+                    }
+                    state.lastNotificationReceipt?.let {
+                        Text("Último acuse: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
+
+        // PASO 2 & 3: Modo de avisos + Monitor con pantalla apagada + Frecuencia
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Solo avisos VIABLES (spread verificado)", style = MaterialTheme.typography.titleSmall)
+                            Text("2. Monitor con pantalla apagada", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "ENCIÉNDELO para recibir alertas con la app cerrada. En POCO: Batería → Sin restricciones.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.backgroundServiceEnabled,
+                            onCheckedChange = onToggleBackgroundService,
+                            modifier = Modifier.testTag("switch_ajustes_bg_service")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("3. Solo avisos VIABLES", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = if (state.viableOnlyNotifications) {
-                                    "ACTIVADO: en feeds spot públicos sin spread CFD real habrá 0 alertas."
+                                    "ENCENDIDO: 0 alertas sin spread real de bróker."
                                 } else {
-                                    "DESACTIVADO: permite avisos de CANDIDATOS SPOT en vivo (24/7 cripto), rotulados honestamente sin spread XTB."
+                                    "APAGADO (recomendado): te notifica oportunidades Spot 24/7."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -136,9 +207,9 @@ fun AjustesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Pausar notificaciones Android", style = MaterialTheme.typography.titleSmall)
+                            Text("Pausar notificaciones", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "La captura y evaluación continúan en silencio mientras esté permitido.",
+                                "Déjalo APAGADO para recibir alertas.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -151,7 +222,7 @@ fun AjustesScreen(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Frecuencia de escaneo rápido", style = MaterialTheme.typography.titleSmall)
+                        Text("Frecuencia de escaneo", style = MaterialTheme.typography.titleSmall)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -166,187 +237,193 @@ fun AjustesScreen(
                             }
                         }
                     }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (!state.notificationPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            Button(onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                                Icon(Icons.Filled.NotificationsActive, contentDescription = null)
-                                Text("Permitir alertas")
-                            }
-                        }
-                        OutlinedButton(onClick = onSendTestNotification) {
-                            Text("Probar receptor")
-                        }
-                        OutlinedButton(onClick = onExportAuditJson) {
-                            Icon(Icons.Filled.Share, contentDescription = null)
-                            Text("Exportar JSON")
-                        }
-                    }
-                    Text(
-                        text = if (state.notificationPermissionGranted) {
-                            "Permiso notificaciones Android: CONCEDIDO"
-                        } else {
-                            "Permiso notificaciones Android: PENDIENTE (pulsa «Permitir alertas»)"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.notificationPermissionGranted) EmeraldOnContainer else AmberOnContainer
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Monitor con app minimizada / pantalla apagada", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Servicio en primer plano Android. En POCO/HyperOS pon Batería → Sin restricciones.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = state.backgroundServiceEnabled,
-                            onCheckedChange = onToggleBackgroundService,
-                            modifier = Modifier.testTag("switch_ajustes_bg_service")
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Actualizaciones de APK (dentro de la app)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = state.updateActionMessage
-                                ?: state.updateStatus?.statusMessage
-                                ?: "Descarga e instala la APK nueva desde GitHub Releases sin abrir el navegador ni descomprimir ZIP. Android solo pide 1 toque en «Actualizar».",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        state.updateProgressPct?.let { pct ->
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = { pct / 100f },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = onCheckUpdate,
-                                enabled = !state.isCheckingUpdate && state.updateProgressPct == null,
-                                modifier = Modifier.testTag("btn_check_update")
-                            ) {
-                                Text(if (state.isCheckingUpdate) "Buscando..." else "Buscar actualización")
-                            }
-                            if (state.updateStatus?.apkDownloadUrl != null && state.updateStatus.isUpdateAvailable) {
-                                Button(
-                                    onClick = onInstallUpdate,
-                                    enabled = state.updateProgressPct == null,
-                                    modifier = Modifier.testTag("btn_install_update_ajustes")
-                                ) {
-                                    Text(
-                                        if (state.updateProgressPct != null) "Descargando ${state.updateProgressPct}%..."
-                                        else "Actualizar ahora"
-                                    )
-                                }
-                            } else {
-                                OutlinedButton(onClick = {
-                                    val target = state.updateStatus?.releasePageUrl
-                                        ?: com.example.data.network.AppUpdateStatus.DEFAULT_RELEASES_URL
-                                    runCatching {
-                                        context.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(target)
-                                            )
-                                        )
-                                    }
-                                }) {
-                                    Text("Abrir Releases")
-                                }
-                            }
-                        }
-                    }
-
-                    state.lastNotificationReceipt?.let {
-                        Text("Último acuse: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
                 }
             }
         }
 
-        // Fixed Immutable Rules mandated by Juan (locked unless explicitly authorized)
+        // PASO 4: Actualización directa dentro de la app
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    text = "Reglas fijas bloqueadas (${AppGovernanceRegistry.fixedRules.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-            Text(
-                text = "Solo se modifican con autorización explícita de Juan.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        items(AppGovernanceRegistry.fixedRules, key = { it.id }) { rule ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("${rule.id} · ${rule.title}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Text(rule.ruleText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        // Complete Task Sweep Inventory (exact real IDs, never mixing denominators!)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Text(
-                    text = "Inventario maestro por ID (${AppGovernanceRegistry.taskInventory.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(AppGovernanceRegistry.PRIMARY_CLOSURE_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(AppGovernanceRegistry.MASTER_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(AppGovernanceRegistry.IMPROVEMENTS_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(AppGovernanceRegistry.XTB_API_NOTE, style = MaterialTheme.typography.labelSmall, color = AmberOnContainer)
-            }
-        }
-        items(AppGovernanceRegistry.taskInventory, key = { it.id }) { item ->
-            val (bg, fg) = when (item.status) {
-                TaskInventoryStatus.CERRADA_VERIFICADA -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
-                TaskInventoryStatus.IMPLEMENTADA_LOCAL -> CyanContainer.copy(alpha = 0.55f) to CyanOnContainer
-                TaskInventoryStatus.AMARILLA_ACTIVA -> AmberContainer.copy(alpha = 0.55f) to AmberOnContainer
-                TaskInventoryStatus.ROJA_ACTIVA -> CrimsonContainer.copy(alpha = 0.6f) to CrimsonOnContainer
-                TaskInventoryStatus.NO_VERIFICADO -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
-            }
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("4. Actualización automática (APK)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = state.updateActionMessage
+                            ?: state.updateStatus?.statusMessage
+                            ?: "Verifica nuevas versiones desde GitHub Releases y actualiza con 1 toque aquí adentro.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    state.updateProgressPct?.let { pct ->
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            enabled = !state.isCheckingUpdate && state.updateProgressPct == null,
+                            modifier = Modifier.testTag("btn_check_update")
+                        ) {
+                            Text(if (state.isCheckingUpdate) "Buscando..." else "Buscar actualización")
+                        }
+                        if (state.updateStatus?.apkDownloadUrl != null && state.updateStatus.isUpdateAvailable) {
+                            Button(
+                                onClick = onInstallUpdate,
+                                enabled = state.updateProgressPct == null,
+                                modifier = Modifier.testTag("btn_install_update_ajustes")
+                            ) {
+                                Text(
+                                    if (state.updateProgressPct != null) "Descargando ${state.updateProgressPct}%..."
+                                    else "Actualizar ahora"
+                                )
+                            }
+                        } else {
+                            OutlinedButton(onClick = {
+                                val target = state.updateStatus?.releasePageUrl
+                                    ?: com.example.data.network.AppUpdateStatus.DEFAULT_RELEASES_URL
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(target)
+                                        )
+                                    )
+                                }
+                            }) {
+                                Text("Abrir Releases")
+                            }
+                        }
+                        OutlinedButton(onClick = onExportAuditJson) {
+                            Icon(Icons.Filled.Share, contentDescription = null)
+                            Text("Respaldo JSON")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sección avanzada colapsable: Reglas fijas bloqueadas
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showRules = !showRules },
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("${item.id} · ${item.pillar}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        SemanticPill(item.status.label, bg, fg)
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("Reglas fijas bloqueadas (${AppGovernanceRegistry.fixedRules.size})", style = MaterialTheme.typography.titleSmall)
+                            Text("Solo lectura (no necesitas tocar esto).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Text(item.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(item.verificationNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(
+                        imageVector = if (showRules) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (showRules) "Ocultar reglas" else "Ver reglas"
+                    )
+                }
+            }
+        }
+        item {
+            AnimatedVisibility(visible = showRules) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppGovernanceRegistry.fixedRules.forEach { rule ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("${rule.id} · ${rule.title}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                                Text(rule.ruleText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sección avanzada colapsable: Inventario maestro por ID
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showInventory = !showInventory },
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Inventario técnico por ID (${AppGovernanceRegistry.taskInventory.size})", style = MaterialTheme.typography.titleSmall)
+                        Text("Auditoría interna (opcional, no necesitas tocarlo).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(
+                        imageVector = if (showInventory) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (showInventory) "Ocultar inventario" else "Ver inventario"
+                    )
+                }
+            }
+        }
+        item {
+            AnimatedVisibility(visible = showInventory) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(AppGovernanceRegistry.PRIMARY_CLOSURE_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(AppGovernanceRegistry.MASTER_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(AppGovernanceRegistry.IMPROVEMENTS_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(AppGovernanceRegistry.XTB_API_NOTE, style = MaterialTheme.typography.labelSmall, color = AmberOnContainer)
+                    AppGovernanceRegistry.taskInventory.forEach { item ->
+                        val (bg, fg) = when (item.status) {
+                            TaskInventoryStatus.CERRADA_VERIFICADA -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
+                            TaskInventoryStatus.IMPLEMENTADA_LOCAL -> CyanContainer.copy(alpha = 0.55f) to CyanOnContainer
+                            TaskInventoryStatus.AMARILLA_ACTIVA -> AmberContainer.copy(alpha = 0.55f) to AmberOnContainer
+                            TaskInventoryStatus.ROJA_ACTIVA -> CrimsonContainer.copy(alpha = 0.6f) to CrimsonOnContainer
+                            TaskInventoryStatus.NO_VERIFICADO -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${item.id} · ${item.pillar}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    SemanticPill(item.status.label, bg, fg)
+                                }
+                                Text(item.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                                Text(item.verificationNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             }
         }
