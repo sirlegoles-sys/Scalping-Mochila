@@ -105,6 +105,23 @@ class ScalpingRepository(
                 }
             )
         }
+        // Clean up any legacy duplicate active live folios from earlier APK versions
+        // (keeps the newest/highest-ranked active folio per symbol; archives duplicates to Historial).
+        val activeLiveBySymbol = dao.getLiveFolios()
+            .filter { it.isActive }
+            .groupBy { it.symbol }
+        activeLiveBySymbol.values.forEach { group ->
+            if (group.size > 1) {
+                val sorted = group.sortedWith(
+                    compareByDescending<com.example.data.local.SignalFolioEntity> { it.outcomeLight != OutcomeTrafficLight.ROJO.name }
+                        .thenByDescending { it.createdAtUtc }
+                        .thenByDescending { it.rankLive ?: it.rankAtEmission ?: 0 }
+                )
+                sorted.drop(1).forEach { duplicate ->
+                    dao.deactivateLiveFolioById(duplicate.signalId)
+                }
+            }
+        }
     }
 
     suspend fun savePolicy(policy: AssetPolicy) = withContext(Dispatchers.IO) {

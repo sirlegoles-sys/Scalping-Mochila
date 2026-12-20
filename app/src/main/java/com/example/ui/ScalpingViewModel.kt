@@ -77,7 +77,7 @@ enum class AppScreen(val label: String) {
 }
 
 enum class AvisosSubTab(val label: String) {
-    VIGENTES("Vigentes"),
+    VIGENTES("Top 8"),
     HISTORIAL("Historial"),
     VERIFICADOR("Verificador")
 }
@@ -95,8 +95,8 @@ enum class AvisosFilter(val label: String) {
 }
 
 enum class StrategyTab(val label: String) {
-    INTRADIA("Intradía"),
-    LARGO_PLAZO("Largo plazo (pausa)")
+    INTRADIA("Intradía + Sesión"),
+    LARGO_PLAZO("Estudio 9 Días")
 }
 
 enum class VerifierFilter(val label: String) {

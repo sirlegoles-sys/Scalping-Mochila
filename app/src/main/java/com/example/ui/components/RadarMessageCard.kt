@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,6 +49,7 @@ import com.example.ui.theme.EmeraldOnContainer
  * One quick glance tells the user: WHICH asset, UP/DOWN suggestion, WHY (strategy),
  * WHEN (Colombia 12h), confluence score, and outcome light — tap to open full chart.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RadarMessageCard(
     folio: SignalFolio,
@@ -175,9 +178,9 @@ fun RadarMessageCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     SemanticPill(
@@ -185,11 +188,24 @@ fun RadarMessageCard(
                         containerColor = lightBg,
                         contentColor = lightFg
                     )
-                    folio.rankAtEmission?.let { score ->
+                    val displayScore = folio.rankLive ?: folio.rankAtEmission
+                    displayScore?.let { score ->
                         SemanticPill(
                             text = "Índice $score/100",
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    val clockOrHorizon = when {
+                        folio.validityLabel.contains("Reloj", ignoreCase = true) -> folio.validityLabel
+                        folio.engineId == 4 || folio.horizonLabel.contains("Largo", ignoreCase = true) -> "Largo plazo 30m–12h"
+                        else -> null
+                    }
+                    clockOrHorizon?.let { badge ->
+                        SemanticPill(
+                            text = badge,
+                            containerColor = CyanContainer.copy(alpha = 0.55f),
+                            contentColor = CyanOnContainer
                         )
                     }
                 }

@@ -129,24 +129,30 @@ class AppUpdateChecker(
                             }
                         }
                         val remoteCode = extractBuildNumber(tag)
-                        val installedCode = installedTag?.let { extractBuildNumber(it) } ?: curCode
+                        val prefCode = installedTag?.let { extractBuildNumber(it) } ?: 0L
+                        val installedCode = maxOf(curCode, prefCode)
+                        val displayCurrentVersion = if (curCode >= prefCode && curCode > 1L) {
+                            "v$curName"
+                        } else {
+                            installedTag ?: "v$curName"
+                        }
                         val newer = when {
                             tag.isBlank() || apkUrl == null -> false
-                            installedTag != null && tag.equals(installedTag, ignoreCase = true) -> false
                             remoteCode != null -> remoteCode > installedCode
+                            installedTag != null && tag.equals(installedTag, ignoreCase = true) -> false
                             else -> !tag.equals("v$curName", ignoreCase = true) && !tag.equals(curName, ignoreCase = true)
                         }
                         AppUpdateStatus(
-                            currentVersionName = installedTag ?: curName,
+                            currentVersionName = displayCurrentVersion,
                             currentVersionCode = installedCode,
                             latestTag = tag.ifBlank { null },
                             apkDownloadUrl = apkUrl,
                             releasePageUrl = htmlUrl,
                             isUpdateAvailable = newer,
                             statusMessage = when {
-                                newer -> "Nueva versión $tag lista. Toca «Actualizar ahora» para descargarla e instalarla aquí mismo (sin navegador ni ZIP)."
-                                apkUrl == null -> "Release $tag encontrado, pero aún no adjunta .apk directo."
-                                else -> "App al día (${tag.ifBlank { curName }})."
+                                newer -> "Instalada: $displayCurrentVersion · Nueva versión $tag lista. Toca «Actualizar ahora» para instalar encima sin perder datos."
+                                apkUrl == null -> "Instalada: $displayCurrentVersion · Release $tag encontrado, sin .apk adjunto aún."
+                                else -> "App al día ($displayCurrentVersion)."
                             },
                             requiresPublicOrToken = false
                         )

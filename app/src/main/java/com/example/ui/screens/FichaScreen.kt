@@ -126,6 +126,25 @@ fun FichaScreen(
                             containerColor = if (isLive) CyanContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = if (isLive) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        SemanticPill(
+                            text = folio.horizonLabel,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (folio.validityLabel.isNotBlank()) {
+                            SemanticPill(
+                                text = folio.validityLabel,
+                                containerColor = CyanContainer.copy(alpha = 0.55f),
+                                contentColor = CyanOnContainer
+                            )
+                        }
+                        (folio.rankLive ?: folio.rankAtEmission)?.let { score ->
+                            SemanticPill(
+                                text = "Índice $score/100",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
 
                     Row(

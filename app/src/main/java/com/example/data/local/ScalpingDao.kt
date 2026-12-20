@@ -141,6 +141,9 @@ interface ScalpingDao {
         currentDirection: String
     )
 
+    @Query("UPDATE signal_folios SET isActive = 0 WHERE signalId = :signalId AND isLiveCaptured = 1")
+    suspend fun deactivateLiveFolioById(signalId: String)
+
     // Pillar 4 — Financial Journal Entries
     @Query("SELECT * FROM journal_entries ORDER BY timestampUtc DESC, id DESC")
     fun observeJournalEntries(): Flow<List<JournalEntryEntity>>

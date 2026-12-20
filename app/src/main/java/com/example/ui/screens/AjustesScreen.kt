@@ -250,7 +250,18 @@ fun AjustesScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("4. Actualización automática (APK)", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("4. Actualización automática (APK)", style = MaterialTheme.typography.titleSmall)
+                        SemanticPill(
+                            text = "v${com.example.BuildConfig.VERSION_NAME}",
+                            containerColor = CyanContainer.copy(alpha = 0.6f),
+                            contentColor = CyanOnContainer
+                        )
+                    }
                     Text(
                         text = state.updateActionMessage
                             ?: state.updateStatus?.statusMessage

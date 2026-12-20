@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.domain.MarketWindow
 import com.example.domain.SessionCalendar
 import com.example.domain.SessionWindowEvaluator
@@ -60,6 +61,7 @@ import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.IntradayTrendBoardCard
 import com.example.ui.components.RadarMessageCard
+import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.EmeraldOnContainer
 
@@ -155,11 +157,21 @@ fun InicioScreen(
                                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
+                                SemanticPill(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                             Text(
                                 text = SessionCalendar.formatCotClock12h(nowMs),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Anti-mecha · M15/H1 · Piso lento #4 · Top 8",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
@@ -217,7 +229,7 @@ fun InicioScreen(
                             onClick = { onNavigate(AppScreen.AVISOS) },
                             modifier = Modifier.testTag("btn_open_inbox_home")
                         ) {
-                            Text("Ver avisos")
+                            Text("Ver Top 8")
                         }
                     }
                 }
@@ -373,7 +385,7 @@ fun InicioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Ver tablero de tendencias (${state.trendSnapshots.size})",
+                            text = "Tablero vivo M15/H1 + escalera % apertura (${state.trendSnapshots.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )

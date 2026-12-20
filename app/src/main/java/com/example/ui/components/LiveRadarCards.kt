@@ -58,13 +58,13 @@ fun IntradayTrendBoardCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
-                    text = "M1 · M2 · M5 · M15",
+                    text = "M1 · M2 · M5 · M15 · H1",
                     containerColor = CyanContainer.copy(alpha = 0.55f),
                     contentColor = CyanOnContainer
                 )
             }
             Text(
-                text = "Ticker en vivo vs ancla del día UTC + confirmación en velas cerradas. La probabilidad es frecuencia observada local (n explícito, no garantía).",
+                text = "Confrontación real de cuerpos M5/M15/H1 + escalera de % desde apertura (sin dejarse engañar por mechas).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -108,6 +108,7 @@ fun IntradayTrendBoardCard(
                             Text("M2:${biasArrow(snap.m2Bias)}", style = MaterialTheme.typography.labelSmall, color = biasColor(snap.m2Bias))
                             Text("M5:${biasArrow(snap.m5Bias)}", style = MaterialTheme.typography.labelSmall, color = biasColor(snap.m5Bias))
                             Text("M15:${biasArrow(snap.m15Bias)}", style = MaterialTheme.typography.labelSmall, color = biasColor(snap.m15Bias))
+                            Text("H1:${biasArrow(snap.h1Bias)}", style = MaterialTheme.typography.labelSmall, color = biasColor(snap.h1Bias))
                             snap.acceleration20mPp?.let { d ->
                                 val ds = if (d >= 0.0) "+" else ""
                                 Text(
@@ -123,6 +124,20 @@ fun IntradayTrendBoardCard(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                        snap.openingLadderLabel?.takeIf { it.isNotBlank() }?.let { ladder ->
+                            Text(
+                                text = "Escalera apertura: $ladder",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        snap.latestBarWickNote?.takeIf { it.isNotBlank() }?.let { wickNote ->
+                            Text(
+                                text = "Vela M5: $wickNote",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
