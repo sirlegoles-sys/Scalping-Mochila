@@ -225,14 +225,15 @@ class AppUpdateChecker(
                             if (read <= 0) break
                             output.write(buf, 0, read)
                             downloaded += read
-                            if (totalLen > 0L) {
-                                val pct = ((downloaded * 100L) / totalLen).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    onProgress(pct)
-                                }
+                            val effectiveTotal = if (totalLen > 0L) totalLen else 25_000_000L
+                            val maxCap = if (totalLen > 0L) 100 else 95
+                            val pct = ((downloaded * 100L) / effectiveTotal).toInt().coerceIn(1, maxCap)
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
                             }
                         }
+                        onProgress(100)
                         output.flush()
                     }
                 }

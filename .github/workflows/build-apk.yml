@@ -40,23 +40,64 @@ jobs:
       - name: Configurar caché de Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Preparar debug.keystore (sin modificar el original)
+      - name: Preparar debug.keystore persistente (misma firma en todas las versiones)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           if [ -f "debug.keystore.base64" ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "debug.keystore restaurado desde debug.keystore.base64"
           elif [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "debug.keystore de respaldo generado para CI"
+            ASSET_ID=$(curl -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              | jq -r '.[] | select(.tag_name == "ci-debug-key") | .assets[]? | select(.name == "debug.keystore") | .id' \
+              | head -n 1 || true)
+
+            if [ -n "$ASSET_ID" ] && [ "$ASSET_ID" != "null" ]; then
+              curl -fsSL \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/octet-stream" \
+                -o debug.keystore \
+                "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}"
+              echo "debug.keystore persistente restaurado desde Draft Release ci-debug-key (asset $ASSET_ID)"
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "debug.keystore persistente generado por única vez"
+
+              if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+                EXISTING_ID=$(curl -fsSL \
+                  -H "Authorization: Bearer $GH_TOKEN" \
+                  -H "Accept: application/vnd.github+json" \
+                  "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                  | jq -r '.[] | select(.tag_name == "ci-debug-key") | .id' \
+                  | head -n 1 || true)
+                if [ -n "$EXISTING_ID" ] && [ "$EXISTING_ID" != "null" ]; then
+                  curl -fsSL -X DELETE \
+                    -H "Authorization: Bearer $GH_TOKEN" \
+                    -H "Accept: application/vnd.github+json" \
+                    "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/${EXISTING_ID}" || true
+                fi
+                gh release create "ci-debug-key" debug.keystore \
+                  --repo "${GITHUB_REPOSITORY}" \
+                  --draft \
+                  --title "CI Debug Keystore (interno - no borrar)" \
+                  --notes "Llave debug persistente para actualizar APK encima sin desinstalar ni perder datos."
+                echo "debug.keystore guardado en Draft Release privado ci-debug-key"
+              fi
+            fi
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
       - name: Dar permiso de ejecución a gradlew
         run: chmod +x ./gradlew
