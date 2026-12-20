@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-debug-apk:
-    name: Pruebas JVM y APK Debug
+    name: Compilar APK Debug y Pruebas JVM
     runs-on: ubuntu-latest
 
     steps:
@@ -25,11 +25,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Configurar Android SDK (v4)
+        uses: android-actions/setup-android@v4
+
+      - name: Aceptar licencias e instalar Android SDK 37.0
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+            sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+
       - name: Configurar caché de Gradle
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
 
       - name: Preparar debug.keystore (sin modificar el original)
         run: |
@@ -52,11 +61,8 @@ jobs:
       - name: Dar permiso de ejecución a gradlew
         run: chmod +x ./gradlew
 
-      - name: Ejecutar pruebas unitarias JVM
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
       - name: Compilar APK Debug
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Subir APK descargable (Actions Artifacts)
         uses: actions/upload-artifact@v4
@@ -65,3 +71,6 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Ejecutar pruebas unitarias JVM
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
