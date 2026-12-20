@@ -298,6 +298,15 @@ class ScalpingRepository(
                             assetCircuitOpen = updatedPolicy.circuitBreakerOpen,
                             allowSpotCandidateAlert = !viableOnlyNotifications
                         )
+                        val viableSpot = RiskGate.assessViableSpot(
+                            folio = liveFolio,
+                            assetCircuitOpen = updatedPolicy.circuitBreakerOpen
+                        )
+                        val shouldNotify = if (viableOnlyNotifications) {
+                            viableSpot.isViableSpot
+                        } else {
+                            riskCheck.allowedToNotify || viableSpot.isViableSpot
+                        }
                         val arrow = when (liveFolio.direction) {
                             SignalDirection.LONG -> "ALZA ↑"
                             SignalDirection.SHORT -> "BAJA ↓"
@@ -305,10 +314,14 @@ class ScalpingRepository(
                         }
                         val scoreTxt = liveFolio.rankAtEmission?.let { " · $it/100" } ?: ""
                         val refTxt = "%.4f".format(java.util.Locale.US, liveFolio.annotation.entryRefPrice)
+                        val tpTxt = "%.4f".format(java.util.Locale.US, viableSpot.takeProfitRef)
                         val invTxt = "%.4f".format(java.util.Locale.US, liveFolio.annotation.invalidationPrice)
-                        val title = "${liveFolio.symbol} · $arrow$scoreTxt"
-                        val body = "${liveFolio.strategyName}\nRef $refTxt · Inv $invTxt · Sugerencia informativa (tú decides).\nToca para abrir gráfica y análisis."
-                        val initialStatus = if (riskCheck.allowedToNotify) OutboxStatus.PENDING else OutboxStatus.SUPPRESSED
+                        val minTxt = "%.4f".format(java.util.Locale.US, viableSpot.minPrice)
+                        val maxTxt = "%.4f".format(java.util.Locale.US, viableSpot.maxPrice)
+                        val tag = if (viableSpot.isViableSpot) "VIABLE" else "SEG."
+                        val title = "$tag $arrow · ${liveFolio.symbol}$scoreTxt"
+                        val body = "${liveFolio.strategyName}\nAviso: $refTxt · Recoger: $tpTxt\nQuiebra/Inv: $invTxt · Mín/Máx: $minTxt / $maxTxt\nSpot indicativo (verifica spread XTB). Toca para ver gráfica."
+                        val initialStatus = if (shouldNotify) OutboxStatus.PENDING else OutboxStatus.SUPPRESSED
 
                         dao.insertOutboxIgnoreDuplicate(
                             OutboxEntity(
@@ -316,15 +329,15 @@ class ScalpingRepository(
                                 signalId = liveFolio.signalId,
                                 symbol = liveFolio.symbol,
                                 title = title,
-                                body = "$body | ${riskCheck.reason}",
+                                body = "$body | ${viableSpot.whyText}",
                                 channel = OutboxChannel.LAB_UI.name,
                                 status = initialStatus.name,
-                                reason = riskCheck.reason,
+                                reason = if (viableSpot.isViableSpot) viableSpot.whyText else riskCheck.reason,
                                 createdAtUtc = nowIso
                             )
                         )
 
-                        if (riskCheck.allowedToNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                        if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
                             val receipt = notifier.dispatchAlert(
                                 notificationId = liveFolio.episodeId.hashCode(),
                                 title = title,
@@ -427,6 +440,15 @@ class ScalpingRepository(
                                 assetCircuitOpen = fxPolicy.circuitBreakerOpen,
                                 allowSpotCandidateAlert = !viableOnlyNotifications
                             )
+                            val viableSpot = RiskGate.assessViableSpot(
+                                folio = liveFolio,
+                                assetCircuitOpen = fxPolicy.circuitBreakerOpen
+                            )
+                            val shouldNotify = if (viableOnlyNotifications) {
+                                viableSpot.isViableSpot
+                            } else {
+                                riskCheck.allowedToNotify || viableSpot.isViableSpot
+                            }
                             val arrow = when (liveFolio.direction) {
                                 SignalDirection.LONG -> "ALZA ↑"
                                 SignalDirection.SHORT -> "BAJA ↓"
@@ -434,9 +456,13 @@ class ScalpingRepository(
                             }
                             val scoreTxt = liveFolio.rankAtEmission?.let { " · $it/100" } ?: ""
                             val refTxt = "%.5f".format(java.util.Locale.US, liveFolio.annotation.entryRefPrice)
+                            val tpTxt = "%.5f".format(java.util.Locale.US, viableSpot.takeProfitRef)
                             val invTxt = "%.5f".format(java.util.Locale.US, liveFolio.annotation.invalidationPrice)
-                            val title = "${liveFolio.symbol} · $arrow$scoreTxt"
-                            val body = "${liveFolio.strategyName} (FX)\nRef $refTxt · Inv $invTxt · Sugerencia informativa (tú decides).\nToca para abrir gráfica y análisis."
+                            val minTxt = "%.5f".format(java.util.Locale.US, viableSpot.minPrice)
+                            val maxTxt = "%.5f".format(java.util.Locale.US, viableSpot.maxPrice)
+                            val tag = if (viableSpot.isViableSpot) "VIABLE FX" else "SEG. FX"
+                            val title = "$tag $arrow · ${liveFolio.symbol}$scoreTxt"
+                            val body = "${liveFolio.strategyName}\nAviso: $refTxt · Recoger: $tpTxt\nQuiebra/Inv: $invTxt · Mín/Máx: $minTxt / $maxTxt\nFX indicativo (verifica spread XTB). Toca para ver gráfica."
                             dao.insertOutboxIgnoreDuplicate(
                                 OutboxEntity(
                                     outboxId = outboxId,
@@ -445,12 +471,12 @@ class ScalpingRepository(
                                     title = title,
                                     body = body,
                                     channel = OutboxChannel.LAB_UI.name,
-                                    status = if (riskCheck.allowedToNotify) OutboxStatus.PENDING.name else OutboxStatus.SUPPRESSED.name,
-                                    reason = riskCheck.reason,
+                                    status = if (shouldNotify) OutboxStatus.PENDING.name else OutboxStatus.SUPPRESSED.name,
+                                    reason = if (viableSpot.isViableSpot) viableSpot.whyText else riskCheck.reason,
                                     createdAtUtc = nowIso
                                 )
                             )
-                            if (riskCheck.allowedToNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                            if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
                                 val receipt = notifier.dispatchAlert(
                                     notificationId = liveFolio.episodeId.hashCode(),
                                     title = title,

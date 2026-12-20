@@ -26,6 +26,17 @@ data class RiskAssessment(
     val allowedToNotify: Boolean
 )
 
+data class ViableSpotEvaluation(
+    val isViableSpot: Boolean,
+    val takeProfitRef: Double,
+    val stopDistancePct: Double,
+    val targetDistancePct: Double,
+    val rrEstimate: Double,
+    val minPrice: Double,
+    val maxPrice: Double,
+    val whyText: String
+)
+
 object RiskGate {
 
     /** Historical reference example only (NOT a fixed engine rule — PDF p.2). */
@@ -35,6 +46,78 @@ object RiskGate {
     const val ASPIRATIONAL_TARGET_USD = 5.0
 
     const val MIN_RISK_REWARD_RATIO = 1.5
+
+    /**
+     * Evaluates whether an active closed-candle setup is technically VIABLE on indicative Spot data
+     * (never claims XTB CFD spread/margin is verified — always informs user honestly).
+     * Used when the user enables "Solo avisos VIABLES" so valid setups DO notify while NO_VIABLE stays silent.
+     */
+    fun assessViableSpot(
+        folio: SignalFolio,
+        assetCircuitOpen: Boolean = false
+    ): ViableSpotEvaluation {
+        val entry = folio.annotation.entryRefPrice
+        val stop = folio.annotation.invalidationPrice
+        val floor = folio.annotation.floorPrice
+        val ceil = folio.annotation.ceilingPrice
+        val minBar = folio.bars.minOfOrNull { it.low } ?: floor
+        val maxBar = folio.bars.maxOfOrNull { it.high } ?: ceil
+        val minLevel = minOf(floor, minBar).takeIf { it > 0.0 } ?: entry
+        val maxLevel = maxOf(ceil, maxBar).takeIf { it > 0.0 } ?: entry
+
+        val hasPrices = entry > 0.0 && stop > 0.0 && entry != stop
+        val stopDist = abs(entry - stop)
+        val stopOk = when (folio.direction) {
+            SignalDirection.LONG -> hasPrices && stop < entry
+            SignalDirection.SHORT -> hasPrices && stop > entry
+            SignalDirection.NEUTRAL -> false
+        }
+
+        // Compute indicative take-profit ("dónde recoger antes de giro/ruptura")
+        val rawStructTarget = when (folio.direction) {
+            SignalDirection.LONG -> maxOf(ceil, maxBar)
+            SignalDirection.SHORT -> minOf(floor, minBar)
+            SignalDirection.NEUTRAL -> entry
+        }
+        val structReward = when (folio.direction) {
+            SignalDirection.LONG -> rawStructTarget - entry
+            SignalDirection.SHORT -> entry - rawStructTarget
+            SignalDirection.NEUTRAL -> 0.0
+        }
+        val tpRef = if (stopOk && structReward >= stopDist * 1.2) {
+            rawStructTarget
+        } else if (stopOk) {
+            if (folio.direction == SignalDirection.LONG) entry + stopDist * 1.8 else entry - stopDist * 1.8
+        } else {
+            entry
+        }
+        val rewardDist = abs(tpRef - entry)
+        val rr = if (stopDist > 0.0 && rewardDist > 0.0) rewardDist / stopDist else 0.0
+        val stopPct = if (entry > 0.0) stopDist / entry * 100.0 else 0.0
+        val targetPct = if (entry > 0.0) rewardDist / entry * 100.0 else 0.0
+
+        val (viable, why) = when {
+            assetCircuitOpen -> false to "Circuito abierto por fallos HTTP previos."
+            folio.basket == BasketBlock.OBSERVATION_LAB -> false to "Instrumento en laboratorio de observación."
+            folio.governanceState == GovernanceState.BLOQUEA -> false to "Bloqueado por regla (${folio.validityLabel})."
+            folio.bars.isEmpty() || !hasPrices -> false to "Faltan velas cerradas o niveles verificables."
+            folio.direction == SignalDirection.NEUTRAL -> false to "Contexto neutral sin dirección clara."
+            !stopOk -> false to "Nivel de invalidación fuera de posición para ${folio.direction.label}."
+            !folio.isActive -> false to "Señal histórica o ya cerrada."
+            else -> true to "VIABLE TÉCNICO (Spot) · Velas cerradas y riesgo definido · verifica spread en XTB."
+        }
+
+        return ViableSpotEvaluation(
+            isViableSpot = viable,
+            takeProfitRef = tpRef,
+            stopDistancePct = stopPct,
+            targetDistancePct = targetPct,
+            rrEstimate = rr,
+            minPrice = minLevel,
+            maxPrice = maxLevel,
+            whyText = why
+        )
+    }
 
     fun assessFolio(
         folio: SignalFolio,

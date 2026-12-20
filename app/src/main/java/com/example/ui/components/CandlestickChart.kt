@@ -49,14 +49,27 @@ import java.util.Locale
 fun CandlestickChart(
     bars: List<MarketBar>,
     annotation: ChartAnnotation,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    takeProfitPrice: Double? = null
 ) {
     if (bars.isEmpty()) return
 
     var selectedBarIndex by remember(bars) { mutableStateOf<Int?>(null) }
 
-    val minPrice = minOf(bars.minOf { it.low }, annotation.invalidationPrice, annotation.floorPrice)
-    val maxPrice = maxOf(bars.maxOf { it.high }, annotation.invalidationPrice, annotation.ceilingPrice)
+    val minPrice = listOfNotNull(
+        bars.minOf { it.low },
+        annotation.invalidationPrice,
+        annotation.floorPrice,
+        annotation.entryRefPrice.takeIf { it > 0.0 },
+        takeProfitPrice?.takeIf { it > 0.0 }
+    ).min()
+    val maxPrice = listOfNotNull(
+        bars.maxOf { it.high },
+        annotation.invalidationPrice,
+        annotation.ceilingPrice,
+        annotation.entryRefPrice.takeIf { it > 0.0 },
+        takeProfitPrice?.takeIf { it > 0.0 }
+    ).max()
     val priceRange = (maxPrice - minPrice).takeIf { it > 0.0 } ?: 1.0
     val padMin = minPrice - priceRange * 0.08
     val padMax = maxPrice + priceRange * 0.08
@@ -70,6 +83,8 @@ fun CandlestickChart(
     val floorColor = CyanLab.copy(alpha = 0.85f)
     val invalidColor = CrimsonBlocked.copy(alpha = 0.9f)
     val anchorColor = CyanLab
+    val entryColor = Color(0xFF38BDF8)
+    val targetColor = EmeraldPrimary
 
     val inspectedBar = selectedBarIndex?.let { bars.getOrNull(it) } ?: bars.last()
 
@@ -169,7 +184,7 @@ fun CandlestickChart(
                     pathEffect = dashEffect
                 )
 
-                // Invalidation / stop reference line
+                // Invalidation / breakout-failure reference line
                 val yInv = yForPrice(annotation.invalidationPrice)
                 drawLine(
                     color = invalidColor,
@@ -179,11 +194,35 @@ fun CandlestickChart(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
                 )
 
+                // Entry / alert reference line ("Punto del aviso")
+                if (annotation.entryRefPrice > 0.0) {
+                    val yEntry = yForPrice(annotation.entryRefPrice)
+                    drawLine(
+                        color = entryColor.copy(alpha = 0.9f),
+                        start = Offset(0f, yEntry),
+                        end = Offset(w, yEntry),
+                        strokeWidth = 2.2f
+                    )
+                }
+
+                // Target / Take-profit reference line ("Dónde recoger aprox.")
+                if (takeProfitPrice != null && takeProfitPrice > 0.0) {
+                    val yTp = yForPrice(takeProfitPrice)
+                    drawLine(
+                        color = targetColor.copy(alpha = 0.95f),
+                        start = Offset(0f, yTp),
+                        end = Offset(w, yTp),
+                        strokeWidth = 2.2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 6f), 0f)
+                    )
+                }
+
                 val stepX = w / bars.size.toFloat()
                 val candleW = (stepX * 0.58f).coerceAtLeast(4f)
 
-                // Vertical anchor marker (+8 min rule anchor)
-                val anchorX = stepX * (annotation.anchorBarIndex.coerceIn(0, bars.lastIndex) + 0.5f)
+                // Vertical anchor marker (+8 min rule anchor) + glowing dot at entry point
+                val safeAnchorIdx = annotation.anchorBarIndex.coerceIn(0, bars.lastIndex)
+                val anchorX = stepX * (safeAnchorIdx + 0.5f)
                 drawLine(
                     color = anchorColor.copy(alpha = 0.65f),
                     start = Offset(anchorX, 0f),
@@ -191,6 +230,19 @@ fun CandlestickChart(
                     strokeWidth = 2f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
                 )
+                if (annotation.entryRefPrice > 0.0) {
+                    val yEntryDot = yForPrice(annotation.entryRefPrice)
+                    drawCircle(
+                        color = entryColor.copy(alpha = 0.30f),
+                        radius = 12f,
+                        center = Offset(anchorX, yEntryDot)
+                    )
+                    drawCircle(
+                        color = entryColor,
+                        radius = 5.5f,
+                        center = Offset(anchorX, yEntryDot)
+                    )
+                }
 
                 // Confirmation marker
                 annotation.confirmationBarIndex?.let { cIdx ->
@@ -265,16 +317,23 @@ fun CandlestickChart(
             }
         }
 
-        // Compact numeric legend
-        Row(
+        // Clean wrapped numeric legend showing Aviso / Recoger / Quiebra / Máx / Mín
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            LegendItem("Techo ${fmtPrice(annotation.ceilingPrice)}", AmberWarning)
-            LegendItem("Piso ${fmtPrice(annotation.floorPrice)}", CyanLab)
-            LegendItem("Inval. ${fmtPrice(annotation.invalidationPrice)}", CrimsonBlocked)
+            if (annotation.entryRefPrice > 0.0) {
+                LegendItem("Aviso ${fmtPrice(annotation.entryRefPrice)}", entryColor)
+            }
+            if (takeProfitPrice != null && takeProfitPrice > 0.0) {
+                LegendItem("Recoger ${fmtPrice(takeProfitPrice)}", targetColor)
+            }
+            LegendItem("Quiebra/Inv. ${fmtPrice(annotation.invalidationPrice)}", CrimsonBlocked)
+            LegendItem("Máx/Techo ${fmtPrice(annotation.ceilingPrice)}", AmberWarning)
+            LegendItem("Mín/Piso ${fmtPrice(annotation.floorPrice)}", CyanLab)
         }
         Text(
             text = "${annotation.levelsExplanation} (Toca o desliza sobre las velas para inspeccionar OHLCV).",

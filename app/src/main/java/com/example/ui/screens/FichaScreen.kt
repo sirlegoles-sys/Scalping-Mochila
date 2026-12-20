@@ -58,6 +58,7 @@ fun FichaScreen(
     val isLive = state.liveFolioIds.contains(folio.signalId)
     val circuitOpen = state.assetPolicies.firstOrNull { it.symbol == folio.symbol }?.circuitBreakerOpen ?: false
     val risk = RiskGate.assessFolio(folio, state.riskBaseUsd, spreadVerified = false, assetCircuitOpen = circuitOpen)
+    val viableSpot = RiskGate.assessViableSpot(folio, assetCircuitOpen = circuitOpen)
     val outbox = state.outboxEntries.firstOrNull { it.signalId == folio.signalId }
     var section by remember { mutableIntStateOf(0) } // 0=Gráfica, 1=Resultado, 2=Envío
 
@@ -90,7 +91,7 @@ fun FichaScreen(
             }
         }
 
-        // First-glance Summary Card (PDF p.4 & p.13)
+        // First-glance Summary Card: VIABLE? + Aviso / Recoger / Quiebra / Mín-Máx
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -106,28 +107,69 @@ fun FichaScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OperationalStatusBadge(risk.operationalStatus)
-                        DirectionBadge(folio.direction)
-                        GovernanceBadge(folio.governanceState)
                         SemanticPill(
-                            text = if (isLive) "EN VIVO (Coinbase Spot)" else "REF. HISTÓRICA 18 dic",
-                            containerColor = if (isLive) CyanContainer.copy(alpha = 0.6f) else AmberContainer.copy(alpha = 0.55f),
-                            contentColor = if (isLive) CyanOnContainer else AmberOnContainer
+                            text = if (viableSpot.isViableSpot) "VIABLE (Spot)" else "NO VIABLE / SEG.",
+                            containerColor = if (viableSpot.isViableSpot) {
+                                com.example.ui.theme.EmeraldContainer.copy(alpha = 0.75f)
+                            } else {
+                                AmberContainer.copy(alpha = 0.6f)
+                            },
+                            contentColor = if (viableSpot.isViableSpot) {
+                                com.example.ui.theme.EmeraldOnContainer
+                            } else {
+                                AmberOnContainer
+                            }
+                        )
+                        DirectionBadge(folio.direction)
+                        SemanticPill(
+                            text = if (isLive) "EN VIVO" else "REF. HISTÓRICA",
+                            containerColor = if (isLive) CyanContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (isLive) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LevelMiniBox(
+                            label = "Punto del aviso",
+                            value = "%.4f".format(Locale.US, folio.annotation.entryRefPrice),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LevelMiniBox(
+                            label = "Recoger aprox.",
+                            value = "%.4f".format(Locale.US, viableSpot.takeProfitRef),
+                            color = com.example.ui.theme.EmeraldPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LevelMiniBox(
+                            label = "Quiebra / Inval.",
+                            value = "%.4f".format(Locale.US, folio.annotation.invalidationPrice),
+                            color = com.example.ui.theme.CrimsonBlocked,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LevelMiniBox(
+                            label = "Mín / Máx",
+                            value = "${"%.4f".format(Locale.US, viableSpot.minPrice)} / ${"%.4f".format(Locale.US, viableSpot.maxPrice)}",
+                            color = AmberOnContainer,
+                            modifier = Modifier.weight(1f)
                         )
                     }
 
                     Text(
-                        text = "Referencia: ${"%.4f".format(Locale.US, folio.annotation.entryRefPrice)} · Invalidación: ${"%.4f".format(Locale.US, folio.annotation.invalidationPrice)} (invalidación NO es orden de stop).",
+                        text = viableSpot.whyText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Puesto actual: ${folio.rankLive?.let { "#$it" } ?: "Fuera del ranking"} · Prioridad al emitir: ${folio.rankAtEmission?.let { "#$it" } ?: "Sin puesto comparable"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Fuente: ${folio.sourceLabel} · Spot indicativo (no es cotización CFD XTB ni lee margen).",
+                        text = "R:R indicativo %.2f · Fuente: ${folio.sourceLabel} · Informativo (no es orden en XTB).".format(Locale.US, viableSpot.rrEstimate),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -237,6 +279,26 @@ fun FichaScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LevelMiniBox(
+    label: String,
+    value: String,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
         }
     }
 }

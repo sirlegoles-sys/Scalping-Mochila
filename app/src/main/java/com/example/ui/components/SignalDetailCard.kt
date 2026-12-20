@@ -75,9 +75,11 @@ fun SignalDetailCard(
                 TrafficLightBadge(folio.outcomeLight)
             }
 
+            val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
             CandlestickChart(
                 bars = folio.bars,
-                annotation = folio.annotation
+                annotation = folio.annotation,
+                takeProfitPrice = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

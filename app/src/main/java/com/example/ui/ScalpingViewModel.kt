@@ -229,7 +229,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         ScalpingUiState(
             notificationPermissionGranted = notifier.hasNotificationPermission(),
             alertsPaused = prefs.getBoolean("alerts_paused", false),
-            viableOnlyNotifications = prefs.getBoolean("viable_only_notifications", false),
+            viableOnlyNotifications = prefs.getBoolean("viable_only_notifications", true),
             scanIntervalSeconds = prefs.getInt("scan_interval_seconds", 15).coerceIn(10, 300),
             autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
             backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", true),

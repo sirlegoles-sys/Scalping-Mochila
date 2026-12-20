@@ -357,6 +357,16 @@ class PillarEnginesTest {
         val candidate = RiskGate.assessFolio(labFolio, spreadVerified = false, allowSpotCandidateAlert = true)
         assertTrue(candidate.allowedToNotify)
         assertTrue(candidate.reason.contains("CANDIDATO SPOT"))
+
+        val viable = RiskGate.assessViableSpot(labFolio, assetCircuitOpen = false)
+        assertTrue(viable.isViableSpot)
+        assertTrue(viable.takeProfitRef > entry)
+
+        val blocked = RiskGate.assessViableSpot(labFolio.copy(governanceState = com.example.data.GovernanceState.BLOQUEA))
+        assertFalse(blocked.isViableSpot)
+
+        val circuitOpen = RiskGate.assessViableSpot(labFolio, assetCircuitOpen = true)
+        assertFalse(circuitOpen.isViableSpot)
     }
 
     @Test

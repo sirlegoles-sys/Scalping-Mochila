@@ -186,9 +186,9 @@ fun AjustesScreen(
                             Text("3. Solo avisos VIABLES", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = if (state.viableOnlyNotifications) {
-                                    "ENCENDIDO: 0 alertas sin spread real de bróker."
+                                    "ENCENDIDO (recomendado): solo avisa setups VIABLES (Aviso, Recoger e Inval.) y silencia descartes."
                                 } else {
-                                    "APAGADO (recomendado): te notifica oportunidades Spot 24/7."
+                                    "APAGADO: también incluye seguimientos Spot en observación."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

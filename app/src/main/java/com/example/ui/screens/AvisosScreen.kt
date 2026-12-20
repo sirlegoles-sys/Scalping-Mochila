@@ -70,9 +70,9 @@ fun AvisosScreen(
             )
             Text(
                 text = if (state.viableOnlyNotifications) {
-                    "Solo VIABLES con spread verificado"
+                    "Solo VIABLES (Aviso, Recoger e Inval.) · Toca para abrir gráfica"
                 } else {
-                    "Mensajes de Cripto + Forex · Toca uno para ver la gráfica"
+                    "VIABLES + Seguimientos en observación · Toca para ver gráfica"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -106,15 +106,9 @@ fun AvisosScreen(
             val baseList = if (state.avisosSubTab == AvisosSubTab.VIGENTES) {
                 state.folios.filter { f ->
                     val open = state.assetPolicies.firstOrNull { it.symbol == f.symbol }?.circuitBreakerOpen ?: false
-                    val assess = RiskGate.assessFolio(
-                        folio = f,
-                        riskBaseUsd = state.riskBaseUsd,
-                        spreadVerified = false,
-                        assetCircuitOpen = open,
-                        allowSpotCandidateAlert = !state.viableOnlyNotifications
-                    )
+                    val viableSpot = RiskGate.assessViableSpot(f, assetCircuitOpen = open)
                     val isLive = state.liveFolioIds.contains(f.signalId)
-                    (f.isActive && assess.allowedToNotify) || (!state.viableOnlyNotifications && isLive && f.isActive)
+                    viableSpot.isViableSpot || (!state.viableOnlyNotifications && isLive && f.isActive)
                 }.sortedByDescending { state.liveFolioIds.contains(it.signalId) }
             } else {
                 state.folios.sortedByDescending { state.liveFolioIds.contains(it.signalId) }
@@ -125,11 +119,12 @@ fun AvisosScreen(
             val filtered = baseList.filter { f ->
                 val open = state.assetPolicies.firstOrNull { it.symbol == f.symbol }?.circuitBreakerOpen ?: false
                 val st = RiskGate.assessFolio(f, state.riskBaseUsd, spreadVerified = false, assetCircuitOpen = open).operationalStatus
+                val viableSpot = RiskGate.assessViableSpot(f, assetCircuitOpen = open)
                 when (state.avisosFilter) {
                     AvisosFilter.TODOS -> true
                     AvisosFilter.ULTIMAS_6 -> f.isWithinLastSix
-                    AvisosFilter.VIABLES -> st == OperationalStatus.VIABLE
-                    AvisosFilter.SEGUIMIENTOS -> st == OperationalStatus.SEGUIMIENTO
+                    AvisosFilter.VIABLES -> st == OperationalStatus.VIABLE || viableSpot.isViableSpot
+                    AvisosFilter.SEGUIMIENTOS -> st == OperationalStatus.SEGUIMIENTO && !viableSpot.isViableSpot
                     AvisosFilter.NO_VIABLES -> st == OperationalStatus.NO_VIABLE
                     AvisosFilter.NO_EVALUABLES -> st == OperationalStatus.NO_EVALUABLE
                     AvisosFilter.SIN_ACUSE -> shownIdsWithoutReceipt.contains(f.signalId)
