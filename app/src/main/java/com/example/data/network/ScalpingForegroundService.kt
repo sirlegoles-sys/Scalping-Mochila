@@ -1,0 +1,174 @@
+package com.example.data.network
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.ScalpingRepository
+import com.example.data.local.ScalpingDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Foreground background scanner service (Android dataSync).
+ * Keeps scanning public crypto candles and dispatching real Android notifications
+ * even when the app is minimized or the phone screen is turned off.
+ *
+ * Reads the exact same SharedPreferences ("scalping_mochila_prefs") as ScalpingViewModel.
+ */
+class ScalpingForegroundService : Service() {
+
+    companion object {
+        const val SERVICE_CHANNEL_ID = "scalping_mochila_bg_service"
+        const val SERVICE_CHANNEL_NAME = "Monitor en segundo plano"
+        const val SERVICE_NOTIFICATION_ID = 35599
+        const val ACTION_START = "com.example.action.START_RADAR_BG"
+        const val ACTION_STOP = "com.example.action.STOP_RADAR_BG"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun start(context: Context) {
+            val intent = Intent(context, ScalpingForegroundService::class.java).apply {
+                action = ACTION_START
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, ScalpingForegroundService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.stopService(intent)
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var loopJob: Job? = null
+    private lateinit var repository: ScalpingRepository
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureServiceChannel()
+        val dao = ScalpingDatabase.getInstance(applicationContext).dao()
+        repository = ScalpingRepository(dao = dao, notifier = LocalNotifier(applicationContext))
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val notification = buildStatusNotification("Iniciando monitor continuo cripto...")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                SERVICE_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(SERVICE_NOTIFICATION_ID, notification)
+        }
+        isRunning = true
+
+        if (loopJob?.isActive != true) {
+            loopJob = scope.launch {
+                repository.ensureInitialized()
+                val prefs = getSharedPreferences("scalping_mochila_prefs", Context.MODE_PRIVATE)
+                while (isActive) {
+                    val paused = prefs.getBoolean("alerts_paused", false)
+                    val viableOnly = prefs.getBoolean("viable_only_notifications", false)
+                    val intervalSec = prefs.getInt("scan_interval_seconds", 15).coerceIn(10, 300)
+
+                    try {
+                        val summary = repository.runLiveScanCut(
+                            alertsPaused = paused,
+                            viableOnlyNotifications = viableOnly
+                        )
+                        val modeLabel = if (viableOnly) "Solo VIABLES" else "Spot 24/7"
+                        updateStatusNotification(
+                            "Cada ${intervalSec}s · ${summary.cryptoOk} OK · ${summary.newAlertsAccepted} avisos ($modeLabel)"
+                        )
+                    } catch (_: Exception) {
+                        updateStatusNotification("Reintentando escaneo en ${intervalSec}s (sin conexión)...")
+                    }
+
+                    delay(intervalSec * 1000L)
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        loopJob?.cancel()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureServiceChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (mgr.getNotificationChannel(SERVICE_CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    SERVICE_CHANNEL_ID,
+                    SERVICE_CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Mantiene el escaneo activo con pantalla apagada (silencioso)."
+                }
+                mgr.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun buildStatusNotification(text: String): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            this,
+            SERVICE_NOTIFICATION_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Mi Radar activo en segundo plano")
+            .setContentText(text)
+            .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    private fun updateStatusNotification(text: String) {
+        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        mgr.notify(SERVICE_NOTIFICATION_ID, buildStatusNotification(text))
+    }
+}

@@ -83,7 +83,7 @@ object StrategyCatalog {
         StrategyFamilyEntry(
             idCode = "#5",
             title = "Volatilidad de rango (Valle)",
-            mappingNote = "Contrato protegido contra degradación (ERR-03 / ING-07).",
+            mappingNote = "ACTIVA y protegida (NO apagada): blindada contra sustitución por RSI/squeeze (ERR-03 / ING-07).",
             category = "PROTEGIDA",
             horizon = "Rápida (+30 min)",
             acceptanceRule = "Zigzag entre el MISMO piso y techo congelados: >=2 toques alternados y 2 cierres M5 avanzando dentro del valle.",
@@ -93,10 +93,10 @@ object StrategyCatalog {
         StrategyFamilyEntry(
             idCode = "#6",
             title = "Divergencia M15 (Dos curvas)",
-            mappingNote = "Contrato protegido (ERR-03 / ING-07). Nombre histórico conservado.",
+            mappingNote = "ACTIVA y protegida (NO apagada): blindada contra rezago, RSI o squeeze (ERR-03 / ING-07).",
             category = "PROTEGIDA",
             horizon = "Contexto / Candidato",
-            acceptanceRule = "Comparación geométrica de forma y sentido entre DOS curvas M15 sincronizadas sin huecos.",
+            acceptanceRule = "Comparación geométrica base 100 de forma y sentido entre DOS curvas M15 sincronizadas sin huecos (incluye matriz de canasta).",
             forbiddenNote = "PROHIBIDO exigir rezago, RSI o sustituir por squeeze. Hueco = no evaluable.",
             scientificRef = "Gatev et al. · Lo, Mamaysky y Wang (2000)"
         ),
@@ -142,13 +142,13 @@ object StrategyCatalog {
         ),
         StrategyFamilyEntry(
             idCode = "#15",
-            title = "Burbuja y Pánico (D1 / eventos)",
-            mappingNote = "Estudio D1 y catalizadores en pausa.",
-            category = "PAUSA",
-            horizon = "Diario / Eventos",
-            acceptanceRule = "Requiere fecha efectiva y hora exacta de divulgación (FOMC, BCE, BoJ, BoE, JDBR).",
-            forbiddenNote = "Sin atribución causal automática ni ingesta macro completa certificada.",
-            scientificRef = "FRED / ALFRED / BIS"
+            title = "Burbuja y Pánico (FED/BCE + M5)",
+            mappingNote = "ACTIVA en vivo: lee RSS oficiales de Reserva Federal y BCE + detector M5 de agotamiento (|Z|≥2.6 y vol ≥1.8×).",
+            category = "ACTIVA",
+            horizon = "Intradía / Catalizadores",
+            acceptanceRule = "Señal técnica por choque estadístico M5 (|Z-Score(20)|≥2.6 + vol≥1.8× + vela de giro cerrada) contextualizada con RSS FED/BCE cada 15 min.",
+            forbiddenNote = "Sin atribución causal automática ni invención de noticias; no garantiza techo/suelo definitivo.",
+            scientificRef = "FRED / ALFRED / BIS / FED & ECB RSS"
         ),
         StrategyFamilyEntry(
             idCode = "#16",

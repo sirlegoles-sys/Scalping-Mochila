@@ -250,4 +250,233 @@ class PillarEnginesTest {
         assertEquals(0, rerun.validCount)
         assertEquals(4, rerun.duplicateCount)
     }
+
+    @Test
+    fun intradayTrendAnalyzer_computesOpenReturnAccelerationAndMtfAlignment() {
+        val m5 = (0 until 18).map { i ->
+            val o = 100.0 + i * 0.25
+            val c = o + 0.20
+            val openMs = com.example.domain.SessionCalendar.cotMillis(2026, 12, 20, 8, 0) + i * 300_000L
+            MarketBar(
+                symbol = "BTC/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = c + 0.05, low = o - 0.05, close = c, volume = 20.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val m1BaseMs = com.example.domain.SessionCalendar.cotMillis(2026, 12, 20, 9, 20)
+        val m1 = (0 until 8).map { i ->
+            val o = 103.5 + i * 0.08
+            val c = o + 0.06
+            val openMs = m1BaseMs + i * 60_000L
+            MarketBar(
+                symbol = "BTC/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M1,
+                openTimeUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs + 60_000L),
+                open = o, high = c + 0.02, low = o - 0.02, close = c, volume = 5.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs + 61_000L)
+            )
+        }
+        val snap = com.example.domain.IntradayTrendAnalyzer.analyze("BTC/USD", m5, m1, liveTickerPrice = 104.80)
+        assertTrue(snap != null)
+        assertTrue((snap?.openReturnPct ?: 0.0) > 4.0)
+        assertTrue((snap?.acceleration20mPp ?: 0.0) > 0.0)
+        assertEquals(com.example.domain.TrendBias.ALCISTA, snap?.m1Bias)
+        assertEquals(com.example.domain.TrendBias.ALCISTA, snap?.m2Bias)
+        assertEquals(com.example.domain.TrendBias.ALCISTA, snap?.m5Bias)
+        assertEquals(com.example.domain.TrendBias.ALCISTA, snap?.m15Bias)
+        assertEquals(com.example.domain.TrendBias.ALCISTA, snap?.overallBias)
+    }
+
+    @Test
+    fun motor5Diagnostic_andMotor6BasketDivergence_workWithoutRsiOrSqueeze() {
+        val baseMs = com.example.domain.SessionCalendar.cotMillis(2026, 12, 20, 8, 0)
+        val narrowBars = (0 until 18).map { i ->
+            val openMs = baseMs + i * 300_000L
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = 100.0, high = 100.05, low = 99.98, close = 100.01, volume = 10.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = com.example.domain.SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val diag = com.example.domain.StrategyDetectors.diagnoseMotor5Range("ETH/USD", narrowBars)
+        assertEquals("RANGO_ANGOSTO", diag.status)
+
+        val btc = (0 until 15).map { i ->
+            val openMs = baseMs + i * 300_000L
+            val c = 100.0 + i * 0.2
+            MarketBar("BTC/USD", BasketBlock.CRYPTO_10, Timeframe.M5,
+                com.example.domain.SessionCalendar.formatUtcIso(openMs),
+                com.example.domain.SessionCalendar.formatUtcIso(openMs + 300_000L),
+                c - 0.1, c + 0.1, c - 0.1, c, 20.0, true, "COINBASE_SPOT",
+                com.example.domain.SessionCalendar.formatUtcIso(openMs + 301_000L))
+        }
+        val link = (0 until 15).map { i ->
+            val openMs = baseMs + i * 300_000L
+            val c = 100.0 + i * 0.6 // Strong leader vs BTC
+            MarketBar("LINK/USD", BasketBlock.CRYPTO_10, Timeframe.M5,
+                com.example.domain.SessionCalendar.formatUtcIso(openMs),
+                com.example.domain.SessionCalendar.formatUtcIso(openMs + 300_000L),
+                c - 0.1, c + 0.1, c - 0.1, c, 20.0, true, "COINBASE_SPOT",
+                com.example.domain.SessionCalendar.formatUtcIso(openMs + 301_000L))
+        }
+        val matrix = com.example.domain.StrategyDetectors.analyzeBasketDivergenceM15(
+            mapOf("BTC/USD" to btc, "LINK/USD" to link),
+            anchorSymbol = "BTC/USD"
+        )
+        assertEquals(1, matrix.size)
+        assertTrue(matrix.first().roleLabel.startsWith("LÍDER"))
+    }
+
+    @Test
+    fun riskGate_spotCandidateModeAllowsOnlyValidLiveLabAlertsWhileStrictModeBlocks() {
+        val base = com.example.domain.ScalpingSeedData.ny18DicReferenceFolios().first { it.signalId == "NY18-01" }
+        val entry = base.annotation.entryRefPrice
+        val labFolio = base.copy(
+            basket = BasketBlock.CRYPTO_10,
+            direction = SignalDirection.LONG,
+            governanceState = com.example.data.GovernanceState.SOLO_LABORATORIO,
+            isActive = true,
+            annotation = base.annotation.copy(
+                invalidationPrice = entry - 1.0,
+                ceilingPrice = entry + 2.5
+            )
+        )
+        val strict = RiskGate.assessFolio(labFolio, spreadVerified = false, allowSpotCandidateAlert = false)
+        assertFalse(strict.allowedToNotify)
+
+        val candidate = RiskGate.assessFolio(labFolio, spreadVerified = false, allowSpotCandidateAlert = true)
+        assertTrue(candidate.allowedToNotify)
+        assertTrue(candidate.reason.contains("CANDIDATO SPOT"))
+    }
+
+    @Test
+    fun macroEventEngine_parsesOfficialRssAndClassifiesVolatilityWithoutInventingNews() {
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title><![CDATA[Federal Reserve issues FOMC statement on interest rate]]></title>
+                <pubDate>Wed, 18 Dec 2026 19:00:00 GMT</pubDate>
+                <link>https://www.federalreserve.gov/newsevents/pressreleases/monetary20261218a.htm</link>
+              </item>
+              <item>
+                <title>Weekly balance sheet update</title>
+                <pubDate>Thu, 19 Dec 2026 21:30:00 GMT</pubDate>
+                <link>https://www.federalreserve.gov/releases/h41/</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("FED (oficial)", sampleXml)
+        assertEquals(2, parsed.size)
+        assertTrue(parsed.first().matchedKeywords.contains("FOMC"))
+
+        val highVol = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-20T15:00:00Z", 0)
+        assertEquals(com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD, highVol.level)
+
+        val empty = com.example.domain.MacroEventEngine.classifySnapshot(emptyList(), "2026-12-20T15:00:00Z", 2)
+        assertEquals(com.example.domain.MacroRiskLevel.SIN_FEED, empty.level)
+        assertTrue(empty.note.contains("No se inventan", ignoreCase = true))
+    }
+
+    @Test
+    fun compositeSignalScorer_producesTransparentBoundedScoreAndAppliesMacroCaution() {
+        val bars = makeBars(20, startPrice = 100.0, step = 0.3)
+        val trend = com.example.domain.IntradayTrendSnapshot(
+            symbol = "BTC/USD",
+            livePrice = 106.0,
+            openAnchorPrice = 100.0,
+            openAnchorTimeUtc = "2026-12-20T00:00:00Z",
+            openReturnPct = 6.0,
+            openReturn20mAgoPct = 5.6,
+            acceleration20mPp = 0.4,
+            m1Bias = com.example.domain.TrendBias.ALCISTA,
+            m2Bias = com.example.domain.TrendBias.ALCISTA,
+            m5Bias = com.example.domain.TrendBias.ALCISTA,
+            m15Bias = com.example.domain.TrendBias.ALCISTA,
+            alignmentLabel = "4/4 ALCISTA",
+            overallBias = com.example.domain.TrendBias.ALCISTA,
+            empiricalHitPct = 70.0,
+            empiricalSampleCount = 12,
+            summary = "Alcista",
+            isLiveTicker = true
+        )
+        val calm = com.example.domain.CompositeSignalScorer.score(
+            symbol = "BTC/USD",
+            direction = SignalDirection.LONG,
+            closedM5 = bars,
+            trendSnapshot = trend,
+            riskReward = 2.4,
+            macroLevel = com.example.domain.MacroRiskLevel.CALMA
+        )
+        val highMacro = com.example.domain.CompositeSignalScorer.score(
+            symbol = "BTC/USD",
+            direction = SignalDirection.LONG,
+            closedM5 = bars,
+            trendSnapshot = trend,
+            riskReward = 2.4,
+            macroLevel = com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD
+        )
+        assertTrue(calm.totalScore in 70..100)
+        assertEquals("CONFLUENCIA ALTA", calm.bandLabel)
+        assertEquals(6, calm.components.size)
+        assertEquals(calm.totalScore - 4, highMacro.totalScore)
+    }
+
+    @Test
+    fun detectMacroShockExhaustion15_detectsPanicPlungeWithVolumeSpikeAndReversalClose() {
+        val baseMs = com.example.domain.SessionCalendar.cotMillis(2026, 12, 20, 8, 0)
+        val bars = mutableListOf<MarketBar>()
+        repeat(20) { i ->
+            val openMs = baseMs + i * 300_000L
+            val c = 100.0 + if (i % 2 == 0) 0.10 else -0.10
+            bars.add(
+                MarketBar(
+                    "BTC/USD", BasketBlock.CRYPTO_10, Timeframe.M5,
+                    com.example.domain.SessionCalendar.formatUtcIso(openMs),
+                    com.example.domain.SessionCalendar.formatUtcIso(openMs + 300_000L),
+                    100.0, 100.2, 99.8, c, 20.0, true, "COINBASE_SPOT",
+                    com.example.domain.SessionCalendar.formatUtcIso(openMs + 301_000L)
+                )
+            )
+        }
+        // Shock panic bar: huge drop (Z << -2.6) + 3.0x volume
+        val shockMs = baseMs + 20 * 300_000L
+        bars.add(
+            MarketBar(
+                "BTC/USD", BasketBlock.CRYPTO_10, Timeframe.M5,
+                com.example.domain.SessionCalendar.formatUtcIso(shockMs),
+                com.example.domain.SessionCalendar.formatUtcIso(shockMs + 300_000L),
+                99.9, 100.0, 96.0, 96.5, 60.0, true, "COINBASE_SPOT",
+                com.example.domain.SessionCalendar.formatUtcIso(shockMs + 301_000L)
+            )
+        )
+        // Reversal confirmation bar
+        val confMs = baseMs + 21 * 300_000L
+        bars.add(
+            MarketBar(
+                "BTC/USD", BasketBlock.CRYPTO_10, Timeframe.M5,
+                com.example.domain.SessionCalendar.formatUtcIso(confMs),
+                com.example.domain.SessionCalendar.formatUtcIso(confMs + 300_000L),
+                96.6, 100.2, 96.4, 100.0, 35.0, true, "COINBASE_SPOT",
+                com.example.domain.SessionCalendar.formatUtcIso(confMs + 301_000L)
+            )
+        )
+        val det = com.example.domain.StrategyDetectors.detectMacroShockExhaustion15(
+            bars,
+            com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD
+        )
+        assertTrue(det != null)
+        assertEquals(15, det?.engineId)
+        assertEquals(SignalDirection.LONG, det?.direction)
+        assertTrue(det?.ruleSummary?.contains("Macro ALTA VOL.") == true)
+    }
 }

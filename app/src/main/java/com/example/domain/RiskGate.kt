@@ -40,7 +40,8 @@ object RiskGate {
         folio: SignalFolio,
         riskBaseUsd: Double = FIXED_RISK_BASE_USD,
         spreadVerified: Boolean = false,
-        assetCircuitOpen: Boolean = false
+        assetCircuitOpen: Boolean = false,
+        allowSpotCandidateAlert: Boolean = false
     ): RiskAssessment {
         val entry = folio.annotation.entryRefPrice
         val stop = folio.annotation.invalidationPrice
@@ -66,9 +67,10 @@ object RiskGate {
             null
         }
 
-        // Strict operational classification (never sends alerts unless VIABLE with real evidence)
+        // Strict operational classification (never sends alerts unless VIABLE or explicit Spot Candidate lab mode)
         val status: OperationalStatus
         val reason: String
+        var candidateSpotAlert = false
         when {
             assetCircuitOpen -> {
                 status = OperationalStatus.NO_EVALUABLE
@@ -99,9 +101,14 @@ object RiskGate {
                 reason = "R:R indicativo %.2f < %.1f mínimo; queda en seguimiento interno.".format(rrEstimate, MIN_RISK_REWARD_RATIO)
             }
             folio.governanceState == GovernanceState.SOLO_LABORATORIO && !spreadVerified -> {
-                // Public spot feeds do not carry verified XTB CFD spread/margin — remain internal tracking!
+                // Public spot feeds do not carry verified XTB CFD spread/margin
                 status = OperationalStatus.SEGUIMIENTO
-                reason = "Patrón válido en spot (ref. USD %.0f, no regla fija). Spread/margen/lote XTB NO VERIFICADO.".format(riskBaseUsd)
+                candidateSpotAlert = allowSpotCandidateAlert && folio.isActive
+                reason = if (candidateSpotAlert) {
+                    "CANDIDATO SPOT (ref. USD %.0f, no regla fija). Aviso 24/7 activo; spread XTB NO VERIFICADO.".format(riskBaseUsd)
+                } else {
+                    "Patrón válido en spot (ref. USD %.0f, no regla fija). Spread/margen/lote XTB NO VERIFICADO.".format(riskBaseUsd)
+                }
             }
             folio.governanceState == GovernanceState.PROCESA_EN_LABORATORIO && folio.isActive -> {
                 status = OperationalStatus.VIABLE
@@ -124,7 +131,7 @@ object RiskGate {
             spreadVerified = spreadVerified,
             isRiskVerifiable = stopOnValidSide && hasValidPrices,
             reason = reason,
-            allowedToNotify = status == OperationalStatus.VIABLE
+            allowedToNotify = status == OperationalStatus.VIABLE || candidateSpotAlert
         )
     }
 

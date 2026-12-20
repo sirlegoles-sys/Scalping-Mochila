@@ -21,10 +21,17 @@ import com.example.data.local.JournalEntryEntity
 import com.example.data.local.NineDayStudyEntity
 import com.example.data.local.OutboxEntity
 import com.example.data.local.ScalpingDatabase
+import com.example.data.network.AppUpdateChecker
+import com.example.data.network.AppUpdateStatus
 import com.example.data.network.LocalNotifier
+import com.example.data.network.ScalpingForegroundService
 import com.example.data.ScalpingRepository
+import com.example.domain.BasketDivergenceRow
 import com.example.domain.InstrumentEvalReport
+import com.example.domain.IntradayTrendSnapshot
 import com.example.domain.M15CurveComparison
+import com.example.domain.MacroRiskSnapshot
+import com.example.domain.Motor5Diagnostic
 import com.example.domain.NineDayDiagnostics
 import com.example.domain.ParityFixtures
 import com.example.domain.RiskGate
@@ -120,6 +127,9 @@ data class ScalpingUiState(
     val avisosFilter: AvisosFilter = AvisosFilter.TODOS,
     val strategyTab: StrategyTab = StrategyTab.INTRADIA,
     val alertsPaused: Boolean = false,
+    val viableOnlyNotifications: Boolean = false,
+    val scanIntervalSeconds: Int = 15,
+    val nextScanCountdownSec: Int? = null,
     val counters: AuditCounters = ScalpingSeedData.counters,
     val assetPolicies: List<AssetPolicy> = ScalpingSeedData.defaultAssetBasket(),
     val folios: List<SignalFolio> = ScalpingSeedData.ny18DicReferenceFolios(),
@@ -140,7 +150,7 @@ data class ScalpingUiState(
     val isScanning: Boolean = false,
     val scanProgressText: String? = null,
     val lastScanSummary: String = "Sin escaneo en vivo en esta sesión (Room local listo)",
-    val autoScanEnabled: Boolean = false,
+    val autoScanEnabled: Boolean = true,
     val captureTraces: List<CaptureTraceEntity> = emptyList(),
     val outboxEntries: List<OutboxEntity> = emptyList(),
     val fxReferenceRates: List<FxReferenceRateEntity> = emptyList(),
@@ -161,7 +171,15 @@ data class ScalpingUiState(
     val journalEntries: List<JournalEntryEntity> = emptyList(),
     val nineDayStudies: List<NineDayStudyEntity> = emptyList(),
     val nineDaySymbol: String = "BTC/USD",
-    val nineDayDiagnostics: NineDayDiagnostics? = null
+    val nineDayDiagnostics: NineDayDiagnostics? = null,
+    val trendSnapshots: List<IntradayTrendSnapshot> = emptyList(),
+    val motor5Diagnostics: List<Motor5Diagnostic> = emptyList(),
+    val basketDivergence: List<BasketDivergenceRow> = emptyList(),
+    val liveSixEnginesBySymbol: Map<String, List<SixEngineResult>> = emptyMap(),
+    val macroSnapshot: MacroRiskSnapshot? = null,
+    val backgroundServiceEnabled: Boolean = false,
+    val updateStatus: AppUpdateStatus? = null,
+    val isCheckingUpdate: Boolean = false
 ) {
     val selectedFolio: SignalFolio
         get() = folios.firstOrNull { it.signalId == selectedFolioId } ?: folios.first()
@@ -187,6 +205,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val prefs = application.getSharedPreferences("scalping_mochila_prefs", Context.MODE_PRIVATE)
     private val database = ScalpingDatabase.getInstance(application)
     private val notifier = LocalNotifier(application)
+    private val updateChecker = AppUpdateChecker(application)
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
 
@@ -203,7 +222,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val _uiState = MutableStateFlow(
         ScalpingUiState(
             notificationPermissionGranted = notifier.hasNotificationPermission(),
-            alertsPaused = prefs.getBoolean("alerts_paused", false)
+            alertsPaused = prefs.getBoolean("alerts_paused", false),
+            viableOnlyNotifications = prefs.getBoolean("viable_only_notifications", false),
+            scanIntervalSeconds = prefs.getInt("scan_interval_seconds", 15).coerceIn(10, 300),
+            autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
+            backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", false)
         )
     )
     val uiState: StateFlow<ScalpingUiState> = _uiState.asStateFlow()
@@ -213,6 +236,13 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             repository.ensureInitialized()
         }
         observeLocalDatabase()
+        if (_uiState.value.autoScanEnabled) {
+            startAutoScanLoop()
+        }
+        if (prefs.getBoolean("bg_service_enabled", false) && notifier.hasNotificationPermission()) {
+            ScalpingForegroundService.start(getApplication())
+        }
+        checkForAppUpdate()
     }
 
     private fun observeLocalDatabase() {
@@ -364,6 +394,20 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(alertsPaused = paused) }
     }
 
+    fun toggleViableOnlyNotifications(viableOnly: Boolean) {
+        prefs.edit().putBoolean("viable_only_notifications", viableOnly).apply()
+        _uiState.update { it.copy(viableOnlyNotifications = viableOnly) }
+    }
+
+    fun setScanIntervalSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(10, 300)
+        prefs.edit().putInt("scan_interval_seconds", clamped).apply()
+        _uiState.update { it.copy(scanIntervalSeconds = clamped) }
+        if (_uiState.value.autoScanEnabled) {
+            startAutoScanLoop()
+        }
+    }
+
     fun selectFolio(folioId: String, openSheet: Boolean = false) {
         if (openSheet) {
             openFolioScreen(folioId)
@@ -412,40 +456,92 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     fun triggerLiveScan() {
         if (_uiState.value.isScanning) return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isScanning = true,
-                    scanProgressText = "Iniciando corte real Coinbase + FX...",
-                    notificationPermissionGranted = notifier.hasNotificationPermission()
-                )
-            }
-            val summary = repository.runLiveScanCut(
-                alertsPaused = _uiState.value.alertsPaused
-            ) { progress ->
-                _uiState.update { it.copy(scanProgressText = progress) }
-            }
-            _uiState.update {
-                it.copy(
-                    isScanning = false,
-                    scanProgressText = null,
-                    lastScanSummary = summary.message,
-                    latestM15Comparison = summary.latestComparison ?: it.latestM15Comparison,
-                    sessionEvaluation = if (it.selectedClockPresetId == "LIVE_NOW") {
-                        SessionCalendar.evaluateAt(System.currentTimeMillis())
-                    } else it.sessionEvaluation
-                )
-            }
+            executeLiveScanSuspend()
+        }
+    }
+
+    private suspend fun executeLiveScanSuspend() {
+        if (_uiState.value.isScanning) return
+        _uiState.update {
+            it.copy(
+                isScanning = true,
+                nextScanCountdownSec = null,
+                scanProgressText = "Iniciando corte rápido Coinbase (ticker + M5 + M1)...",
+                notificationPermissionGranted = notifier.hasNotificationPermission()
+            )
+        }
+        val summary = repository.runLiveScanCut(
+            alertsPaused = _uiState.value.alertsPaused,
+            viableOnlyNotifications = _uiState.value.viableOnlyNotifications
+        ) { progress ->
+            _uiState.update { it.copy(scanProgressText = progress) }
+        }
+        _uiState.update { state ->
+            val updatedSix = summary.liveSixEnginesBySymbol[state.sixEngineSymbol] ?: state.sixEngineResults
+            state.copy(
+                isScanning = false,
+                scanProgressText = null,
+                lastScanSummary = summary.message,
+                latestM15Comparison = summary.latestComparison ?: state.latestM15Comparison,
+                trendSnapshots = if (summary.trendSnapshots.isNotEmpty()) summary.trendSnapshots else state.trendSnapshots,
+                motor5Diagnostics = if (summary.motor5Diagnostics.isNotEmpty()) summary.motor5Diagnostics else state.motor5Diagnostics,
+                basketDivergence = if (summary.basketDivergence.isNotEmpty()) summary.basketDivergence else state.basketDivergence,
+                liveSixEnginesBySymbol = if (summary.liveSixEnginesBySymbol.isNotEmpty()) summary.liveSixEnginesBySymbol else state.liveSixEnginesBySymbol,
+                macroSnapshot = summary.macroSnapshot ?: state.macroSnapshot,
+                sixEngineResults = updatedSix,
+                sessionEvaluation = if (state.selectedClockPresetId == "LIVE_NOW") {
+                    SessionCalendar.evaluateAt(System.currentTimeMillis())
+                } else state.sessionEvaluation
+            )
+        }
+    }
+
+    fun toggleBackgroundService(enabled: Boolean) {
+        prefs.edit().putBoolean("bg_service_enabled", enabled).apply()
+        val app = getApplication<Application>()
+        if (enabled) {
+            ScalpingForegroundService.start(app)
+        } else {
+            ScalpingForegroundService.stop(app)
+        }
+        _uiState.update { it.copy(backgroundServiceEnabled = enabled) }
+    }
+
+    fun checkForAppUpdate() {
+        if (_uiState.value.isCheckingUpdate) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdate = true) }
+            val status = updateChecker.checkForUpdate()
+            _uiState.update { it.copy(updateStatus = status, isCheckingUpdate = false) }
         }
     }
 
     fun toggleAutoScan(enabled: Boolean) {
-        _uiState.update { it.copy(autoScanEnabled = enabled) }
+        prefs.edit().putBoolean("auto_scan_enabled", enabled).apply()
+        _uiState.update { it.copy(autoScanEnabled = enabled, nextScanCountdownSec = if (enabled) it.scanIntervalSeconds else null) }
         autoScanJob?.cancel()
         if (enabled) {
-            autoScanJob = viewModelScope.launch {
-                while (true) {
-                    triggerLiveScan()
-                    delay(5 * 60 * 1000L) // Strict M5 cadence while app is active
+            startAutoScanLoop()
+        }
+    }
+
+    private fun startAutoScanLoop() {
+        autoScanJob?.cancel()
+        autoScanJob = viewModelScope.launch {
+            while (true) {
+                if (!ScalpingForegroundService.isRunning) {
+                    executeLiveScanSuspend()
+                }
+                val totalSec = _uiState.value.scanIntervalSeconds.coerceIn(10, 300)
+                for (remaining in totalSec downTo 1) {
+                    if (!_uiState.value.autoScanEnabled) break
+                    _uiState.update {
+                        it.copy(
+                            nextScanCountdownSec = remaining,
+                            backgroundServiceEnabled = ScalpingForegroundService.isRunning || it.backgroundServiceEnabled
+                        )
+                    }
+                    delay(1000L)
                 }
             }
         }

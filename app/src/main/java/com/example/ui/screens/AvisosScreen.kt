@@ -51,7 +51,11 @@ fun AvisosScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Lo vigente no borra lo anterior. Solo las señales VIABLE notifican en Android.",
+                text = if (state.viableOnlyNotifications) {
+                    "Modo estricto: solo VIABLES con spread verificado notifican."
+                } else {
+                    "Modo 24/7 activo: VIABLES + CANDIDATOS SPOT cerrados (sin spread XTB)."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -79,8 +83,14 @@ fun AvisosScreen(
             val baseList = if (state.avisosSubTab == AvisosSubTab.VIGENTES) {
                 state.folios.filter { f ->
                     val open = state.assetPolicies.firstOrNull { it.symbol == f.symbol }?.circuitBreakerOpen ?: false
-                    val assess = RiskGate.assessFolio(f, state.riskBaseUsd, spreadVerified = false, assetCircuitOpen = open)
-                    f.isActive && assess.operationalStatus == OperationalStatus.VIABLE
+                    val assess = RiskGate.assessFolio(
+                        folio = f,
+                        riskBaseUsd = state.riskBaseUsd,
+                        spreadVerified = false,
+                        assetCircuitOpen = open,
+                        allowSpotCandidateAlert = !state.viableOnlyNotifications
+                    )
+                    f.isActive && assess.allowedToNotify
                 }
             } else {
                 state.folios

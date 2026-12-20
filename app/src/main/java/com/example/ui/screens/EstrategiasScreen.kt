@@ -22,9 +22,12 @@ import com.example.data.NineDayVerdict
 import com.example.domain.StrategyCatalog
 import com.example.ui.ScalpingUiState
 import com.example.ui.StrategyTab
+import com.example.ui.components.BasketDivergenceMatrixCard
 import com.example.ui.components.BibliographyCard
 import com.example.ui.components.ImprovementsMatrixCard
 import com.example.ui.components.M15PairComparatorCard
+import com.example.ui.components.MacroCatalystsCard
+import com.example.ui.components.Motor5RangeDiagnosticCard
 import com.example.ui.components.NineDayObserverCard
 import com.example.ui.components.SixEnginesLabCard
 import com.example.ui.components.StrategyFamilyCard
@@ -76,6 +79,15 @@ fun EstrategiasScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (state.strategyTab == StrategyTab.INTRADIA) {
+                item {
+                    Motor5RangeDiagnosticCard(diagnostics = state.motor5Diagnostics)
+                }
+                item {
+                    BasketDivergenceMatrixCard(rows = state.basketDivergence)
+                }
+                item {
+                    MacroCatalystsCard(snapshot = state.macroSnapshot)
+                }
                 item {
                     SixEnginesLabCard(
                         availableSymbols = state.storedM5Symbols,

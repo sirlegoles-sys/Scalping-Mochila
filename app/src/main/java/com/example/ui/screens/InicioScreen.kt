@@ -40,9 +40,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.FilterChip
 import com.example.domain.RiskGate
 import com.example.ui.AppScreen
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.IntradayTrendBoardCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -61,11 +67,28 @@ fun InicioScreen(
     onNavigate: (AppScreen) -> Unit,
     onTriggerLiveScan: () -> Unit,
     onToggleAutoScan: (Boolean) -> Unit,
+    onToggleViableOnly: (Boolean) -> Unit = {},
+    onSetScanInterval: (Int) -> Unit = {},
+    onRequestPermissionRefresh: () -> Unit = {},
+    onToggleBackgroundService: (Boolean) -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val viableCount = state.folios.count {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        onRequestPermissionRefresh()
+    }
+    val notifyReadyCount = state.folios.count {
         val open = state.assetPolicies.firstOrNull { p -> p.symbol == it.symbol }?.circuitBreakerOpen ?: false
-        RiskGate.assessFolio(it, state.riskBaseUsd, spreadVerified = false, assetCircuitOpen = open).allowedToNotify
+        RiskGate.assessFolio(
+            folio = it,
+            riskBaseUsd = state.riskBaseUsd,
+            spreadVerified = false,
+            assetCircuitOpen = open,
+            allowSpotCandidateAlert = !state.viableOnlyNotifications
+        ).allowedToNotify
     }
 
     LazyColumn(
@@ -125,9 +148,21 @@ fun InicioScreen(
                             contentColor = if (state.totalStoredBars > 0) EmeraldOnContainer else AmberOnContainer
                         )
                         SemanticPill(
-                            text = if (state.alertsPaused) "Avisos en pausa" else "Solo VIABLE notifica",
-                            containerColor = if (state.alertsPaused) AmberContainer.copy(alpha = 0.6f) else CyanContainer.copy(alpha = 0.55f),
-                            contentColor = if (state.alertsPaused) AmberOnContainer else CyanOnContainer,
+                            text = when {
+                                state.alertsPaused -> "Avisos en pausa"
+                                state.viableOnlyNotifications -> "Solo VIABLE (estricto)"
+                                else -> "Candidatos Spot 24/7"
+                            },
+                            containerColor = when {
+                                state.alertsPaused -> AmberContainer.copy(alpha = 0.6f)
+                                state.viableOnlyNotifications -> CyanContainer.copy(alpha = 0.55f)
+                                else -> EmeraldContainer.copy(alpha = 0.6f)
+                            },
+                            contentColor = when {
+                                state.alertsPaused -> AmberOnContainer
+                                state.viableOnlyNotifications -> CyanOnContainer
+                                else -> EmeraldOnContainer
+                            },
                             icon = if (state.alertsPaused) Icons.Filled.PauseCircle else Icons.Filled.Notifications
                         )
                         SemanticPill(
@@ -165,6 +200,100 @@ fun InicioScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Solo avisos VIABLES",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (state.viableOnlyNotifications) {
+                                    "Estricto (0 alertas sin spread XTB)"
+                                } else {
+                                    "OFF: notifica candidatos Spot 24/7"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.viableOnlyNotifications,
+                            onCheckedChange = onToggleViableOnly,
+                            modifier = Modifier.testTag("switch_inicio_viable_only")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Monitor con pantalla apagada",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Servicio 2.º plano (en POCO: Batería → Sin restricciones).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.backgroundServiceEnabled,
+                            onCheckedChange = onToggleBackgroundService,
+                            modifier = Modifier.testTag("switch_bg_service")
+                        )
+                    }
+
+                    state.updateStatus?.takeIf { it.isUpdateAvailable }?.let { upd ->
+                        Button(
+                            onClick = {
+                                val target = upd.apkDownloadUrl ?: upd.releasePageUrl
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(target)
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("btn_update_apk_home")
+                        ) {
+                            Text("Actualización ${upd.latestTag ?: ""} lista · Toca para bajar APK")
+                        }
+                    }
+
+                    if (!state.notificationPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        Button(
+                            onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            modifier = Modifier.fillMaxWidth().testTag("btn_allow_notifications_home")
+                        ) {
+                            Icon(Icons.Filled.Notifications, contentDescription = null)
+                            Text("Activar permiso de avisos en Android", modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(15 to "15 s", 30 to "30 s", 60 to "60 s", 300 to "5 min").forEach { (sec, label) ->
+                            FilterChip(
+                                selected = state.scanIntervalSeconds == sec,
+                                onClick = { onSetScanInterval(sec) },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Button(
                             onClick = onTriggerLiveScan,
                             enabled = !state.isScanning,
@@ -180,16 +309,22 @@ fun InicioScreen(
                                 Icon(Icons.Filled.Refresh, contentDescription = null)
                             }
                             Text(
-                                text = if (state.isScanning) "Capturando..." else "Escanear mercado real",
+                                text = if (state.isScanning) "Capturando..." else "Escanear ahora",
                                 modifier = Modifier.padding(start = 6.dp)
                             )
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            val autoLabel = when {
+                                !state.autoScanEnabled -> "Auto OFF"
+                                state.isScanning -> "Activo"
+                                state.nextScanCountdownSec != null -> "En ${state.nextScanCountdownSec}s"
+                                else -> "Cada ${state.scanIntervalSeconds}s"
+                            }
                             Text(
-                                text = "5 min",
+                                text = autoLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Switch(
                                 checked = state.autoScanEnabled,
@@ -200,6 +335,11 @@ fun InicioScreen(
                     }
                 }
             }
+        }
+
+        // Live Multi-Timeframe Trend & % vs Open Board
+        item {
+            IntradayTrendBoardCard(snapshots = state.trendSnapshots)
         }
 
         // 2-Column Direct Screen Access Tiles (matching PDF p.2 & p.12!)
@@ -220,7 +360,7 @@ fun InicioScreen(
                 ) {
                     HomeAccessTile(
                         title = "Avisos",
-                        subtitle = "$viableCount viables · ${state.folios.size} folios",
+                        subtitle = "$notifyReadyCount elegibles · ${state.folios.size} folios",
                         icon = Icons.Filled.Notifications,
                         accentBg = CyanContainer.copy(alpha = 0.55f),
                         accentFg = CyanOnContainer,

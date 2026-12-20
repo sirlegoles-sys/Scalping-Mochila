@@ -165,6 +165,11 @@ fun ScalpingApp(
                             onNavigate = viewModel::navigateTo,
                             onTriggerLiveScan = viewModel::triggerLiveScan,
                             onToggleAutoScan = viewModel::toggleAutoScan,
+                            onToggleViableOnly = viewModel::toggleViableOnlyNotifications,
+                            onSetScanInterval = viewModel::setScanIntervalSeconds,
+                            onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
+                            onToggleBackgroundService = viewModel::toggleBackgroundService,
+                            onCheckUpdate = viewModel::checkForAppUpdate,
                             modifier = contentModifier
                         )
                         AppScreen.AVISOS -> AvisosScreen(
@@ -222,6 +227,10 @@ fun ScalpingApp(
                             state = state,
                             onBack = { viewModel.navigateBack() },
                             onToggleAlertsPaused = viewModel::toggleAlertsPaused,
+                            onToggleViableOnly = viewModel::toggleViableOnlyNotifications,
+                            onSetScanInterval = viewModel::setScanIntervalSeconds,
+                            onToggleBackgroundService = viewModel::toggleBackgroundService,
+                            onCheckUpdate = viewModel::checkForAppUpdate,
                             onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
                             onSendTestNotification = viewModel::sendTestNotification,
                             onExportAuditJson = viewModel::prepareAuditExport,

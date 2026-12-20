@@ -32,20 +32,53 @@ data class FxFetchResult(
     val detail: String
 )
 
+data class TickerFetchResult(
+    val symbol: String,
+    val price: Double?,
+    val httpCode: Int?,
+    val latencyMs: Long
+)
+
 /**
  * Real public market-data client (Zero API keys / Zero broker credentials).
- * - Crypto 10: Coinbase Exchange public OHLCV endpoint (M5=300s, M1=60s).
- *   Filters strictly to CLOSED candles (closeTimeUtc <= nowUtc).
+ * - Crypto 10: Coinbase Exchange public OHLCV endpoint (M5=300s, M1=60s) + live spot ticker.
+ *   Filters strictly to CLOSED candles (closeTimeUtc <= nowUtc) for strategy confirmations.
  *   Errors (HTTP 400/404/429/timeout) are captured and isolated per symbol (ING-01 / ERR-01).
  * - Forex 10: Frankfurter / ECB daily reference snapshot (explicitly marked NOT intraday M5 CFD).
  */
 class MarketFeedClient(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .callTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 ) {
+
+    suspend fun fetchCoinbaseTicker(symbol: String): TickerFetchResult = withContext(Dispatchers.IO) {
+        val productId = symbol.replace("/", "-")
+        val url = "https://api.exchange.coinbase.com/products/$productId/ticker"
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "ScalpingMochilaAndroid/355")
+            .get()
+            .build()
+        val startNs = System.nanoTime()
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                if (!response.isSuccessful) {
+                    return@withContext TickerFetchResult(symbol, null, response.code, latencyMs)
+                }
+                val root = JSONObject(response.body?.string().orEmpty())
+                val price = root.optString("price", "").toDoubleOrNull()
+                TickerFetchResult(symbol, price, response.code, latencyMs)
+            }
+        } catch (_: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            TickerFetchResult(symbol, null, null, latencyMs)
+        }
+    }
 
     suspend fun fetchCoinbaseCandles(
         symbol: String,

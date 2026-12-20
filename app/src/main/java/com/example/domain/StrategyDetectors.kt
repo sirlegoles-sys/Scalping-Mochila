@@ -9,8 +9,33 @@ import com.example.data.MarketBar
 import com.example.data.OutcomeTrafficLight
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
+
+data class Motor5Diagnostic(
+    val symbol: String,
+    val status: String, // "ACTIVO", "EN_FORMACION", "RANGO_ANGOSTO", "RUPTURA_FUERA", "DATOS_INSUFICIENTES"
+    val bandPct: Double,
+    val floorPrice: Double,
+    val ceilingPrice: Double,
+    val floorTouches: Int,
+    val ceilingTouches: Int,
+    val alternations: Int,
+    val detail: String
+)
+
+data class BasketDivergenceRow(
+    val symbol: String,
+    val anchorSymbol: String,
+    val commonM15Bars: Int,
+    val symbolReturnPct: Double,
+    val anchorReturnPct: Double,
+    val spreadPp: Double,
+    val concordancePct: Double,
+    val cosineSimilarity: Double,
+    val roleLabel: String // "LÍDER", "REZAGADO", "ALINEADO", "NO EVALUABLE"
+)
 
 data class ConsistencyCheckResult(
     val isConsistent: Boolean,
@@ -414,6 +439,111 @@ object StrategyDetectors {
     }
 
     /**
+     * Explains in plain quantitative terms why Motor #5 (protected zigzag range, ZERO RSI/squeeze)
+     * is active, forming a double-touch range, too narrow for costs, or broken out.
+     */
+    fun diagnoseMotor5Range(symbol: String, closedM5: List<MarketBar>): Motor5Diagnostic {
+        val valid = closedM5.filter { it.isClosed }.sortedBy { it.openTimeUtc }
+        if (valid.size < 16) {
+            return Motor5Diagnostic(symbol, "DATOS_INSUFICIENTES", 0.0, 0.0, 0.0, 0, 0, 0, "Requiere >= 16 M5 cerradas (${valid.size}).")
+        }
+        val ref = valid.dropLast(2).takeLast(14)
+        val floor = ref.minOf { it.low }
+        val ceiling = ref.maxOf { it.high }
+        val width = ceiling - floor
+        if (width <= 0.0 || floor <= 0.0) {
+            return Motor5Diagnostic(symbol, "RANGO_ANGOSTO", 0.0, floor, ceiling, 0, 0, 0, "Sin amplitud medible.")
+        }
+        val bandPct = width / floor * 100.0
+        val edgeTol = width * 0.22
+        val floorTouches = ref.count { it.low <= floor + edgeTol }
+        val ceilingTouches = ref.count { it.high >= ceiling - edgeTol }
+        var lastSide = 0
+        var alternations = 0
+        ref.forEach { bar ->
+            val nearFloor = bar.low <= floor + edgeTol
+            val nearCeil = bar.high >= ceiling - edgeTol
+            if (nearFloor && lastSide != -1) {
+                if (lastSide == 1) alternations++
+                lastSide = -1
+            } else if (nearCeil && lastSide != 1) {
+                if (lastSide == -1) alternations++
+                lastSide = 1
+            }
+        }
+        val lastClose = valid.last().close
+        val detected = detectMotor5RangeVolatility(valid)
+        val (status, detail) = when {
+            detected != null -> "ACTIVO" to detected.ruleSummary
+            bandPct < 0.15 -> "RANGO_ANGOSTO" to "Altura ${String.format(Locale.US, "%.2f", bandPct)}% < 0.15% mínimo para costos."
+            lastClose >= ceiling || lastClose <= floor -> "RUPTURA_FUERA" to "Precio salió del rango [${String.format(Locale.US, "%.4f", floor)} – ${String.format(Locale.US, "%.4f", ceiling)}]."
+            floorTouches >= 2 && ceilingTouches >= 2 && alternations >= 2 ->
+                "EN_FORMACION" to "Valle listo (${floorTouches}p/${ceilingTouches}t, $alternations alt., ${String.format(Locale.US, "%.2f", bandPct)}%); esperando 2 cierres M5 de giro."
+            else ->
+                "EN_FORMACION" to "Toques ${floorTouches} piso / ${ceilingTouches} techo ($alternations alt., ${String.format(Locale.US, "%.2f", bandPct)}%). Faltan alternancias."
+        }
+        return Motor5Diagnostic(symbol, status, bandPct, floor, ceiling, floorTouches, ceilingTouches, alternations, detail)
+    }
+
+    /**
+     * Strategy #15 ("Burbuja y Pánico / Agotamiento extremo"):
+     * Detects statistical price-action shock (|Z-Score(20)| >= 2.6 + volume spike >= 1.8x
+     * followed by a rejection close back inside) strictly from closed M5 bars.
+     */
+    fun detectMacroShockExhaustion15(
+        closedM5: List<MarketBar>,
+        macroLevel: MacroRiskLevel = MacroRiskLevel.SIN_FEED
+    ): EngineDetection? {
+        if (closedM5.size < 22 || closedM5.any { !it.isClosed }) return null
+        val ref = closedM5.dropLast(2).takeLast(20)
+        val closes = ref.map { it.close }
+        val mean = closes.average()
+        val variance = closes.sumOf { (it - mean) * (it - mean) } / closes.size
+        val sd = sqrt(variance)
+        if (sd <= 0.0) return null
+        val avgVol = ref.map { it.volume }.average().coerceAtLeast(1e-9)
+
+        val shock = closedM5[closedM5.size - 2]
+        val confirm = closedM5.last()
+        val zShock = (shock.close - mean) / sd
+        val volRatio = shock.volume / avgVol
+        val floor = ref.minOf { it.low }
+        val ceiling = ref.maxOf { it.high }
+
+        val panicReversal = zShock <= -2.6 && volRatio >= 1.8 && confirm.close > shock.close && confirm.close > shock.open
+        val bubbleReversal = zShock >= 2.6 && volRatio >= 1.8 && confirm.close < shock.close && confirm.close < shock.open
+        val macroTag = if (macroLevel == MacroRiskLevel.ALTA_VOLATILIDAD) " · Macro ALTA VOL." else ""
+
+        return when {
+            panicReversal -> EngineDetection(
+                engineId = 15,
+                familyId = 15,
+                strategyName = "Pánico/Reversión (#15)",
+                detectorKey = "SHOCK_EXHAUSTION_M5",
+                direction = SignalDirection.LONG,
+                floorPrice = minOf(floor, shock.low),
+                ceilingPrice = maxOf(ceiling, mean),
+                entryRefPrice = confirm.close,
+                invalidationPrice = shock.low - sd * 0.25,
+                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · Vol ${String.format(Locale.US, "%.1f", volRatio)}× + giro alcista$macroTag."
+            )
+            bubbleReversal -> EngineDetection(
+                engineId = 15,
+                familyId = 15,
+                strategyName = "Burbuja/Reversión (#15)",
+                detectorKey = "SHOCK_EXHAUSTION_M5",
+                direction = SignalDirection.SHORT,
+                floorPrice = minOf(floor, mean),
+                ceilingPrice = maxOf(ceiling, shock.high),
+                entryRefPrice = confirm.close,
+                invalidationPrice = shock.high + sd * 0.25,
+                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · Vol ${String.format(Locale.US, "%.1f", volRatio)}× + giro bajista$macroTag."
+            )
+            else -> null
+        }
+    }
+
+    /**
      * Motor #6 (PROTECTED — ERR-03 / ING-07):
      * Synchronized dual-curve M15 geometric shape & direction comparison.
      * ZERO RSI, ZERO lag requirement, ZERO squeeze. Missing timestamps reduce evaluability explicitly.
@@ -476,6 +606,49 @@ object StrategyDetectors {
         )
     }
 
+    /**
+     * Full-basket Motor #6 M15 base-100 overlay (strictly ZERO RSI, ZERO lag, ZERO squeeze).
+     * Measures how the anchor (e.g. BTC/USD in crypto, or USD basket anchor in FX) pulls peers,
+     * surfacing LÍDER vs REZAGADO divergences purely from synchronized closed M15 curves.
+     */
+    fun analyzeBasketDivergenceM15(
+        m5BySymbol: Map<String, List<MarketBar>>,
+        anchorSymbol: String = "BTC/USD"
+    ): List<BasketDivergenceRow> {
+        val anchorBars = m5BySymbol[anchorSymbol] ?: return emptyList()
+        if (anchorBars.size < 12) return emptyList()
+
+        return m5BySymbol.entries
+            .filter { it.key != anchorSymbol && it.value.size >= 12 }
+            .map { (sym, bars) ->
+                val comp = compareM15DualCurves(anchorSymbol, anchorBars, sym, bars)
+                if (!comp.isEvaluable || comp.normalizedSeriesA.size < 2 || comp.normalizedSeriesB.size < 2) {
+                    BasketDivergenceRow(sym, anchorSymbol, comp.commonClosedBars, 0.0, 0.0, 0.0, 0.0, 0.0, "NO EVALUABLE")
+                } else {
+                    val anchorRet = comp.normalizedSeriesA.last() - 100.0
+                    val symRet = comp.normalizedSeriesB.last() - 100.0
+                    val spreadPp = symRet - anchorRet
+                    val role = when {
+                        spreadPp >= 0.25 -> "LÍDER (+${String.format(Locale.US, "%.2f", spreadPp)} pp)"
+                        spreadPp <= -0.25 -> "REZAGADO (${String.format(Locale.US, "%.2f", spreadPp)} pp)"
+                        else -> "ALINEADO"
+                    }
+                    BasketDivergenceRow(
+                        symbol = sym,
+                        anchorSymbol = anchorSymbol,
+                        commonM15Bars = comp.commonClosedBars,
+                        symbolReturnPct = symRet,
+                        anchorReturnPct = anchorRet,
+                        spreadPp = spreadPp,
+                        concordancePct = comp.directionalConcordancePct,
+                        cosineSimilarity = comp.cosineSimilarity,
+                        roleLabel = role
+                    )
+                }
+            }
+            .sortedByDescending { abs(it.spreadPp) }
+    }
+
     private fun aggregateToM15(closedM5: List<MarketBar>): List<Pair<String, Double>> {
         val valid = closedM5.filter { it.isClosed }.sortedBy { it.openTimeUtc }
         // Group strictly into 15-minute buckets aligned by epoch timestamp
@@ -490,36 +663,33 @@ object StrategyDetectors {
     }
 
     /**
-     * Evaluates a live closed Coinbase M5/M1 cut through the v355 rules pipeline.
-     * Returns an audit-tagged SignalFolio if a deterministic engine pattern is detected.
+     * Evaluates ALL deterministic engines (#1/#2, #11, #3, #4, #5, #8, #15) independently on a closed
+     * Coinbase M5/M1 cut so one match NEVER hides the other active strategies, attaching a transparent
+     * 0..100 multi-factor confluence score to every emitted folio.
      */
-    fun evaluateLiveCutToFolio(
+    fun evaluateAllLiveDetectorsToFolios(
         policy: AssetPolicy,
         closedM5: List<MarketBar>,
         closedM1: List<MarketBar>,
-        nowMillis: Long = System.currentTimeMillis()
-    ): SignalFolio? {
-        if (!policy.isSelectedForIntraday || policy.circuitBreakerOpen) return null
-        if (closedM5.size < 14) return null
+        nowMillis: Long = System.currentTimeMillis(),
+        trendSnapshot: IntradayTrendSnapshot? = null,
+        macroLevel: MacroRiskLevel = MacroRiskLevel.SIN_FEED
+    ): List<SignalFolio> {
+        if (!policy.isSelectedForIntraday || policy.circuitBreakerOpen) return emptyList()
+        if (closedM5.size < 14) return emptyList()
+
+        val detections = listOfNotNull(
+            detectMotor5RangeVolatility(closedM5),
+            detectLiquiditySweep11(closedM5),
+            detectMotor1Breakout(closedM5),
+            detectMotor8OpeningRangeBreakout(closedM5),
+            detectMotor3Impulse(closedM5),
+            detectMotor4SessionTrend(closedM5),
+            detectMacroShockExhaustion15(closedM5, macroLevel)
+        )
+        if (detections.isEmpty()) return emptyList()
 
         val lastM5 = closedM5.last()
-        val detection = detectMotor5RangeVolatility(closedM5)
-            ?: detectLiquiditySweep11(closedM5)
-            ?: detectMotor1Breakout(closedM5)
-            ?: detectMotor8OpeningRangeBreakout(closedM5)
-            ?: detectMotor3Impulse(closedM5)
-            ?: detectMotor4SessionTrend(closedM5)
-            ?: return null
-
-        val (episode, _) = ScalpingEngine.evaluateBarGate(
-            bar = lastM5,
-            policy = policy,
-            engineId = detection.engineId,
-            familyId = detection.familyId,
-            closedM1SinceAnchor = closedM1.takeLast(5),
-            detectorKey = detection.detectorKey
-        )
-
         val consistencyNote = if (closedM1.size >= 5) {
             verifyM5AgainstM1Consistency(lastM5, closedM1.takeLast(5)).detail
         } else {
@@ -530,49 +700,85 @@ object StrategyDetectors {
         val sessionEval = SessionCalendar.evaluateAt(nowMillis)
         val displayBars = closedM5.takeLast(24)
         val anchorIdx = (displayBars.size - 2).coerceAtLeast(0)
-        val confIdx = if (episode.state != GovernanceState.BLOQUEA) displayBars.size - 1 else null
 
-        val light = when (episode.state) {
-            GovernanceState.BLOQUEA -> OutcomeTrafficLight.BLANCO
-            GovernanceState.PROCESA_EN_LABORATORIO -> OutcomeTrafficLight.AMARILLO
-            GovernanceState.SOLO_LABORATORIO -> OutcomeTrafficLight.VERDE
-        }
-
-        return SignalFolio(
-            signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
-            episodeId = episode.episodeId,
-            symbol = policy.symbol,
-            basket = policy.basket,
-            strategyName = detection.strategyName,
-            engineId = detection.engineId,
-            direction = detection.direction,
-            sessionName = "${sessionEval.sessionLabel} · Vivo",
-            cotDisplayTime = cotLabel,
-            validityLabel = if (episode.state == GovernanceState.BLOQUEA) "Bloqueado (${episode.reasonCode})" else "Detectado · En seguimiento",
-            horizonLabel = if (detection.engineId == 4) "Cierre sesión" else "Rápida (+30 min)",
-            rankLive = null, // Never mix live lab with historical cohort rank automatically
-            rankAtEmission = null,
-            rankExclusionReason = if (episode.state == GovernanceState.BLOQUEA) episode.reasonCode else "Cohorte viva (LAB)",
-            governanceState = episode.state,
-            confidenceBand = ConfidenceBand.LAB,
-            outcomeLight = light,
-            outcomeDetail = "${detection.ruleSummary} | $consistencyNote",
-            lateRecoveryNote = "Fuente: Coinbase Spot real (velas cerradas). No es cotización CFD XTB ni orden.",
-            sourceLabel = "COINBASE_SPOT (en vivo)",
-            isActive = episode.state != GovernanceState.BLOQUEA,
-            isWithinLastSix = true,
-            isNonViableOrNoEval = episode.state == GovernanceState.BLOQUEA,
-            bars = displayBars,
-            annotation = ChartAnnotation(
-                floorPrice = detection.floorPrice,
-                ceilingPrice = detection.ceilingPrice,
-                entryRefPrice = detection.entryRefPrice,
-                invalidationPrice = detection.invalidationPrice,
-                anchorBarIndex = anchorIdx,
-                confirmationBarIndex = confIdx,
-                ruleSummary = detection.ruleSummary,
-                levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas (Coinbase Spot). $consistencyNote"
+        return detections.map { detection ->
+            val (episode, _) = ScalpingEngine.evaluateBarGate(
+                bar = lastM5,
+                policy = policy,
+                engineId = detection.engineId,
+                familyId = detection.familyId,
+                closedM1SinceAnchor = closedM1.takeLast(5),
+                detectorKey = detection.detectorKey
             )
-        )
+            val riskDist = abs(detection.entryRefPrice - detection.invalidationPrice)
+            val rewardDist = when (detection.direction) {
+                SignalDirection.LONG -> detection.ceilingPrice - detection.entryRefPrice
+                SignalDirection.SHORT -> detection.entryRefPrice - detection.floorPrice
+                SignalDirection.NEUTRAL -> 0.0
+            }
+            val rr = if (riskDist > 0.0 && rewardDist > 0.0) rewardDist / riskDist else null
+            val scoreReport = CompositeSignalScorer.score(
+                symbol = policy.symbol,
+                direction = detection.direction,
+                closedM5 = closedM5,
+                trendSnapshot = trendSnapshot,
+                riskReward = rr,
+                macroLevel = macroLevel
+            )
+            val confIdx = if (episode.state != GovernanceState.BLOQUEA) displayBars.size - 1 else null
+            val light = when (episode.state) {
+                GovernanceState.BLOQUEA -> OutcomeTrafficLight.BLANCO
+                GovernanceState.PROCESA_EN_LABORATORIO -> OutcomeTrafficLight.AMARILLO
+                GovernanceState.SOLO_LABORATORIO -> OutcomeTrafficLight.VERDE
+            }
+            SignalFolio(
+                signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
+                episodeId = episode.episodeId,
+                symbol = policy.symbol,
+                basket = policy.basket,
+                strategyName = detection.strategyName,
+                engineId = detection.engineId,
+                direction = detection.direction,
+                sessionName = "${sessionEval.sessionLabel} · Vivo",
+                cotDisplayTime = cotLabel,
+                validityLabel = if (episode.state == GovernanceState.BLOQUEA) {
+                    "Bloqueado (${episode.reasonCode})"
+                } else {
+                    "Índice ${scoreReport.totalScore}/100 · Spot LAB"
+                },
+                horizonLabel = if (detection.engineId == 4) "Cierre sesión" else "Rápida (+30 min)",
+                rankLive = scoreReport.totalScore,
+                rankAtEmission = scoreReport.totalScore,
+                rankExclusionReason = if (episode.state == GovernanceState.BLOQUEA) episode.reasonCode else scoreReport.bandLabel,
+                governanceState = episode.state,
+                confidenceBand = ConfidenceBand.LAB,
+                outcomeLight = light,
+                outcomeDetail = "${detection.ruleSummary} | ${scoreReport.summary} | $consistencyNote",
+                lateRecoveryNote = "Fuente: Coinbase Spot real (velas cerradas). No es cotización CFD XTB ni orden.",
+                sourceLabel = "COINBASE_SPOT (en vivo)",
+                isActive = episode.state != GovernanceState.BLOQUEA,
+                isWithinLastSix = true,
+                isNonViableOrNoEval = episode.state == GovernanceState.BLOQUEA,
+                bars = displayBars,
+                annotation = ChartAnnotation(
+                    floorPrice = detection.floorPrice,
+                    ceilingPrice = detection.ceilingPrice,
+                    entryRefPrice = detection.entryRefPrice,
+                    invalidationPrice = detection.invalidationPrice,
+                    anchorBarIndex = anchorIdx,
+                    confirmationBarIndex = confIdx,
+                    ruleSummary = detection.ruleSummary,
+                    levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas (Coinbase Spot). ${scoreReport.summary}"
+                )
+            )
+        }
     }
+
+    /** Backwards-compatible wrapper returning the highest-priority live detection if any. */
+    fun evaluateLiveCutToFolio(
+        policy: AssetPolicy,
+        closedM5: List<MarketBar>,
+        closedM1: List<MarketBar>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SignalFolio? = evaluateAllLiveDetectorsToFolios(policy, closedM5, closedM1, nowMillis).firstOrNull()
 }

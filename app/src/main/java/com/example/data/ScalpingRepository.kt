@@ -11,9 +11,16 @@ import com.example.data.local.toDomain
 import com.example.data.local.toEntity
 import com.example.data.network.LocalNotifier
 import com.example.data.network.MarketFeedClient
+import com.example.domain.BasketDivergenceRow
 import com.example.domain.InstrumentEvalReport
 import com.example.domain.InstrumentEvaluator
+import com.example.domain.IntradayTrendAnalyzer
+import com.example.domain.IntradayTrendSnapshot
 import com.example.domain.M15CurveComparison
+import com.example.domain.MacroEventEngine
+import com.example.domain.MacroRiskLevel
+import com.example.domain.MacroRiskSnapshot
+import com.example.domain.Motor5Diagnostic
 import com.example.domain.NineDayDiagnostics
 import com.example.domain.NineDayObserverEngine
 import com.example.domain.RiskGate
@@ -40,7 +47,13 @@ data class ScanCutSummary(
     val newAlertsAccepted: Int,
     val alertsShown: Int,
     val message: String,
-    val latestComparison: M15CurveComparison? = null
+    val latestComparison: M15CurveComparison? = null,
+    val trendSnapshots: List<IntradayTrendSnapshot> = emptyList(),
+    val motor5Diagnostics: List<Motor5Diagnostic> = emptyList(),
+    val basketDivergence: List<BasketDivergenceRow> = emptyList(),
+    val liveSixEnginesBySymbol: Map<String, List<SixEngineResult>> = emptyMap(),
+    val fxRefUpdatedAtMs: Long? = null,
+    val macroSnapshot: MacroRiskSnapshot? = null
 )
 
 /**
@@ -109,8 +122,15 @@ class ScalpingRepository(
      * - Deduplicates via SHA-256 episode_id in Room.
      * - Dispatches local Android notification ONLY for eligible non-blocked alerts if permission granted.
      */
+    private var lastFxFetchMs: Long = 0L
+    private var lastFxCount: Int = 0
+    private var lastMacroFetchMs: Long = 0L
+    private var lastMacroSnapshot: MacroRiskSnapshot? = null
+    private val rateLimitCooldownBySymbol = mutableMapOf<String, Long>()
+
     suspend fun runLiveScanCut(
         alertsPaused: Boolean = false,
+        viableOnlyNotifications: Boolean = false,
         onProgress: (String) -> Unit = {}
     ): ScanCutSummary = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
@@ -124,9 +144,21 @@ class ScalpingRepository(
         var newFolios = 0
         var alertsAccepted = 0
         var alertsShown = 0
+        var sixEngineHits = 0
         val liveM5BySymbol = mutableMapOf<String, List<MarketBar>>()
+        val trendSnapshots = mutableListOf<IntradayTrendSnapshot>()
+        val motor5Diagnostics = mutableListOf<Motor5Diagnostic>()
+        val sixEnginesBySymbol = mutableMapOf<String, List<SixEngineResult>>()
 
-        // 1. Scan Crypto 10 sequentially (respecting public rate limits and per-asset isolation)
+        // 0. Refresh official FED/BCE macro headlines (#15) every 15 minutes
+        val macroNeedsRefresh = lastMacroFetchMs == 0L || (nowMs - lastMacroFetchMs) >= 15 * 60_000L
+        if (macroNeedsRefresh) {
+            lastMacroSnapshot = MacroEventEngine.fetchLiveMacroSnapshot(nowMillis = nowMs)
+            lastMacroFetchMs = nowMs
+        }
+        val activeMacroLevel = lastMacroSnapshot?.level ?: MacroRiskLevel.SIN_FEED
+
+        // 1. Scan Crypto 10 sequentially (respecting Coinbase public rate limits & per-asset isolation)
         cryptoPolicies.forEachIndexed { idx, policy ->
             if (!policy.isSelectedForIntraday) {
                 dao.insertCaptureTrace(
@@ -147,8 +179,16 @@ class ScalpingRepository(
                 return@forEachIndexed
             }
 
-            onProgress("Coinbase ${idx + 1}/${cryptoPolicies.size}: ${policy.symbol}...")
-            val m5Res = feedClient.fetchCoinbaseCandles(policy.symbol, Timeframe.M5, limit = 36, nowMillis = nowMs)
+            // Skip temporarily rate-limited symbol (HTTP 429 cooldown 60s) without poisoning others
+            val cooldownUntil = rateLimitCooldownBySymbol[policy.symbol] ?: 0L
+            if (nowMs < cooldownUntil) {
+                return@forEachIndexed
+            }
+
+            onProgress("En vivo ${idx + 1}/${cryptoPolicies.size}: ${policy.symbol}...")
+            val tickerRes = feedClient.fetchCoinbaseTicker(policy.symbol)
+            val m5Res = feedClient.fetchCoinbaseCandles(policy.symbol, Timeframe.M5, limit = 48, nowMillis = nowMs)
+
             dao.insertCaptureTrace(
                 CaptureTraceEntity(
                     timestampUtc = nowIso,
@@ -174,33 +214,54 @@ class ScalpingRepository(
                 )
             } else {
                 cryptoErr++
-                val codeForBreaker = if (m5Res.httpCode == 400 || m5Res.httpCode == 404) 400 else (m5Res.httpCode ?: 0)
-                if (codeForBreaker == 400) {
-                    ScalpingEngine.recordHttpStatus(policy, 400).copy(
-                        lastCutoffNote = m5Res.reasonCode
-                    )
+                if (m5Res.httpCode == 429) {
+                    rateLimitCooldownBySymbol[policy.symbol] = nowMs + 60_000L
+                    policy.copy(lastHttpCode = 429, lastCutoffNote = "HTTP 429 · espera 60s")
                 } else {
-                    policy.copy(
-                        lastHttpCode = m5Res.httpCode,
-                        lastCutoffNote = m5Res.reasonCode
-                    )
+                    val codeForBreaker = if (m5Res.httpCode == 400 || m5Res.httpCode == 404) 400 else (m5Res.httpCode ?: 0)
+                    if (codeForBreaker == 400) {
+                        ScalpingEngine.recordHttpStatus(policy, 400).copy(lastCutoffNote = m5Res.reasonCode)
+                    } else {
+                        policy.copy(lastHttpCode = m5Res.httpCode, lastCutoffNote = m5Res.reasonCode)
+                    }
                 }
             }
             dao.upsertPolicy(updatedPolicy.toEntity())
 
-            // Only fetch M1 & run detectors if M5 succeeded cleanly
+            // Run ALL detectors, trend analysis, Motor #5 diagnostic, and SixEnginesLab on fresh closed bars
             if (m5Res.httpCode == 200 && m5Res.bars.size >= 14) {
-                val m1Res = feedClient.fetchCoinbaseCandles(policy.symbol, Timeframe.M1, limit = 10, nowMillis = nowMs)
+                val m1Res = feedClient.fetchCoinbaseCandles(policy.symbol, Timeframe.M1, limit = 16, nowMillis = nowMs)
                 if (m1Res.httpCode == 200 && m1Res.bars.isNotEmpty()) {
                     dao.insertBarsIgnoreDuplicates(m1Res.bars.map { it.toEntity() })
                 }
-                val liveFolio = StrategyDetectors.evaluateLiveCutToFolio(
+
+                // Multi-timeframe live % vs apertura + M1/M2/M5/M15 trend
+                val trendSnap = IntradayTrendAnalyzer.analyze(
+                    symbol = policy.symbol,
+                    closedM5 = m5Res.bars,
+                    closedM1 = m1Res.bars,
+                    liveTickerPrice = tickerRes.price
+                )
+                trendSnap?.let { trendSnapshots.add(it) }
+
+                // Motor #5 protected range diagnostic (ZERO RSI/squeeze)
+                motor5Diagnostics.add(StrategyDetectors.diagnoseMotor5Range(policy.symbol, m5Res.bars))
+
+                // SixEnginesLab automatic live scan (kept explicitly labeled LAB)
+                val sixRes = SixEnginesLab.evaluateAllSix(m5Res.bars)
+                sixEnginesBySymbol[policy.symbol] = sixRes
+                sixEngineHits += sixRes.count { it.direction != SignalDirection.NEUTRAL }
+
+                // Evaluate ALL core engines independently + #15 + transparent 0..100 confluence score
+                val liveFolios = StrategyDetectors.evaluateAllLiveDetectorsToFolios(
                     policy = updatedPolicy,
                     closedM5 = m5Res.bars,
                     closedM1 = m1Res.bars,
-                    nowMillis = nowMs
+                    nowMillis = nowMs,
+                    trendSnapshot = trendSnap,
+                    macroLevel = activeMacroLevel
                 )
-                if (liveFolio != null) {
+                liveFolios.forEach { liveFolio ->
                     val insertedRow = dao.insertFolioIgnoreDuplicate(
                         liveFolio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)
                     )
@@ -227,10 +288,12 @@ class ScalpingRepository(
                             folio = liveFolio,
                             riskBaseUsd = RiskGate.FIXED_RISK_BASE_USD,
                             spreadVerified = false,
-                            assetCircuitOpen = updatedPolicy.circuitBreakerOpen
+                            assetCircuitOpen = updatedPolicy.circuitBreakerOpen,
+                            allowSpotCandidateAlert = !viableOnlyNotifications
                         )
+                        val tag = if (riskCheck.operationalStatus == OperationalStatus.VIABLE) "VIABLE" else "CANDIDATO SPOT"
                         val title = "${liveFolio.symbol} · ${liveFolio.direction.label} · ${liveFolio.strategyName}"
-                        val body = "${riskCheck.operationalStatus.label} · ${riskCheck.reason}"
+                        val body = "$tag · ${riskCheck.reason}"
                         val initialStatus = if (riskCheck.allowedToNotify) OutboxStatus.PENDING else OutboxStatus.SUPPRESSED
 
                         dao.insertOutboxIgnoreDuplicate(
@@ -247,11 +310,10 @@ class ScalpingRepository(
                             )
                         )
 
-                        // Strict zero-spam rule (Pillar 6): notify Android ONLY when status is VIABLE with evidence AND alerts are not paused!
                         if (riskCheck.allowedToNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
                             val receipt = notifier.dispatchAlert(
                                 notificationId = liveFolio.episodeId.hashCode(),
-                                title = "Aviso VIABLE (info): ${liveFolio.symbol} (${liveFolio.direction.label})",
+                                title = "Aviso $tag: ${liveFolio.symbol} (${liveFolio.direction.label})",
                                 body = body
                             )
                             if (receipt.acceptedByOs) alertsAccepted++
@@ -269,7 +331,7 @@ class ScalpingRepository(
             }
         }
 
-        // 2. Fetch synchronized Motor #6 comparison (BTC/USD vs ETH/USD) if both returned M5 closed bars
+        // 2. Motor #6 full-basket M15 base-100 overlay (BTC anchor vs peers, ZERO RSI/lag/squeeze)
         val btcBars = liveM5BySymbol["BTC/USD"]
         val ethBars = liveM5BySymbol["ETH/USD"]
         val comparison = if (!btcBars.isNullOrEmpty() && !ethBars.isNullOrEmpty()) {
@@ -277,43 +339,59 @@ class ScalpingRepository(
         } else {
             null
         }
+        val basketDiv = StrategyDetectors.analyzeBasketDivergenceM15(liveM5BySymbol, anchorSymbol = "BTC/USD")
 
-        // 3. Fetch FX reference snapshot (Frankfurter / ECB daily — explicitly marked NOT M5 CFD)
-        onProgress("Consultando referencia FX BCE (Frankfurter)...")
-        val fxRes = feedClient.fetchFxReferenceRates(nowMillis = nowMs)
-        dao.insertCaptureTrace(
-            CaptureTraceEntity(
-                timestampUtc = nowIso,
-                cotDisplay = cotDisplay,
-                symbol = "FX-10 REF",
-                timeframe = "D1",
-                source = "FRANKFURTER_ECB",
-                httpStatus = fxRes.httpCode,
-                latencyMs = fxRes.latencyMs,
-                candlesReceived = fxRes.rates.size,
-                closedCount = fxRes.rates.size,
-                reasonCode = fxRes.reasonCode,
-                detail = fxRes.detail
+        // 3. Throttle FX daily ECB reference fetch (every 30 min — ECB updates once per day!)
+        val fxNeedsRefresh = lastFxFetchMs == 0L || (nowMs - lastFxFetchMs) >= 30 * 60_000L
+        val fxCount = if (fxNeedsRefresh) {
+            onProgress("Actualizando referencia FX BCE (Frankfurter)...")
+            val fxRes = feedClient.fetchFxReferenceRates(nowMillis = nowMs)
+            dao.insertCaptureTrace(
+                CaptureTraceEntity(
+                    timestampUtc = nowIso,
+                    cotDisplay = cotDisplay,
+                    symbol = "FX-10 REF",
+                    timeframe = "D1",
+                    source = "FRANKFURTER_ECB",
+                    httpStatus = fxRes.httpCode,
+                    latencyMs = fxRes.latencyMs,
+                    candlesReceived = fxRes.rates.size,
+                    closedCount = fxRes.rates.size,
+                    reasonCode = fxRes.reasonCode,
+                    detail = fxRes.detail
+                )
             )
-        )
-        if (fxRes.rates.isNotEmpty()) {
-            dao.upsertFxRates(fxRes.rates)
+            if (fxRes.rates.isNotEmpty()) {
+                dao.upsertFxRates(fxRes.rates)
+                lastFxFetchMs = nowMs
+                lastFxCount = fxRes.rates.size
+            }
+            fxRes.rates.size
+        } else {
+            lastFxCount
         }
 
         dao.trimOldTraces()
 
-        val summaryText = "Corte $cotDisplay: Cripto $cryptoOk OK / $cryptoErr err · FX ${fxRes.rates.size}/10 · $newFolios folios nuevos"
+        val modeTxt = if (viableOnlyNotifications) "Solo VIABLES" else "Candidatos Spot 24/7"
+        val summaryText = "Corte $cotDisplay: Cripto $cryptoOk OK / $cryptoErr err · $newFolios folios nuevos · $alertsAccepted avisos · 6-Lab: $sixEngineHits · ($modeTxt)"
         ScanCutSummary(
             timestampUtc = nowIso,
             cotDisplay = cotDisplay,
             cryptoOk = cryptoOk,
             cryptoErrors = cryptoErr,
-            fxRefCount = fxRes.rates.size,
+            fxRefCount = fxCount,
             newLiveFolios = newFolios,
             newAlertsAccepted = alertsAccepted,
             alertsShown = alertsShown,
             message = summaryText,
-            latestComparison = comparison
+            latestComparison = comparison,
+            trendSnapshots = trendSnapshots.sortedByDescending { kotlin.math.abs(it.openReturnPct) },
+            motor5Diagnostics = motor5Diagnostics,
+            basketDivergence = basketDiv,
+            liveSixEnginesBySymbol = sixEnginesBySymbol,
+            fxRefUpdatedAtMs = if (lastFxFetchMs > 0L) lastFxFetchMs else null,
+            macroSnapshot = lastMacroSnapshot
         )
     }
 

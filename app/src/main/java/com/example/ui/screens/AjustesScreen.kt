@@ -59,11 +59,16 @@ fun AjustesScreen(
     state: ScalpingUiState,
     onBack: () -> Unit,
     onToggleAlertsPaused: (Boolean) -> Unit,
+    onToggleViableOnly: (Boolean) -> Unit,
+    onSetScanInterval: (Int) -> Unit,
+    onToggleBackgroundService: (Boolean) -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
     onRequestPermissionRefresh: () -> Unit,
     onSendTestNotification: () -> Unit,
     onExportAuditJson: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
@@ -83,7 +88,7 @@ fun AjustesScreen(
                 Column {
                     Text("Ajustes y Reglas fijas", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Abrir esta pantalla no habilita ni modifica permisos.",
+                        "Controla avisos, cadencia rápida en segundos y reglas bloqueadas.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -91,7 +96,7 @@ fun AjustesScreen(
             }
         }
 
-        // Alerts pause (PDF p.20 #4: pausing alerts NEVER stops capture) + Receiver Check
+        // Alerts mode, pause switch, fast scan cadence & Android notification permission
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -106,9 +111,33 @@ fun AjustesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("Solo avisos VIABLES (spread verificado)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (state.viableOnlyNotifications) {
+                                    "ACTIVADO: en feeds spot públicos sin spread CFD real habrá 0 alertas."
+                                } else {
+                                    "DESACTIVADO: permite avisos de CANDIDATOS SPOT en vivo (24/7 cripto), rotulados honestamente sin spread XTB."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.viableOnlyNotifications,
+                            onCheckedChange = onToggleViableOnly,
+                            modifier = Modifier.testTag("switch_viable_only")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Pausar notificaciones Android", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "La captura y evaluación continúan en silencio cuando están permitidas.",
+                                "La captura y evaluación continúan en silencio mientras esté permitido.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -118,6 +147,23 @@ fun AjustesScreen(
                             onCheckedChange = onToggleAlertsPaused,
                             modifier = Modifier.testTag("switch_pause_alerts")
                         )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Frecuencia de escaneo rápido", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(15 to "15 s", 30 to "30 s", 60 to "60 s", 300 to "5 min").forEach { (sec, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = state.scanIntervalSeconds == sec,
+                                    onClick = { onSetScanInterval(sec) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("chip_interval_${sec}s")
+                                )
+                            }
+                        }
                     }
 
                     FlowRow(
@@ -138,6 +184,72 @@ fun AjustesScreen(
                             Text("Exportar JSON")
                         }
                     }
+                    Text(
+                        text = if (state.notificationPermissionGranted) {
+                            "Permiso notificaciones Android: CONCEDIDO"
+                        } else {
+                            "Permiso notificaciones Android: PENDIENTE (pulsa «Permitir alertas»)"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (state.notificationPermissionGranted) EmeraldOnContainer else AmberOnContainer
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Monitor con app minimizada / pantalla apagada", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Servicio en primer plano Android. En POCO/HyperOS pon Batería → Sin restricciones.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.backgroundServiceEnabled,
+                            onCheckedChange = onToggleBackgroundService,
+                            modifier = Modifier.testTag("switch_ajustes_bg_service")
+                        )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Actualizaciones de APK (GitHub)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = state.updateStatus?.statusMessage
+                                ?: "Android no permite sobrescribir una APK en silencio sin tu toque. Pulsa para verificar Releases o abrir Actions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onCheckUpdate,
+                                enabled = !state.isCheckingUpdate,
+                                modifier = Modifier.testTag("btn_check_update")
+                            ) {
+                                Text(if (state.isCheckingUpdate) "Buscando..." else "Buscar actualización")
+                            }
+                            OutlinedButton(onClick = {
+                                val target = state.updateStatus?.apkDownloadUrl
+                                    ?: state.updateStatus?.actionsPageUrl
+                                    ?: com.example.data.network.AppUpdateStatus.DEFAULT_ACTIONS_URL
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse(target)
+                                        )
+                                    )
+                                }
+                            }) {
+                                Text(if (state.updateStatus?.apkDownloadUrl != null) "Descargar APK" else "Abrir GitHub Actions")
+                            }
+                        }
+                    }
+
                     state.lastNotificationReceipt?.let {
                         Text("Último acuse: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
