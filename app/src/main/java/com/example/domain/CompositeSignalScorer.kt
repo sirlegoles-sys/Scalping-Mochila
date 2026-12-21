@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.data.BasketBlock
 import com.example.data.MarketBar
 import com.example.data.SignalDirection
 import java.util.Locale
@@ -16,10 +17,10 @@ data class ConfluenceScoreReport(
 /**
  * Transparent multi-factor quantitative confluence scorer (0..100).
  * Combines strictly measurable local factors:
- * 1. M1/M2/M5/M15 trend alignment (0..25 pts)
- * 2. Opening % progression & 20m acceleration (0..15 pts)
+ * 1. Multi-timeframe trend alignment (M1/M2/M5/M15 for Crypto; M5/M15/H1 for FX) (0..25 pts)
+ * 2. Opening % progression & 20m acceleration calibrated per asset class (0..15 pts)
  * 3. Empirical continuation frequency observed locally (0..15 pts)
- * 4. Relative volume surge (RVOL) on latest closed M5 (0..15 pts)
+ * 4. Relative volume surge (RVOL) or relative candle expansion for zero-volume FX feeds (0..15 pts)
  * 5. Kaufman Efficiency Ratio (trend cleanliness) (0..15 pts)
  * 6. Pattern R:R / Risk geometry & macro caution modifier (0..15 pts)
  *
@@ -36,6 +37,8 @@ object CompositeSignalScorer {
         macroLevel: MacroRiskLevel = MacroRiskLevel.SIN_FEED
     ): ConfluenceScoreReport {
         val bars = closedM5.filter { it.isClosed }.sortedBy { it.openTimeUtc }
+        val isFx = bars.lastOrNull()?.basket == BasketBlock.TRAD_10 ||
+            InstrumentCatalog.metaFor(symbol).basket == BasketBlock.TRAD_10
         val parts = mutableListOf<String>()
         var total = 0
 
@@ -46,15 +49,25 @@ object CompositeSignalScorer {
                 SignalDirection.SHORT -> TrendBias.BAJISTA
                 SignalDirection.NEUTRAL -> TrendBias.NEUTRAL
             }
-            val tfs = listOf(trendSnapshot.m1Bias, trendSnapshot.m2Bias, trendSnapshot.m5Bias, trendSnapshot.m15Bias)
-            val hits = tfs.count { it == want }
-            val m15Bonus = if (trendSnapshot.m15Bias == want) 5 else 0
-            (hits * 5 + m15Bonus).coerceIn(0, 25)
+            if (isFx || trendSnapshot.m1Bias == TrendBias.SIN_DATOS) {
+                // Forex Yahoo M5 feed has no M1 stream: evaluate full M5 + M15 + H1 alignment fairly (0..25)
+                var fxMtf = 0
+                if (trendSnapshot.m5Bias == want) fxMtf += 8
+                if (trendSnapshot.m15Bias == want) fxMtf += 10
+                if (trendSnapshot.h1Bias == want) fxMtf += 7
+                else if (trendSnapshot.h1Bias == TrendBias.SIN_DATOS && trendSnapshot.m15Bias == want) fxMtf += 4
+                fxMtf.coerceIn(0, 25)
+            } else {
+                val tfs = listOf(trendSnapshot.m1Bias, trendSnapshot.m2Bias, trendSnapshot.m5Bias, trendSnapshot.m15Bias)
+                val hits = tfs.count { it == want }
+                val m15Bonus = if (trendSnapshot.m15Bias == want) 5 else 0
+                (hits * 5 + m15Bonus).coerceIn(0, 25)
+            }
         } else 0
         total += alignedPts
         parts.add("MTF +$alignedPts/25")
 
-        // 2. Opening progression & 20m acceleration (0..15) — penalizes late/overextended opening %
+        // 2. Opening progression & 20m acceleration (0..15) — calibrated for Crypto vs FX % scales
         val accelPts = if (trendSnapshot != null) {
             val dirSign = when (direction) {
                 SignalDirection.LONG -> 1.0
@@ -63,16 +76,19 @@ object CompositeSignalScorer {
             }
             val retMatch = trendSnapshot.openReturnPct * dirSign
             val accMatch = (trendSnapshot.acceleration20mPp ?: 0.0) * dirSign
+            val idealMin = if (isFx) 0.04 else 0.15
+            val idealMax = if (isFx) 1.10 else 3.20
+            val accStrong = if (isFx) 0.03 else 0.10
             var p = 0
-            if (retMatch in 0.15..3.20) {
+            if (retMatch in idealMin..idealMax) {
                 p += 8
-            } else if (retMatch > 3.20) {
+            } else if (retMatch > idealMax) {
                 // Already extended vs open: partial credit only (caution against late chasing)
                 p += 4
             } else if (retMatch > 0.0) {
                 p += 4
             }
-            if (accMatch >= 0.10) p += 7 else if (accMatch > 0.0) p += 3
+            if (accMatch >= accStrong) p += 7 else if (accMatch > 0.0) p += 3
             p.coerceIn(0, 15)
         } else 0
         total += accelPts
@@ -90,19 +106,34 @@ object CompositeSignalScorer {
         total += empPts
         parts.add("Empírico +$empPts/15")
 
-        // 4. Relative Volume (RVOL) on latest closed M5 (0..15)
+        // 4. Relative Volume (RVOL) on latest closed M5 (0..15), or candle range expansion when FX volume == 0
+        var activityLabel = "Vol"
         val rvolPts = if (bars.size >= 13) {
-            val avgVol = bars.dropLast(1).takeLast(12).map { it.volume }.average()
-            val rvol = if (avgVol > 0.0) bars.last().volume / avgVol else 0.0
-            when {
-                rvol >= 1.8 -> 15
-                rvol >= 1.3 -> 11
-                rvol >= 1.0 -> 6
-                else -> 2
+            val prior12 = bars.dropLast(1).takeLast(12)
+            val avgVol = prior12.map { it.volume }.average()
+            if (avgVol > 1e-6) {
+                val rvol = bars.last().volume / avgVol
+                when {
+                    rvol >= 1.8 -> 15
+                    rvol >= 1.3 -> 11
+                    rvol >= 1.0 -> 6
+                    else -> 2
+                }
+            } else {
+                // Yahoo FX bars carry volume = 0.0; measure real range expansion vs prior 12 closed M5 bars
+                activityLabel = "Rango"
+                val avgRange = prior12.map { it.high - it.low }.average().coerceAtLeast(1e-9)
+                val relRange = (bars.last().high - bars.last().low) / avgRange
+                when {
+                    relRange >= 1.6 -> 15
+                    relRange >= 1.2 -> 11
+                    relRange >= 0.85 -> 7
+                    else -> 3
+                }
             }
         } else 0
         total += rvolPts
-        parts.add("Vol +$rvolPts/15")
+        parts.add("$activityLabel +$rvolPts/15")
 
         // 5. Kaufman Efficiency Ratio (0..15)
         val erPts = if (bars.size >= 10) {

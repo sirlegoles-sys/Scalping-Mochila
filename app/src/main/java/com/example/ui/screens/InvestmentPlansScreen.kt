@@ -71,6 +71,14 @@ fun InvestmentPlansScreen(
     var budgetInput by remember { mutableStateOf("200") }
     var savedBanner by remember { mutableStateOf<String?>(null) }
 
+    // Solo Colombia Plan & ETF Builder state
+    var selectedCoPkgId by remember { mutableStateOf(InvestmentMarketClient.colombiaModelPackages.first().id) }
+    var coCustomMode by remember { mutableStateOf(false) }
+    var coSelectedTickers by remember { mutableStateOf(setOf("USD/COP", "GXG", "CIB", "EC")) }
+    var coUseCopCurrency by remember { mutableStateOf(true) }
+    var coBudgetInput by remember { mutableStateOf("1000000") }
+    var coSavedBanner by remember { mutableStateOf<String?>(null) }
+
     val board = state.investmentBoard
     val allQuotes = remember(board) {
         (board.globalInstruments + board.colombiaInstruments + board.extendedFxTrends)
@@ -79,6 +87,24 @@ fun InvestmentPlansScreen(
     val selectedPkg = InvestmentMarketClient.modelPackages.firstOrNull { it.id == selectedPkgId }
         ?: InvestmentMarketClient.modelPackages.first()
     val capitalUsd = budgetInput.toDoubleOrNull()?.coerceAtLeast(10.0) ?: 200.0
+
+    val selectedCoPkg = InvestmentMarketClient.colombiaModelPackages.firstOrNull { it.id == selectedCoPkgId }
+        ?: InvestmentMarketClient.colombiaModelPackages.first()
+    val liveUsdCop = allQuotes["USD/COP"]?.lastPrice?.takeIf { it > 1000.0 }
+    val coRateForCalc = liveUsdCop ?: 4100.0
+    val coRawAmount = coBudgetInput.toDoubleOrNull()?.coerceAtLeast(1.0)
+        ?: if (coUseCopCurrency) 1_000_000.0 else 200.0
+    val coCapitalCop = if (coUseCopCurrency) coRawAmount else coRawAmount * coRateForCalc
+    val coCapitalUsd = if (coUseCopCurrency) coRawAmount / coRateForCalc else coRawAmount
+    val coAllAvailableTickers = listOf("USD/COP", "GXG", "CIB", "EC", "AVAL", "NU")
+    val coActiveAllocations: List<Pair<String, Int>> = if (!coCustomMode) {
+        selectedCoPkg.allocations
+    } else {
+        val chosen = coAllAvailableTickers.filter { it in coSelectedTickers }.ifEmpty { listOf("GXG", "USD/COP") }
+        val base = 100 / chosen.size
+        val rem = 100 - base * chosen.size
+        chosen.mapIndexed { idx, ticker -> ticker to (base + if (idx < rem) 1 else 0) }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -269,8 +295,205 @@ fun InvestmentPlansScreen(
                 }
             } else {
                 // =========================================================
-                // SUB-TAB 2: SOLO COLOMBIA (Banca, BanRep, Turismo, Seguridad, Clima, ETF/ADRs, USD/COP)
+                // SUB-TAB 2: SOLO COLOMBIA — PLANES DE INVERSIÓN, ETF GXG, DIVISA USD/COP Y ADRs
                 // =========================================================
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Armador de Planes y ETFs · Solo Colombia",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "Arma paquetes 100% Colombia con divisa USD/COP, ETF país (GXG) y acciones colombianas (Bancolombia, Ecopetrol, Aval, Nu) en Pesos (COP) o USD.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            // Mode toggle: Paquetes modelo vs Armar propio
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !coCustomMode,
+                                    onClick = { coCustomMode = false; coSavedBanner = null },
+                                    label = { Text("Paquetes Modelo Colombia", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("chip_co_mode_model")
+                                )
+                                FilterChip(
+                                    selected = coCustomMode,
+                                    onClick = { coCustomMode = true; coSavedBanner = null },
+                                    label = { Text("Personalizar activos", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("chip_co_mode_custom")
+                                )
+                            }
+
+                            if (!coCustomMode) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    InvestmentMarketClient.colombiaModelPackages.forEach { pkg ->
+                                        FilterChip(
+                                            selected = pkg.id == selectedCoPkg.id,
+                                            onClick = { selectedCoPkgId = pkg.id; coSavedBanner = null },
+                                            label = {
+                                                Text(
+                                                    pkg.name.substringAfter("Plan Colombia "),
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "${selectedCoPkg.name} · ${selectedCoPkg.riskProfile} · Horizonte: ${selectedCoPkg.horizon}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = selectedCoPkg.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Text(
+                                    text = "Elige tus divisas/ETF/acciones colombianas (se balancean al 100%):",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    coAllAvailableTickers.forEach { ticker ->
+                                        val isOn = ticker in coSelectedTickers
+                                        FilterChip(
+                                            selected = isOn,
+                                            onClick = {
+                                                val next = if (isOn && coSelectedTickers.size > 1) {
+                                                    coSelectedTickers - ticker
+                                                } else {
+                                                    coSelectedTickers + ticker
+                                                }
+                                                coSelectedTickers = next
+                                                coSavedBanner = null
+                                            },
+                                            label = { Text(ticker, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Currency toggle COP / USD
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = coUseCopCurrency,
+                                    onClick = {
+                                        if (!coUseCopCurrency) {
+                                            coUseCopCurrency = true
+                                            coBudgetInput = "1000000"
+                                            coSavedBanner = null
+                                        }
+                                    },
+                                    label = { Text("Aporte en Pesos (COP)") },
+                                    modifier = Modifier.testTag("chip_co_currency_cop")
+                                )
+                                FilterChip(
+                                    selected = !coUseCopCurrency,
+                                    onClick = {
+                                        if (coUseCopCurrency) {
+                                            coUseCopCurrency = false
+                                            coBudgetInput = "200"
+                                            coSavedBanner = null
+                                        }
+                                    },
+                                    label = { Text("Aporte en USD") },
+                                    modifier = Modifier.testTag("chip_co_currency_usd")
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = coBudgetInput,
+                                onValueChange = { raw -> coBudgetInput = raw.filter { it.isDigit() || it == '.' } },
+                                label = {
+                                    Text(
+                                        if (coUseCopCurrency) "Aporte Solo Colombia (COP)" else "Aporte Solo Colombia (USD)"
+                                    )
+                                },
+                                supportingText = {
+                                    val trmLabel = if (liveUsdCop != null) {
+                                        "TRM ref. en vivo: ${"%.1f".format(Locale.US, liveUsdCop)} COP/USD"
+                                    } else {
+                                        "Ref. estimada ${"%.0f".format(Locale.US, coRateForCalc)} COP/USD (pulsa actualizar arriba para TRM en vivo)"
+                                    }
+                                    Text(
+                                        "Equivalente: ${"%,.0f".format(Locale.US, coCapitalCop)} COP ≈ $${"%.1f".format(Locale.US, coCapitalUsd)} USD · $trmLabel"
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("input_co_budget")
+                            )
+
+                            coActiveAllocations.forEach { (ticker, weightPct) ->
+                                val copPart = coCapitalCop * weightPct / 100.0
+                                val usdPart = coCapitalUsd * weightPct / 100.0
+                                val snap = allQuotes[ticker]
+                                val ret1y = snap?.change1yPct?.let { "${"%+.1f".format(Locale.US, it)}% 1A" } ?: "—"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$ticker · ${snap?.name ?: ticker}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "$weightPct% (${"%,.0f".format(Locale.US, copPart)} COP / $${"%.0f".format(Locale.US, usdPart)}) · $ret1y",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    val planTitle = if (coCustomMode) {
+                                        "Plan Personalizado Solo Colombia (${coActiveAllocations.size} activos)"
+                                    } else {
+                                        selectedCoPkg.name
+                                    }
+                                    val detail = coActiveAllocations.joinToString(", ") { (t, w) ->
+                                        "$t $w% (${"%,.0f".format(Locale.US, coCapitalCop * w / 100.0)} COP / $${"%.0f".format(Locale.US, coCapitalUsd * w / 100.0)})"
+                                    }
+                                    onSavePlanToJournal(
+                                        planTitle,
+                                        "Solo Colombia · ${"%,.0f".format(Locale.US, coCapitalCop)} COP ($${"%.1f".format(Locale.US, coCapitalUsd)} USD) · $detail"
+                                    )
+                                    coSavedBanner = "Plan Solo Colombia guardado en Control Financiero / Bitácora."
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("btn_save_colombia_pkg")
+                            ) {
+                                Text("Guardar Plan Colombia en Control Financiero")
+                            }
+                            coSavedBanner?.let { msg ->
+                                Text(msg, style = MaterialTheme.typography.labelSmall, color = EmeraldOnContainer)
+                            }
+                        }
+                    }
+                }
+
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),

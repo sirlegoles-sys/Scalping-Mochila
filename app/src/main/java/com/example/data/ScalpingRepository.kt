@@ -557,9 +557,11 @@ class ScalpingRepository(
         }
 
         // 3b. Intraday FX-10 + Colombia (USD/COP) + Extended (USD/BRL, USD/MXN) M5 scan
-        // Data capture ALWAYS runs every 60s; notifications respect allowFxNotifications!
-        val fxM5NeedsRefresh = lastFxM5FetchMs == 0L || (nowMs - lastFxM5FetchMs) >= 60_000L
+        // Data capture ALWAYS runs every 30s; notifications respect allowFxNotifications!
+        val fxM5NeedsRefresh = lastFxM5FetchMs == 0L || (nowMs - lastFxM5FetchMs) >= 30_000L
         var fxM5Ok = 0
+        var fxM5Errors = 0
+        var lastFxErrReason = ""
         if (fxM5NeedsRefresh) {
             val tradPolicies = policies.filter { it.basket == BasketBlock.TRAD_10 }
             tradPolicies.forEach { fxPolicy ->
@@ -689,8 +691,31 @@ class ScalpingRepository(
                             }
                         }
                     }
+                } else {
+                    fxM5Errors++
+                    lastFxErrReason = "${fxPolicy.symbol}:${fxM5Res.reasonCode}"
                 }
             }
+            // Log batch FX capture audit trace so user can verify live Forex data flow
+            dao.insertCaptureTrace(
+                CaptureTraceEntity(
+                    timestampUtc = nowIso,
+                    cotDisplay = cotDisplay,
+                    symbol = "DIVISAS_M5",
+                    timeframe = Timeframe.M5.name,
+                    source = "YAHOO_FX_REF",
+                    httpStatus = if (fxM5Ok > 0) 200 else 503,
+                    latencyMs = 0L,
+                    candlesReceived = fxM5Ok,
+                    closedCount = fxM5Ok,
+                    reasonCode = if (fxM5Ok > 0) "OK_FX_M5_LIVE" else "FX_M5_SIN_DATOS",
+                    detail = if (fxM5Errors == 0) {
+                        "Divisas intradía M5 activas: $fxM5Ok/${tradPolicies.size} pares (incl. USD/COP, EUR/USD, GBP/USD, USD/JPY)."
+                    } else {
+                        "Divisas intradía M5: $fxM5Ok OK, $fxM5Errors sin vela ($lastFxErrReason)."
+                    }
+                )
+            )
             // Motor #6 live FX Divergence (EUR/USD anchor vs FX peers including USD/COP)
             val liveFxDivFolios = StrategyDetectors.detectLiveDivergence6Folios(
                 liveM5BySymbol = liveFxM5BySymbol,
@@ -706,7 +731,71 @@ class ScalpingRepository(
                         dao.deactivateOppositeDirectionLiveFolios(divFolio.symbol, divFolio.direction.name)
                     }
                     if (dao.insertFolioIgnoreDuplicate(decision.folio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)) != -1L) {
+                        val emitted = decision.folio
                         newFolios++
+                        val fxPolicy = policiesBySymbol[emitted.symbol]
+                        val outboxId = "out_${emitted.episodeId}"
+                        val riskCheck = RiskGate.assessFolio(
+                            folio = emitted,
+                            riskBaseUsd = RiskGate.FIXED_RISK_BASE_USD,
+                            spreadVerified = false,
+                            assetCircuitOpen = fxPolicy?.circuitBreakerOpen ?: false,
+                            allowSpotCandidateAlert = !viableOnlyNotifications
+                        )
+                        val viableSpot = RiskGate.assessViableSpot(
+                            folio = emitted,
+                            assetCircuitOpen = fxPolicy?.circuitBreakerOpen ?: false
+                        )
+                        val shouldNotify = allowFxNotifications && if (viableOnlyNotifications) {
+                            viableSpot.isViableSpot
+                        } else {
+                            riskCheck.allowedToNotify || viableSpot.isViableSpot
+                        }
+                        val arrow = when (emitted.direction) {
+                            SignalDirection.LONG -> "ALZA ↑"
+                            SignalDirection.SHORT -> "BAJA ↓"
+                            SignalDirection.NEUTRAL -> "OBS."
+                        }
+                        val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
+                        val scoreTxt = emitted.rankLive?.let { " · $it/100" } ?: ""
+                        val refTxt = "%.5f".format(java.util.Locale.US, emitted.annotation.entryRefPrice)
+                        val tpTxt = "%.5f".format(java.util.Locale.US, viableSpot.takeProfitRef)
+                        val invTxt = "%.5f".format(java.util.Locale.US, emitted.annotation.invalidationPrice)
+                        val tag = if (viableSpot.isViableSpot) "VIABLE FX DIV 3/3 ✓" else "SEG. FX DIV"
+                        val title = "$tag $arrow · $fullDisplay$scoreTxt"
+                        val body = "${emitted.strategyName}\n" +
+                            "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
+                            "${viableSpot.budgetLabel} · Toca para abrir gráficas y verificación 3/3."
+                        dao.insertOutboxIgnoreDuplicate(
+                            OutboxEntity(
+                                outboxId = outboxId,
+                                signalId = emitted.signalId,
+                                symbol = emitted.symbol,
+                                title = title,
+                                body = body,
+                                channel = OutboxChannel.LAB_UI.name,
+                                status = if (shouldNotify) OutboxStatus.PENDING.name else OutboxStatus.SUPPRESSED.name,
+                                reason = if (viableSpot.isViableSpot) viableSpot.whyText else riskCheck.reason,
+                                createdAtUtc = nowIso
+                            )
+                        )
+                        if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                            val receipt = notifier.dispatchAlert(
+                                notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
+                                title = title,
+                                body = body,
+                                signalId = emitted.signalId
+                            )
+                            if (receipt.acceptedByOs) alertsAccepted++
+                            if (receipt.shownInStatusBar) alertsShown++
+                            dao.updateOutboxReceipt(
+                                outboxId = outboxId,
+                                status = if (receipt.acceptedByOs) OutboxStatus.SENT.name else OutboxStatus.FAILED.name,
+                                acceptedAtUtc = if (receipt.acceptedByOs) SessionCalendar.formatUtcIso(System.currentTimeMillis()) else null,
+                                shown = receipt.shownInStatusBar,
+                                reason = receipt.statusDetail
+                            )
+                        }
                     }
                 } else if (decision is ConsolidationDecision.RatifySilently) {
                     val updated = decision.updatedFolio

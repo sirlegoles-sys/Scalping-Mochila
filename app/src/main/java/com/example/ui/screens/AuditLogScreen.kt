@@ -82,16 +82,25 @@ fun AuditLogScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Bitácora local y Alertas",
+                    text = "Control Financiero y Bitácora XTB",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "SQLite local (Room): ${state.totalStoredBars} velas cerradas archivadas · ${state.captureTraces.size} trazas HTTP · ${state.outboxEntries.size} acuses de salida.",
+                    text = "${state.journalEntries.size} registros financieros/XTB · ${state.totalStoredBars} velas cerradas archivadas · ${state.outboxEntries.size} acuses.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        // Pillar 4 — Financial Journal & XTB Periodic Reports FIRST (Daily / Weekly / Monthly / Annual)
+        item {
+            FinancialJournalSection(
+                entries = state.journalEntries,
+                onAddEntry = onAddJournalEntry,
+                onDeleteEntry = onDeleteJournalEntry
+            )
         }
 
         // Notification permission + Diagnostic delivery test (ING-08) + Export JSON
@@ -107,7 +116,7 @@ fun AuditLogScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Notificaciones Android (ING-08)",
+                        text = "Notificaciones Android y Respaldo (ING-08)",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -158,15 +167,6 @@ fun AuditLogScreen(
                     )
                 }
             }
-        }
-
-        // Pillar 4 — Financial Journal & Periodic Reports (Daily / Weekly / Monthly / Annual)
-        item {
-            FinancialJournalSection(
-                entries = state.journalEntries,
-                onAddEntry = onAddJournalEntry,
-                onDeleteEntry = onDeleteJournalEntry
-            )
         }
 
         // FX Reference Snapshot (Frankfurter / ECB daily — explicitly NOT M5 CFD)

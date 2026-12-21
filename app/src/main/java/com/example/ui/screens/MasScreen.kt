@@ -67,6 +67,15 @@ fun MasScreen(
         }
         item {
             MenuLinkRow(
+                Icons.Filled.ReceiptLong,
+                "Control Financiero y Reportes XTB",
+                "Entradas, informes XTB (Diario/Semanal/Mensual), CSV y planes (${state.journalEntries.size} reg.)"
+            ) {
+                onNavigate(AppScreen.BITACORA)
+            }
+        }
+        item {
+            MenuLinkRow(
                 Icons.Filled.TrendingUp,
                 "Tendencias M15 / H1",
                 "Escalera % desde apertura y lectura anti-mechas (${state.trendSnapshots.size} activos)"
@@ -105,11 +114,6 @@ fun MasScreen(
         item {
             MenuLinkRow(Icons.Filled.ShowChart, "Actividad", "Seguimientos y cortes HTTP (${state.captureTraces.size} registros)") {
                 onNavigate(AppScreen.ACTIVIDAD)
-            }
-        }
-        item {
-            MenuLinkRow(Icons.Filled.ReceiptLong, "Bitácora / Diario", "Anotaciones, paquetes guardados y respaldo JSON (${state.journalEntries.size} reg.)") {
-                onNavigate(AppScreen.BITACORA)
             }
         }
         item {

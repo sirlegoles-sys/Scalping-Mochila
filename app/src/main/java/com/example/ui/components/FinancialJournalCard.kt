@@ -70,11 +70,22 @@ fun FinancialJournalSection(
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.SEMANAL) }
     var accountFilter by remember { mutableStateOf<JournalAccountType?>(JournalAccountType.REAL) }
     var showForm by remember { mutableStateOf(false) }
+    var showXtbReportForm by remember { mutableStateOf(false) }
     var showCsvImporter by remember { mutableStateOf(false) }
     var csvText by remember { mutableStateOf("") }
     var csvIsSynthetic by remember { mutableStateOf(false) }
     var csvPreview by remember { mutableStateOf<CsvImportPreview?>(null) }
     var csvImportFeedback by remember { mutableStateOf<String?>(null) }
+
+    // Dedicated XTB Daily / Weekly / Monthly summary report form state
+    var xtbPeriod by remember { mutableStateOf(ReportPeriod.SEMANAL) }
+    var xtbAccount by remember { mutableStateOf(JournalAccountType.REAL) }
+    var xtbGrossInput by remember { mutableStateOf("") }
+    var xtbFeesInput by remember { mutableStateOf("0") }
+    var xtbTradesCount by remember { mutableStateOf("") }
+    var xtbEndingBalance by remember { mutableStateOf("") }
+    var xtbNotes by remember { mutableStateOf("") }
+    var xtbSavedFeedback by remember { mutableStateOf<String?>(null) }
 
     var formAccount by remember { mutableStateOf(JournalAccountType.REAL) }
     var formSymbol by remember { mutableStateOf("") }
@@ -107,7 +118,7 @@ fun FinancialJournalSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Diario financiero e informes (Pilar 4)",
+                    text = "Control Financiero y Reportes XTB",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -119,7 +130,7 @@ fun FinancialJournalSection(
                 )
             }
             Text(
-                text = "Separa operaciones Reales, Demo, Simulaciones, Depósitos y Retiros. Distingue: «Radar avisó», «Precio cumplió» y «Yo operé».",
+                text = "Registra tus entradas individuales, informes XTB (Diario, Semanal, Mensual), CSV y planes de inversión. Separa Real, Demo, Simulación, Depósitos y Retiros.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -205,19 +216,177 @@ fun FinancialJournalSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Button(
+                    onClick = {
+                        showXtbReportForm = !showXtbReportForm
+                        if (showXtbReportForm) {
+                            showForm = false
+                            showCsvImporter = false
+                        }
+                        xtbSavedFeedback = null
+                    },
+                    modifier = Modifier.testTag("btn_toggle_xtb_report_form")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Text(if (showXtbReportForm) "Cerrar informe XTB" else "Cargar Informe XTB")
+                }
                 OutlinedButton(
-                    onClick = { showForm = !showForm },
+                    onClick = {
+                        showForm = !showForm
+                        if (showForm) {
+                            showXtbReportForm = false
+                            showCsvImporter = false
+                        }
+                    },
                     modifier = Modifier.testTag("btn_toggle_journal_form")
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null)
-                    Text(if (showForm) "Cerrar registro" else "Registrar operación / movimiento")
+                    Text(if (showForm) "Cerrar entrada" else "Registrar entrada")
                 }
                 OutlinedButton(
-                    onClick = { showCsvImporter = !showCsvImporter },
+                    onClick = {
+                        showCsvImporter = !showCsvImporter
+                        if (showCsvImporter) {
+                            showXtbReportForm = false
+                            showForm = false
+                        }
+                    },
                     modifier = Modifier.testTag("btn_toggle_csv_importer")
                 ) {
-                    Text(if (showCsvImporter) "Cerrar importador CSV" else "Importar CSV (vista previa)")
+                    Text(if (showCsvImporter) "Cerrar CSV" else "Importar CSV XTB")
                 }
+            }
+
+            if (showXtbReportForm) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Cargar Informe de Rendimiento XTB",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Ingresa el resumen de tu informe XTB (Diario, Semanal o Mensual) para actualizar tu curva de capital y métricas locales (sin contraseñas).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf(ReportPeriod.DIARIO, ReportPeriod.SEMANAL, ReportPeriod.MENSUAL)) { p ->
+                                FilterChip(
+                                    selected = xtbPeriod == p,
+                                    onClick = { xtbPeriod = p },
+                                    label = { Text("XTB ${p.label}", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(JournalAccountType.REAL, JournalAccountType.DEMO).forEach { acct ->
+                                FilterChip(
+                                    selected = xtbAccount == acct,
+                                    onClick = { xtbAccount = acct },
+                                    label = { Text("Cuenta ${acct.label}", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = xtbGrossInput,
+                                onValueChange = { xtbGrossInput = it },
+                                label = { Text("Ganancia/Pérdida USD") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("input_xtb_gross")
+                            )
+                            OutlinedTextField(
+                                value = xtbFeesInput,
+                                onValueChange = { xtbFeesInput = it },
+                                label = { Text("Swaps/Comis. USD") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("input_xtb_fees")
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = xtbTradesCount,
+                                onValueChange = { raw -> xtbTradesCount = raw.filter { it.isDigit() } },
+                                label = { Text("# Operaciones") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = xtbEndingBalance,
+                                onValueChange = { xtbEndingBalance = it },
+                                label = { Text("Saldo final XTB (USD)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        OutlinedTextField(
+                            value = xtbNotes,
+                            onValueChange = { xtbNotes = it },
+                            label = { Text("Observaciones del informe XTB") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                val gross = xtbGrossInput.replace(",", ".").toDoubleOrNull() ?: return@Button
+                                val fees = kotlin.math.abs(xtbFeesInput.replace(",", ".").toDoubleOrNull() ?: 0.0)
+                                val tradesPart = xtbTradesCount.takeIf { it.isNotBlank() }?.let { "$it op." }
+                                val balPart = xtbEndingBalance.replace(",", ".").toDoubleOrNull()
+                                    ?.let { "Saldo XTB: $${"%.2f".format(Locale.US, it)}" }
+                                val noteSummary = listOfNotNull(tradesPart, balPart, xtbNotes.trim().takeIf { it.isNotBlank() })
+                                    .joinToString(" · ")
+                                val entry = JournalEntryEntity(
+                                    accountType = xtbAccount.name,
+                                    symbol = "XTB_${xtbPeriod.name}",
+                                    direction = if (gross >= 0.0) "LONG" else "SHORT",
+                                    strategyTag = "Informe XTB ${xtbPeriod.label}",
+                                    sessionTag = SessionCalendar.formatCotDisplay(System.currentTimeMillis()),
+                                    entryPrice = null,
+                                    exitPrice = null,
+                                    grossPnlUsd = gross,
+                                    feesUsd = fees,
+                                    netPnlUsd = gross - fees,
+                                    radarAdvised = true,
+                                    priceHitTarget = gross > 0.0,
+                                    riskRespected = true,
+                                    notes = noteSummary.ifBlank { "Extracto ${xtbPeriod.label} XTB" },
+                                    timestampUtc = SessionCalendar.formatUtcIso(System.currentTimeMillis())
+                                )
+                                onAddEntry(entry)
+                                selectedPeriod = xtbPeriod
+                                accountFilter = xtbAccount
+                                xtbGrossInput = ""
+                                xtbFeesInput = "0"
+                                xtbTradesCount = ""
+                                xtbEndingBalance = ""
+                                xtbNotes = ""
+                                showXtbReportForm = false
+                                xtbSavedFeedback = "Informe XTB ${xtbPeriod.label} guardado en tu Control Financiero."
+                            },
+                            enabled = xtbGrossInput.replace(",", ".").toDoubleOrNull() != null,
+                            modifier = Modifier.fillMaxWidth().testTag("btn_save_xtb_report")
+                        ) {
+                            Text("Guardar Informe XTB ${xtbPeriod.label}")
+                        }
+                    }
+                }
+            }
+
+            xtbSavedFeedback?.let { msg ->
+                Text(
+                    text = msg,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldPrimary
+                )
             }
 
             if (showCsvImporter) {
@@ -506,6 +675,14 @@ fun FinancialJournalSection(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (e.netPnlUsd >= 0.0) EmeraldPrimary else CrimsonBlocked
                                 )
+                                if (e.notes.isNotBlank()) {
+                                    Text(
+                                        text = e.notes,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2
+                                    )
+                                }
                             }
                             IconButton(onClick = { onDeleteEntry(e.id) }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Eliminar registro")

@@ -24,9 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TrendingUp
@@ -351,16 +353,16 @@ fun InicioScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DesktopShortcutCard(
-                        icon = Icons.Filled.Bolt,
-                        title = "Volatilidad hoy",
-                        subtitle = "${state.dailyVolatility.count { it.recommendedToStart }} recomendados",
-                        onClick = { onNavigate(AppScreen.VOLATILIDAD) },
-                        modifier = Modifier.weight(1f).testTag("shortcut_volatilidad")
+                        icon = Icons.Filled.ReceiptLong,
+                        title = "Control Financiero",
+                        subtitle = "XTB · ${state.journalEntries.size} reg.",
+                        onClick = { onNavigate(AppScreen.BITACORA) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_control_financiero")
                     )
                     DesktopShortcutCard(
                         icon = Icons.Filled.AccountBalance,
                         title = "Inversión / COL",
-                        subtitle = "ETFs y Solo Colombia",
+                        subtitle = "ETFs y Planes Colombia",
                         onClick = { onNavigate(AppScreen.INVERSION) },
                         modifier = Modifier.weight(1f).testTag("shortcut_inversion")
                     )
@@ -370,18 +372,37 @@ fun InicioScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DesktopShortcutCard(
+                        icon = Icons.Filled.Bolt,
+                        title = "Volatilidad hoy",
+                        subtitle = "${state.dailyVolatility.count { it.recommendedToStart }} recomendados",
+                        onClick = { onNavigate(AppScreen.VOLATILIDAD) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_volatilidad")
+                    )
+                    DesktopShortcutCard(
                         icon = Icons.Filled.TrendingUp,
                         title = "Tendencias M15",
                         subtitle = "${state.trendSnapshots.size} activos vivos",
                         onClick = { onNavigate(AppScreen.TENDENCIAS) },
                         modifier = Modifier.weight(1f).testTag("shortcut_tendencias")
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     DesktopShortcutCard(
                         icon = Icons.Filled.Layers,
                         title = "Estrategias",
                         subtitle = "Todas en paralelo",
                         onClick = { onNavigate(AppScreen.ESTRATEGIAS) },
                         modifier = Modifier.weight(1f).testTag("shortcut_estrategias")
+                    )
+                    DesktopShortcutCard(
+                        icon = Icons.Filled.BarChart,
+                        title = "Divisas y Cripto",
+                        subtitle = "FX 10 + Colombia COP",
+                        onClick = { onNavigate(AppScreen.MERCADOS) },
+                        modifier = Modifier.weight(1f).testTag("shortcut_mercados")
                     )
                 }
             }

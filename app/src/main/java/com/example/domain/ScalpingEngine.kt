@@ -103,7 +103,8 @@ object ScalpingEngine {
         closedM1SinceAnchor: List<MarketBar>,
         detectorKey: String,
         isBackfillReplay: Boolean = false,
-        httpErrorCode: Int? = null
+        httpErrorCode: Int? = null,
+        bypassLegacySessionGate: Boolean = false
     ): Pair<Episode, NotificationOutboxEntry> {
         val anchorMillis = SessionCalendar.parseUtcMillis(bar.openTimeUtc)
         val dueUtc = SessionCalendar.formatUtcIso(anchorMillis + MOTOR_8_OFFSET_MILLIS)
@@ -189,30 +190,36 @@ object ScalpingEngine {
             )
         }
 
-        // 6. Session & calendar gate (Motor #7 / FX-03)
-        val session = SessionCalendar.evaluateAt(anchorMillis)
-        val blockState = when (policy.basket) {
-            BasketBlock.CRYPTO_10 -> session.cryptoBlockState
-            BasketBlock.TRAD_10 -> session.tradBlockState
-            BasketBlock.OBSERVATION_LAB -> GovernanceState.SOLO_LABORATORIO
-        }
-        if (blockState == GovernanceState.BLOQUEA) {
-            return buildDecision(
-                episodeId = episodeId,
-                symbol = bar.symbol,
-                engineId = engineId,
-                familyId = familyId,
-                anchorUtc = bar.openTimeUtc,
-                dueUtc = dueUtc,
-                m1Closed = closedM1SinceAnchor.count { it.isClosed },
-                state = GovernanceState.BLOQUEA,
-                reason = session.reasonCode
-            )
+        // 6. Session & calendar gate (Motor #7 / FX-03).
+        // Live radar scans are governed dynamically by SessionWindowEvaluator (NY, Londres, Tokio,
+        // Apertura FX, Cierres, Cripto 24/7) so FX works during Tokio/Londres/NY without legacy 11:45 block.
+        if (!bypassLegacySessionGate) {
+            val session = SessionCalendar.evaluateAt(anchorMillis)
+            val blockState = when (policy.basket) {
+                BasketBlock.CRYPTO_10 -> session.cryptoBlockState
+                BasketBlock.TRAD_10 -> session.tradBlockState
+                BasketBlock.OBSERVATION_LAB -> GovernanceState.SOLO_LABORATORIO
+            }
+            if (blockState == GovernanceState.BLOQUEA) {
+                return buildDecision(
+                    episodeId = episodeId,
+                    symbol = bar.symbol,
+                    engineId = engineId,
+                    familyId = familyId,
+                    anchorUtc = bar.openTimeUtc,
+                    dueUtc = dueUtc,
+                    m1Closed = closedM1SinceAnchor.count { it.isClosed },
+                    state = GovernanceState.BLOQUEA,
+                    reason = session.reasonCode
+                )
+            }
         }
 
-        // 7. Motor #8 confirmation rule: +8 min and >= 3 closed M1 bars (ERR-04)
+        // 7. Motor #8 confirmation rule: +8 min and >= 3 closed M1 bars (ERR-04).
+        // For live FX (TRAD_10 via Yahoo M5 feed without M1 bars), M5 closed confirmation applies.
         val validClosedM1 = closedM1SinceAnchor.count { it.isClosed }
-        if (engineId == 8 && validClosedM1 < MOTOR_8_REQUIRED_M1_CLOSED) {
+        val requireM1ForMotor8 = !(bypassLegacySessionGate && policy.basket == BasketBlock.TRAD_10)
+        if (engineId == 8 && requireM1ForMotor8 && validClosedM1 < MOTOR_8_REQUIRED_M1_CLOSED) {
             return buildDecision(
                 episodeId = episodeId,
                 symbol = bar.symbol,

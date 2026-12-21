@@ -450,7 +450,7 @@ class MarketFeedClient(
         nowMillis: Long = System.currentTimeMillis()
     ): CandleFetchResult = withContext(Dispatchers.IO) {
         val yahooTicker = symbol.replace("/", "").uppercase() + "=X"
-        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$yahooTicker?interval=5m&range=1d"
+        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$yahooTicker?interval=5m&range=5d"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")

@@ -333,11 +333,20 @@ object StrategyDetectors {
         val orbSpan = orbHigh - orbLow
         if (orbSpan <= 0.0) return null
 
-        val avgVol = closedM5.dropLast(1).map { it.volume }.average().coerceAtLeast(1e-9)
+        val priorBars = closedM5.dropLast(1)
+        val rawAvgVol = priorBars.map { it.volume }.average()
+        val hasVolume = rawAvgVol > 1e-6
+        val avgVol = rawAvgVol.coerceAtLeast(1e-9)
+        val avgBarSpan = priorBars.map { it.high - it.low }.average().coerceAtLeast(1e-9)
         val prev = closedM5[closedM5.size - 2]
         val last = closedM5.last()
-        val orbVolOk = last.volume > avgVol * 1.1
         val lastBarSpan = last.high - last.low
+        val orbVolOk = if (hasVolume) last.volume > avgVol * 1.1 else lastBarSpan >= avgBarSpan * 1.15
+        val activityLabel = if (hasVolume) {
+            "vol ${"%.2f".format(Locale.US, last.volume / avgVol)}×"
+        } else {
+            "rango ${"%.2f".format(Locale.US, lastBarSpan / avgBarSpan)}×"
+        }
         val longWick = analyzeCandleWick(last, SignalDirection.LONG)
         val shortWick = analyzeCandleWick(last, SignalDirection.SHORT)
 
@@ -368,7 +377,7 @@ object StrategyDetectors {
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbHigh - orbSpan * 0.35,
-                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 sobre rango inicial (${longWick.label}) · vol ${"%.2f".format(Locale.US, last.volume / avgVol)}×."
+                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 sobre rango inicial (${longWick.label}) · $activityLabel."
             )
             orbShort -> EngineDetection(
                 engineId = 8,
@@ -380,7 +389,7 @@ object StrategyDetectors {
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbLow + orbSpan * 0.35,
-                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 bajo rango inicial (${shortWick.label}) · vol ${"%.2f".format(Locale.US, last.volume / avgVol)}×."
+                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 bajo rango inicial (${shortWick.label}) · $activityLabel."
             )
             else -> null
         }
@@ -393,14 +402,21 @@ object StrategyDetectors {
     fun detectMotor3Impulse(closedM5: List<MarketBar>): EngineDetection? {
         if (closedM5.size < 14 || closedM5.any { !it.isClosed }) return null
         val baseline = closedM5.dropLast(2).takeLast(12)
-        val avgVol = baseline.map { it.volume }.average()
-        if (avgVol <= 0.0) return null
+        val rawAvgVol = baseline.map { it.volume }.average()
+        val hasVolume = rawAvgVol > 1e-6
 
         val b1 = closedM5[closedM5.size - 2]
         val b2 = closedM5.last()
         val floor = baseline.minOf { it.low }
         val ceiling = baseline.maxOf { it.high }
         val avgRange = baseline.map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val b2Range = b2.high - b2.low
+        val impulseEnergyOk = if (hasVolume) b2.volume > rawAvgVol * 1.15 else b2Range >= avgRange * 1.15
+        val energyText = if (hasVolume) {
+            "vol ${"%.2f".format(Locale.US, b2.volume / rawAvgVol)}×"
+        } else {
+            "rango ${"%.2f".format(Locale.US, b2Range / avgRange)}×"
+        }
 
         val w1Long = analyzeCandleWick(b1, SignalDirection.LONG)
         val w2Long = analyzeCandleWick(b2, SignalDirection.LONG)
@@ -412,11 +428,11 @@ object StrategyDetectors {
 
         val strongBull = w1Long.isDirectionalBody && w1Long.bodyRatio >= 0.38 && w1Long.rejectionWickRatio <= 0.32 &&
             !w2Long.isWickTrap &&
-            b2.close > b1.close && b2.volume > avgVol * 1.15 &&
+            b2.close > b1.close && impulseEnergyOk &&
             bullMove > avgRange * 1.05 && bullMove <= avgRange * 2.8
         val strongBear = w1Short.isDirectionalBody && w1Short.bodyRatio >= 0.38 && w1Short.rejectionWickRatio <= 0.32 &&
             !w2Short.isWickTrap &&
-            b2.close < b1.close && b2.volume > avgVol * 1.15 &&
+            b2.close < b1.close && impulseEnergyOk &&
             bearMove > avgRange * 1.05 && bearMove <= avgRange * 2.8
 
         return when {
@@ -430,7 +446,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b1.low,
-                ruleSummary = "Motor #3 temprano: 2 velas M5 verdes firmes (${w2Long.label}) + vol ${"%.2f".format(Locale.US, b2.volume / avgVol)}×."
+                ruleSummary = "Motor #3 temprano: 2 velas M5 verdes firmes (${w2Long.label}) + $energyText."
             )
             strongBear -> EngineDetection(
                 engineId = 3,
@@ -442,7 +458,7 @@ object StrategyDetectors {
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b1.high,
-                ruleSummary = "Motor #3 temprano: 2 velas M5 rojas firmes (${w2Short.label}) + vol ${"%.2f".format(Locale.US, b2.volume / avgVol)}×."
+                ruleSummary = "Motor #3 temprano: 2 velas M5 rojas firmes (${w2Short.label}) + $energyText."
             )
             else -> null
         }
@@ -471,8 +487,13 @@ object StrategyDetectors {
         val recentPrior = prior.takeLast(6)
         val priorBodyHigh = recentPrior.maxOf { maxOf(it.open, it.close) }
         val priorBodyLow = recentPrior.minOf { minOf(it.open, it.close) }
-        val priorAvgVol = prior.map { it.volume }.average().coerceAtLeast(1e-9)
+        val rawPriorVol = prior.map { it.volume }.average()
+        val hasVolume = rawPriorVol > 1e-6
+        val priorAvgVol = rawPriorVol.coerceAtLeast(1e-9)
         val revAvgVol = (b1.volume + b2.volume) / 2.0
+        val priorAvgRange = prior.map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val revAvgRange = ((b1.high - b1.low) + (b2.high - b2.low)) / 2.0
+        val activityOk = if (hasVolume) revAvgVol >= priorAvgVol * 0.90 else revAvgRange >= priorAvgRange * 0.85
 
         val priorWasDown = prior.last().close < prior.first().open
         val priorWasUp = prior.last().close > prior.first().open
@@ -490,7 +511,7 @@ object StrategyDetectors {
             b1.low >= b0.low && b2.low >= b1.low &&
             b2.close >= priorBodyHigh &&
             b2.close <= ceiling - span * 0.25 &&
-            revAvgVol >= priorAvgVol * 0.90
+            activityOk
 
         val threeConfirmedReds = priorWasUp &&
             !r0.isWickTrap && !r1.isWickTrap && !r2.isWickTrap &&
@@ -498,7 +519,7 @@ object StrategyDetectors {
             b1.high <= b0.high && b2.high <= b1.high &&
             b2.close <= priorBodyLow &&
             b2.close >= floor + span * 0.25 &&
-            revAvgVol >= priorAvgVol * 0.90
+            activityOk
 
         return when {
             threeConfirmedGreens -> EngineDetection(
@@ -719,7 +740,8 @@ object StrategyDetectors {
         if (width <= 0.0) return null
 
         val bandPct = width / floor * 100.0
-        if (bandPct < 0.15) return null // Narrow congestion discarded (ING-07)
+        val minBandPct = if (closedM5.last().basket == BasketBlock.TRAD_10) 0.06 else 0.15
+        if (bandPct < minBandPct) return null // Narrow congestion discarded (ING-07)
 
         val edgeTol = width * 0.22
         val floorTouches = ref.count { it.low <= floor + edgeTol }
@@ -826,9 +848,10 @@ object StrategyDetectors {
         }
         val lastClose = valid.last().close
         val detected = detectMotor5RangeVolatility(valid)
+        val minBandPct = if (valid.last().basket == BasketBlock.TRAD_10) 0.06 else 0.15
         val (status, detail) = when {
             detected != null -> "ACTIVO" to detected.ruleSummary
-            bandPct < 0.15 -> "RANGO_ANGOSTO" to "Altura ${String.format(Locale.US, "%.2f", bandPct)}% < 0.15% mínimo para costos."
+            bandPct < minBandPct -> "RANGO_ANGOSTO" to "Altura ${String.format(Locale.US, "%.2f", bandPct)}% < ${String.format(Locale.US, "%.2f", minBandPct)}% mínimo para costos."
             lastClose >= ceiling || lastClose <= floor -> "RUPTURA_FUERA" to "Precio salió del rango [${String.format(Locale.US, "%.4f", floor)} – ${String.format(Locale.US, "%.4f", ceiling)}]."
             floorTouches >= 2 && ceilingTouches >= 2 && alternations >= 2 ->
                 "EN_FORMACION" to "Valle listo (${floorTouches}p/${ceilingTouches}t, $alternations alt., ${String.format(Locale.US, "%.2f", bandPct)}%); esperando 2 cierres M5 de giro."
@@ -854,19 +877,23 @@ object StrategyDetectors {
         val variance = closes.sumOf { (it - mean) * (it - mean) } / closes.size
         val sd = sqrt(variance)
         if (sd <= 0.0) return null
-        val avgVol = ref.map { it.volume }.average().coerceAtLeast(1e-9)
+        val rawAvgVol = ref.map { it.volume }.average()
+        val hasVolume = rawAvgVol > 1e-6
+        val avgVol = rawAvgVol.coerceAtLeast(1e-9)
+        val avgRange = ref.map { it.high - it.low }.average().coerceAtLeast(1e-9)
 
         val shock = closedM5[closedM5.size - 2]
         val confirm = closedM5.last()
         val zShock = (shock.close - mean) / sd
-        val volRatio = shock.volume / avgVol
+        val spikeRatio = if (hasVolume) shock.volume / avgVol else (shock.high - shock.low) / avgRange
+        val spikeTag = if (hasVolume) "Vol ${String.format(Locale.US, "%.1f", spikeRatio)}×" else "Rango ${String.format(Locale.US, "%.1f", spikeRatio)}×"
         val floor = ref.minOf { it.low }
         val ceiling = ref.maxOf { it.high }
 
-        val panicReversal = zShock <= -2.6 && volRatio >= 1.8 &&
+        val panicReversal = zShock <= -2.6 && spikeRatio >= 1.8 &&
             confirm.close > shock.close && confirm.close > shock.open &&
             !analyzeCandleWick(confirm, SignalDirection.LONG).isWickTrap
-        val bubbleReversal = zShock >= 2.6 && volRatio >= 1.8 &&
+        val bubbleReversal = zShock >= 2.6 && spikeRatio >= 1.8 &&
             confirm.close < shock.close && confirm.close < shock.open &&
             !analyzeCandleWick(confirm, SignalDirection.SHORT).isWickTrap
         val macroTag = if (macroLevel == MacroRiskLevel.ALTA_VOLATILIDAD) " · Macro ALTA VOL." else ""
@@ -882,7 +909,7 @@ object StrategyDetectors {
                 ceilingPrice = maxOf(ceiling, mean),
                 entryRefPrice = confirm.close,
                 invalidationPrice = shock.low - sd * 0.25,
-                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · Vol ${String.format(Locale.US, "%.1f", volRatio)}× + giro alcista$macroTag."
+                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · $spikeTag + giro alcista$macroTag."
             )
             bubbleReversal -> EngineDetection(
                 engineId = 15,
@@ -894,7 +921,7 @@ object StrategyDetectors {
                 ceilingPrice = maxOf(ceiling, shock.high),
                 entryRefPrice = confirm.close,
                 invalidationPrice = shock.high + sd * 0.25,
-                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · Vol ${String.format(Locale.US, "%.1f", volRatio)}× + giro bajista$macroTag."
+                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · $spikeTag + giro bajista$macroTag."
             )
             else -> null
         }
@@ -1109,7 +1136,8 @@ object StrategyDetectors {
                 engineId = 6,
                 familyId = 6,
                 closedM1SinceAnchor = emptyList(),
-                detectorKey = "M15_DUAL_CURVE_DIVERGENCE"
+                detectorKey = "M15_DUAL_CURVE_DIVERGENCE",
+                bypassLegacySessionGate = true
             )
             val displayBars = peerBars.takeLast(24)
             val scoreReport = CompositeSignalScorer.score(
@@ -1448,7 +1476,8 @@ object StrategyDetectors {
                 engineId = detection.engineId,
                 familyId = detection.familyId,
                 closedM1SinceAnchor = closedM1.takeLast(5),
-                detectorKey = detection.detectorKey
+                detectorKey = detection.detectorKey,
+                bypassLegacySessionGate = true
             )
             val riskDist = abs(detection.entryRefPrice - detection.invalidationPrice)
             val rewardDist = when (detection.direction) {
@@ -1461,7 +1490,7 @@ object StrategyDetectors {
                 symbol = policy.symbol,
                 direction = detection.direction,
                 closedM5 = closedM5,
-                trendSnapshot = trendSnapshot,
+                trendSnapshot = effectiveTrend,
                 riskReward = rr,
                 macroLevel = macroLevel
             )

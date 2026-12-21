@@ -108,6 +108,45 @@ class InvestmentMarketClient(
                 allocations = listOf("VOO" to 40, "GXG" to 20, "CIB" to 15, "EC" to 15, "NU" to 10)
             )
         )
+
+        /**
+         * 100% Colombia-exclusive investment & ETF packages (divisa USD/COP, ETF país GXG y ADRs colombianos).
+         * Every package sums strictly to 100%.
+         */
+        val colombiaModelPackages: List<InvestmentPackageModel> = listOf(
+            InvestmentPackageModel(
+                id = "pkg_co_divisa_banca",
+                name = "Plan Colombia Conservador (Divisa + Banca)",
+                riskProfile = "Moderado-Bajo Colombia",
+                horizon = "2 a 5+ años",
+                description = "Prioriza protección en divisa USD/COP (40%) junto al ETF Colombia (GXG) y banca tradicional (Bancolombia CIB y Grupo Aval AVAL).",
+                allocations = listOf("USD/COP" to 40, "GXG" to 25, "CIB" to 20, "AVAL" to 15)
+            ),
+            InvestmentPackageModel(
+                id = "pkg_co_balanceado",
+                name = "Plan Colombia Balanceado (ETF GXG + Energía)",
+                riskProfile = "Equilibrado Colombia",
+                horizon = "3 a 7+ años",
+                description = "Núcleo en el ETF MSCI Colombia (GXG), banca líder (CIB), exportaciones energéticas (Ecopetrol EC) y colchón cambiario en USD/COP.",
+                allocations = listOf("GXG" to 35, "CIB" to 25, "EC" to 20, "USD/COP" to 20)
+            ),
+            InvestmentPackageModel(
+                id = "pkg_co_crecimiento",
+                name = "Plan Colombia Crecimiento (Fintech NU + ETF)",
+                riskProfile = "Alto (volátil Colombia)",
+                horizon = "5 a 10+ años",
+                description = "Apuesta a expansión digital y bancaria en Colombia (Nu Holdings NU, Bancolombia CIB), ETF país (GXG), energía (EC) e infraestructura (AVAL).",
+                allocations = listOf("NU" to 30, "GXG" to 25, "CIB" to 20, "EC" to 15, "AVAL" to 10)
+            ),
+            InvestmentPackageModel(
+                id = "pkg_co_etf_divisa",
+                name = "Plan Colombia ETF + Divisa COP (50/50)",
+                riskProfile = "Táctico Divisa/ETF",
+                horizon = "2 a 5+ años",
+                description = "Mitad en el ETF oficial de bolsa colombiana (GXG) y mitad en cobertura cambiaria USD/COP para capturar ciclos del peso colombiano.",
+                allocations = listOf("GXG" to 50, "USD/COP" to 50)
+            )
+        )
     }
 
     private val globalWatch = listOf(

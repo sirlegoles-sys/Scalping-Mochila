@@ -766,5 +766,107 @@ class ParityFixturesTest {
         assertEquals("Ethereum (ETHEREUM)", com.example.domain.InstrumentCatalog.displayName("ETH/USD"))
         assertEquals("Dólar / Real Brasileño (USDBRL)", com.example.domain.InstrumentCatalog.displayName("USD/BRL"))
     }
+
+    @Test
+    fun forexLiveZeroVolumeAtTokio_emitsUnblockedViable3of3Alert() {
+        // Sunday / Monday Tokio evening (19:30 COT = 00:30 UTC): previously blocked by legacy 11:45 SessionCalendar!
+        val tokioStartMs = SessionCalendar.cotMillis(2026, 12, 21, 18, 0)
+        val eurPolicy = ScalpingSeedData.defaultAssetBasket().first { it.symbol == "EUR/USD" }
+        val copPolicy = ScalpingSeedData.defaultAssetBasket().first { it.symbol == "USD/COP" }
+
+        // Build 18 closed M5 EUR/USD bars with volume = 0.0 (exact Yahoo FX feed!) showing clean steady uptrend + breakout
+        val eurBars = (0 until 18).map { i ->
+            val openMs = tokioStartMs + i * 300_000L
+            val o = 1.0800 + i * 0.00022
+            val step = if (i >= 16) 0.00036 else 0.00020
+            val c = o + step
+            MarketBar(
+                symbol = "EUR/USD",
+                basket = BasketBlock.TRAD_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o,
+                high = c + 0.00004,
+                low = o - 0.00004,
+                close = c,
+                volume = 0.0, // Yahoo FX ALWAYS returns volume = 0.0!
+                isClosed = true,
+                source = "YAHOO_FX_REF",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val eurNowMs = tokioStartMs + 18 * 300_000L // 19:30 COT (Tokio!)
+        val eurTrend = com.example.domain.IntradayTrendAnalyzer.analyze("EUR/USD", eurBars, emptyList())
+        val eurFolios = com.example.domain.StrategyDetectors.evaluateAllLiveDetectorsToFolios(
+            policy = eurPolicy,
+            closedM5 = eurBars,
+            closedM1 = emptyList(),
+            nowMillis = eurNowMs,
+            trendSnapshot = eurTrend
+        )
+        assertTrue("EUR/USD en Tokio con volumen=0 debe emitir avisos activos (no vacíos)", eurFolios.isNotEmpty())
+        assertTrue(
+            "EUR/USD en Tokio NO debe marcarse BLOQUEA por calendario legado",
+            eurFolios.none { it.governanceState == GovernanceState.BLOQUEA }
+        )
+        val bestEur = eurFolios.maxBy { it.rankLive ?: 0 }
+        assertTrue(
+            "Confluencia FX sin volumen ni M1 debe alcanzar >= 52 (obtuvo ${bestEur.rankLive})",
+            (bestEur.rankLive ?: 0) >= 52
+        )
+        val eurViable = com.example.domain.RiskGate.assessViableSpot(bestEur)
+        assertTrue(
+            "EUR/USD limpio en Tokio debe pasar VIABLE 3/3 (${eurViable.whyText})",
+            eurViable.isViableSpot
+        )
+
+        // Verify USD/COP also emits with "Estrategia Colombia" prefix during Tokio/NY with volume = 0.0
+        val copBars = (0 until 18).map { i ->
+            val openMs = tokioStartMs + i * 300_000L
+            val o = 4150.0 + i * 0.90
+            val step = if (i >= 16) 1.50 else 0.85
+            val c = o + step
+            MarketBar(
+                symbol = "USD/COP",
+                basket = BasketBlock.TRAD_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o,
+                high = c + 0.15,
+                low = o - 0.15,
+                close = c,
+                volume = 0.0,
+                isClosed = true,
+                source = "YAHOO_FX_REF",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val copFolios = com.example.domain.StrategyDetectors.evaluateAllLiveDetectorsToFolios(
+            policy = copPolicy,
+            closedM5 = copBars,
+            closedM1 = emptyList(),
+            nowMillis = eurNowMs
+        )
+        assertTrue("USD/COP debe emitir avisos activos con etiqueta Estrategia Colombia", copFolios.any { it.strategyName.contains("Estrategia Colombia") })
+        assertTrue("USD/COP NO debe estar BLOQUEA en Tokio", copFolios.none { it.governanceState == GovernanceState.BLOQUEA })
+    }
+
+    @Test
+    fun colombiaInvestmentPackages_are100PercentColombiaAndSumTo100() {
+        val allowedColombiaTickers = setOf("USD/COP", "GXG", "CIB", "EC", "AVAL", "NU")
+        val pkgs = com.example.data.network.InvestmentMarketClient.colombiaModelPackages
+        assertTrue("Debe haber al menos 3 paquetes modelo Solo Colombia", pkgs.size >= 3)
+        pkgs.forEach { pkg ->
+            val sum = pkg.allocations.sumOf { it.second }
+            assertEquals("Paquete ${pkg.id} debe sumar exactamente 100%", 100, sum)
+            assertTrue(
+                "Paquete ${pkg.id} debe usar exclusivamente instrumentos de Colombia",
+                pkg.allocations.all { it.first in allowedColombiaTickers }
+            )
+        }
+    }
 }
+
 
