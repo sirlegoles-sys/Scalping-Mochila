@@ -4,6 +4,7 @@ import com.example.data.BasketBlock
 import com.example.data.GovernanceState
 import com.example.data.MarketBar
 import com.example.data.Timeframe
+import com.example.data.local.toDomain
 import com.example.domain.ParityFixtures
 import com.example.domain.ScalpingEngine
 import com.example.domain.ScalpingSeedData
@@ -1132,6 +1133,7 @@ class ParityFixturesTest {
         assertEquals(com.example.ui.theme.AppThemeStyle.PASTEL_DIA, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
     }
 }
+
 
 
 

@@ -10,8 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * 4 selectable visual themes persisted in SharedPreferences so the user
- * can switch the entire interface live with 1 tap.
+ * 4 vibrant, modern fintech themes (inspired by top-chart mobile apps like Nubank, Revolut, Robinhood)
+ * with distinct multi-stop hero gradients, floating dock accents, and organic rounded geometry.
  */
 enum class AppThemeStyle(
     val id: String,
@@ -19,38 +19,48 @@ enum class AppThemeStyle(
     val subtitle: String,
     val previewPrimary: Color,
     val previewBg: Color,
+    val heroGradientStart: Color,
+    val heroGradientEnd: Color,
     val isDark: Boolean = false
 ) {
     PASTEL_DIA(
         id = "PASTEL_DIA",
-        label = "Pastel Día",
-        subtitle = "Cielo suave y tarjetas limpias",
-        previewPrimary = Color(0xFF3E6AE1),
-        previewBg = Color(0xFFF4F7FB),
+        label = "Lila Fintech",
+        subtitle = "Violeta vibrante y tarjetas suaves",
+        previewPrimary = Color(0xFF6347F5),
+        previewBg = Color(0xFFF6F5FC),
+        heroGradientStart = Color(0xFF563CEB),
+        heroGradientEnd = Color(0xFF9356FF),
         isDark = false
     ),
     ARENA_CALIDA(
         id = "ARENA_CALIDA",
-        label = "Arena Cálida",
-        subtitle = "Marfil cálido y terracota",
-        previewPrimary = Color(0xFFC46334),
-        previewBg = Color(0xFFFAF5EE),
+        label = "Coral Solar",
+        subtitle = "Atardecer coral y crema cálida",
+        previewPrimary = Color(0xFFE5534B),
+        previewBg = Color(0xFFFFF7F2),
+        heroGradientStart = Color(0xFFE2494B),
+        heroGradientEnd = Color(0xFFF58E3C),
         isDark = false
     ),
     BOSQUE_MENTA(
         id = "BOSQUE_MENTA",
-        label = "Bosque Menta",
-        subtitle = "Menta botánica y esmeralda",
-        previewPrimary = Color(0xFF147A5B),
-        previewBg = Color(0xFFF0F7F4),
+        label = "Menta Viva",
+        subtitle = "Esmeralda fresca y turquesa",
+        previewPrimary = Color(0xFF0E8F6B),
+        previewBg = Color(0xFFF1FAF6),
+        heroGradientStart = Color(0xFF0B8562),
+        heroGradientEnd = Color(0xFF16A6BA),
         isDark = false
     ),
     NOCHE_SUAVE(
         id = "NOCHE_SUAVE",
-        label = "Noche Suave",
-        subtitle = "Crepúsculo oscuro descansado",
-        previewPrimary = Color(0xFF8FB0FF),
-        previewBg = Color(0xFF121824),
+        label = "Noche Neón",
+        subtitle = "Oscuro elegante con brillo índigo",
+        previewPrimary = Color(0xFF8C9EFF),
+        previewBg = Color(0xFF0E121D),
+        heroGradientStart = Color(0xFF232C57),
+        heroGradientEnd = Color(0xFF54308A),
         isDark = true
     );
 
@@ -60,139 +70,139 @@ enum class AppThemeStyle(
     }
 }
 
-private val PastelLightColorScheme = lightColorScheme(
-    primary = CyanLab,
+private val LilaFintechColorScheme = lightColorScheme(
+    primary = Color(0xFF6347F5),
     onPrimary = Color.White,
-    primaryContainer = CyanContainer,
-    onPrimaryContainer = CyanOnContainer,
-    secondary = EmeraldPrimary,
+    primaryContainer = Color(0xFFEBE6FF),
+    onPrimaryContainer = Color(0xFF2F189C),
+    secondary = Color(0xFF0E9F72),
     onSecondary = Color.White,
-    secondaryContainer = EmeraldContainer,
-    onSecondaryContainer = EmeraldOnContainer,
-    tertiary = AmberWarning,
+    secondaryContainer = Color(0xFFD8F7EC),
+    onSecondaryContainer = Color(0xFF06593F),
+    tertiary = Color(0xFFEA7A36),
     onTertiary = Color.White,
-    tertiaryContainer = AmberContainer,
-    onTertiaryContainer = AmberOnContainer,
-    error = CrimsonBlocked,
+    tertiaryContainer = Color(0xFFFFEBDD),
+    onTertiaryContainer = Color(0xFF8C3B0B),
+    error = Color(0xFFE04867),
     onError = Color.White,
-    errorContainer = CrimsonContainer,
-    onErrorContainer = CrimsonOnContainer,
-    background = ObsidianBg,
-    onBackground = TextPrimary,
-    surface = SlateSurface,
-    onSurface = TextPrimary,
-    surfaceVariant = SlateElevated,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFAFBFD),
-    surfaceContainer = SlateSurface,
-    surfaceContainerHigh = SlateElevated,
-    surfaceContainerHighest = Color(0xFFE4ECF7),
-    outline = SlateBorder,
-    outlineVariant = Color(0xFFE4EBF4)
-)
-
-private val ArenaCalidaColorScheme = lightColorScheme(
-    primary = Color(0xFFC46334),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFDE6D8),
-    onPrimaryContainer = Color(0xFF7B3312),
-    secondary = Color(0xFF2D7D63),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDDF3EA),
-    onSecondaryContainer = Color(0xFF124D3A),
-    tertiary = Color(0xFF3E6D9C),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFDFEBF7),
-    onTertiaryContainer = Color(0xFF1D4369),
-    error = CrimsonBlocked,
-    onError = Color.White,
-    errorContainer = CrimsonContainer,
-    onErrorContainer = CrimsonOnContainer,
-    background = Color(0xFFFAF5EE),
-    onBackground = Color(0xFF2B211A),
-    surface = Color(0xFFFFFDF9),
-    onSurface = Color(0xFF2B211A),
-    surfaceVariant = Color(0xFFF3EAE0),
-    onSurfaceVariant = Color(0xFF6B5B4E),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFBF5),
-    surfaceContainer = Color(0xFFFFFDF9),
-    surfaceContainerHigh = Color(0xFFF3EAE0),
-    surfaceContainerHighest = Color(0xFFEAE0D4),
-    outline = Color(0xFFDDD0C2),
-    outlineVariant = Color(0xFFEBE1D6)
-)
-
-private val BosqueMentaColorScheme = lightColorScheme(
-    primary = Color(0xFF147A5B),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD5F3E8),
-    onPrimaryContainer = Color(0xFF0A4D38),
-    secondary = Color(0xFF2D6CB5),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDDEAF9),
-    onSecondaryContainer = Color(0xFF174378),
-    tertiary = Color(0xFFC67A28),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFCECD7),
-    onTertiaryContainer = Color(0xFF7A450A),
-    error = CrimsonBlocked,
-    onError = Color.White,
-    errorContainer = CrimsonContainer,
-    onErrorContainer = CrimsonOnContainer,
-    background = Color(0xFFF0F7F4),
-    onBackground = Color(0xFF132620),
+    errorContainer = Color(0xFFFFE4EA),
+    onErrorContainer = Color(0xFF8E1A35),
+    background = Color(0xFFF6F5FC),
+    onBackground = Color(0xFF18162B),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF132620),
-    surfaceVariant = Color(0xFFE4F1EC),
-    onSurfaceVariant = Color(0xFF476359),
+    onSurface = Color(0xFF18162B),
+    surfaceVariant = Color(0xFFEEEBF9),
+    onSurfaceVariant = Color(0xFF5F5A7A),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF7FBF9),
+    surfaceContainerLow = Color(0xFFFAF9FE),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFE4F1EC),
-    surfaceContainerHighest = Color(0xFFD7EAE2),
-    outline = Color(0xFFC6DDD4),
-    outlineVariant = Color(0xFFDCEBE5)
+    surfaceContainerHigh = Color(0xFFF0EDF9),
+    surfaceContainerHighest = Color(0xFFE6E1F5),
+    outline = Color(0xFFDAD4EE),
+    outlineVariant = Color(0xFFECE8F7)
 )
 
-private val PastelTwilightColorScheme = darkColorScheme(
-    primary = Color(0xFF8FB0FF),
-    onPrimary = TwilightBg,
-    primaryContainer = Color(0xFF243866),
-    onPrimaryContainer = Color(0xFFDBE6FF),
-    secondary = Color(0xFF6CD9B4),
-    onSecondary = TwilightBg,
-    secondaryContainer = Color(0xFF164A39),
-    onSecondaryContainer = Color(0xFFCFF7E8),
-    tertiary = Color(0xFFF6C270),
-    onTertiary = TwilightBg,
-    tertiaryContainer = Color(0xFF5A3B12),
-    onTertiaryContainer = Color(0xFFFEECC8),
-    error = Color(0xFFF38DA0),
-    onError = TwilightBg,
-    errorContainer = Color(0xFF642334),
-    onErrorContainer = Color(0xFFFEDBE2),
-    background = TwilightBg,
-    onBackground = TwilightTextPrimary,
-    surface = TwilightSurface,
-    onSurface = TwilightTextPrimary,
-    surfaceVariant = TwilightCard,
-    onSurfaceVariant = TwilightTextSecondary,
-    surfaceContainerLowest = TwilightBg,
-    surfaceContainerLow = TwilightSurface,
-    surfaceContainer = TwilightCard,
-    surfaceContainerHigh = Color(0xFF27344D),
-    surfaceContainerHighest = Color(0xFF2F3E5B),
-    outline = TwilightBorder,
-    outlineVariant = TwilightBorder.copy(alpha = 0.65f)
+private val CoralSolarColorScheme = lightColorScheme(
+    primary = Color(0xFFE24E4B),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFE5E0),
+    onPrimaryContainer = Color(0xFF8A1F1D),
+    secondary = Color(0xFF128C7E),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD9F4F0),
+    onSecondaryContainer = Color(0xFF085249),
+    tertiary = Color(0xFFF08B32),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFEBD6),
+    onTertiaryContainer = Color(0xFF874408),
+    error = Color(0xFFD93855),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE2E8),
+    onErrorContainer = Color(0xFF89162E),
+    background = Color(0xFFFFF7F2),
+    onBackground = Color(0xFF281915),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF281915),
+    surfaceVariant = Color(0xFFFAECE4),
+    onSurfaceVariant = Color(0xFF725A52),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFBF8),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFFAECE4),
+    surfaceContainerHighest = Color(0xFFF3E1D6),
+    outline = Color(0xFFEAD5C8),
+    outlineVariant = Color(0xFFF4E6DD)
+)
+
+private val MentaVivaColorScheme = lightColorScheme(
+    primary = Color(0xFF0E8F6B),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD4F5E9),
+    onPrimaryContainer = Color(0xFF06503B),
+    secondary = Color(0xFF1B76D2),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFDCEDFF),
+    onSecondaryContainer = Color(0xFF0C427D),
+    tertiary = Color(0xFFE69128),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFEED6),
+    onTertiaryContainer = Color(0xFF824B05),
+    error = Color(0xFFE04867),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE4EA),
+    onErrorContainer = Color(0xFF8E1A35),
+    background = Color(0xFFF1FAF6),
+    onBackground = Color(0xFF10241E),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF10241E),
+    surfaceVariant = Color(0xFFE3F4EC),
+    onSurfaceVariant = Color(0xFF47665B),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7FCFA),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFE3F4EC),
+    surfaceContainerHighest = Color(0xFFD5ECE2),
+    outline = Color(0xFFC7E2D6),
+    outlineVariant = Color(0xFFDCEEE6)
+)
+
+private val NocheNeonColorScheme = darkColorScheme(
+    primary = Color(0xFF9B8CFF),
+    onPrimary = Color(0xFF101324),
+    primaryContainer = Color(0xFF2B275C),
+    onPrimaryContainer = Color(0xFFE7E2FF),
+    secondary = Color(0xFF4CE0B3),
+    onSecondary = Color(0xFF0A1D18),
+    secondaryContainer = Color(0xFF124639),
+    onSecondaryContainer = Color(0xFFC9FAEA),
+    tertiary = Color(0xFFFFB86C),
+    onTertiary = Color(0xFF221506),
+    tertiaryContainer = Color(0xFF563712),
+    onTertiaryContainer = Color(0xFFFFE9CD),
+    error = Color(0xFFFF7B98),
+    onError = Color(0xFF2B0B14),
+    errorContainer = Color(0xFF631E31),
+    onErrorContainer = Color(0xFFFFDAE3),
+    background = Color(0xFF0E121D),
+    onBackground = Color(0xFFF3F5FC),
+    surface = Color(0xFF151B2C),
+    onSurface = Color(0xFFF3F5FC),
+    surfaceVariant = Color(0xFF1E263D),
+    onSurfaceVariant = Color(0xFFA7B3CF),
+    surfaceContainerLowest = Color(0xFF0E121D),
+    surfaceContainerLow = Color(0xFF151B2C),
+    surfaceContainer = Color(0xFF1B2338),
+    surfaceContainerHigh = Color(0xFF232D47),
+    surfaceContainerHighest = Color(0xFF2C3857),
+    outline = Color(0xFF334163),
+    outlineVariant = Color(0xFF26314D)
 )
 
 val ScalpingShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(26.dp)
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(22.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(34.dp)
 )
 
 @Composable
@@ -201,10 +211,10 @@ fun ScalpingMochilaTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeStyle) {
-        AppThemeStyle.PASTEL_DIA -> PastelLightColorScheme
-        AppThemeStyle.ARENA_CALIDA -> ArenaCalidaColorScheme
-        AppThemeStyle.BOSQUE_MENTA -> BosqueMentaColorScheme
-        AppThemeStyle.NOCHE_SUAVE -> PastelTwilightColorScheme
+        AppThemeStyle.PASTEL_DIA -> LilaFintechColorScheme
+        AppThemeStyle.ARENA_CALIDA -> CoralSolarColorScheme
+        AppThemeStyle.BOSQUE_MENTA -> MentaVivaColorScheme
+        AppThemeStyle.NOCHE_SUAVE -> NocheNeonColorScheme
     }
 
     MaterialTheme(

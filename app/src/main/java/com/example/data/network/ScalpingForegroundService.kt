@@ -27,10 +27,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Foreground background scanner service (Android dataSync).
- * Keeps scanning public crypto candles and dispatching real Android notifications
- * even when the app is minimized or the phone screen is turned off.
- *
- * Reads the exact same SharedPreferences ("scalping_mochila_prefs") as ScalpingViewModel.
+ * Hardened for Android 14/15/16+ (targetSdk 37) and Xiaomi HyperOS:
+ * - Uses monochrome vector small icon (ic_stat_radar) so SystemUI never rejects the notification.
+ * - Guards startForegroundService() and startForeground() against ForegroundServiceStartNotAllowedException.
+ * - Implements onTimeout() so Android 15+ 6-hour dataSync quota stops cleanly instead of crashing.
  */
 class ScalpingForegroundService : Service() {
 
@@ -45,57 +45,90 @@ class ScalpingForegroundService : Service() {
         var isRunning: Boolean = false
             private set
 
-        fun start(context: Context) {
-            val intent = Intent(context, ScalpingForegroundService::class.java).apply {
-                action = ACTION_START
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        fun start(context: Context): Boolean {
+            return try {
+                val appCtx = context.applicationContext
+                val intent = Intent(appCtx, ScalpingForegroundService::class.java).apply {
+                    action = ACTION_START
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    appCtx.startForegroundService(intent)
+                } else {
+                    appCtx.startService(intent)
+                }
+                true
+            } catch (_: Throwable) {
+                isRunning = false
+                false
             }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ScalpingForegroundService::class.java).apply {
-                action = ACTION_STOP
+            runCatching {
+                val appCtx = context.applicationContext
+                val intent = Intent(appCtx, ScalpingForegroundService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                appCtx.stopService(intent)
             }
-            context.stopService(intent)
+            isRunning = false
         }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loopJob: Job? = null
-    private lateinit var repository: ScalpingRepository
+    private var repository: ScalpingRepository? = null
 
     override fun onCreate() {
         super.onCreate()
-        ensureServiceChannel()
-        val dao = ScalpingDatabase.getInstance(applicationContext).dao()
-        repository = ScalpingRepository(dao = dao, notifier = LocalNotifier(applicationContext))
+        runCatching {
+            ensureServiceChannel()
+            val dao = ScalpingDatabase.getInstance(applicationContext).dao()
+            repository = ScalpingRepository(dao = dao, notifier = LocalNotifier(applicationContext))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            isRunning = false
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val notification = buildStatusNotification("Iniciando monitor continuo cripto...")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                SERVICE_NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(SERVICE_NOTIFICATION_ID, notification)
+        val promoted = try {
+            val notification = buildStatusNotification("Monitor continuo activo (hora Colombia)...")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    SERVICE_NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(SERVICE_NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: Throwable) {
+            // Android 14/15/16 or HyperOS blocked FGS promotion (e.g. background launch or 6h quota)
+            false
         }
+
+        if (!promoted) {
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         isRunning = true
+
+        val repo = repository ?: run {
+            isRunning = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         if (loopJob?.isActive != true) {
             loopJob = scope.launch {
-                repository.ensureInitialized()
+                runCatching { repo.ensureInitialized() }
                 val prefs = getSharedPreferences("scalping_mochila_prefs", Context.MODE_PRIVATE)
                 while (isActive) {
                     val paused = prefs.getBoolean("alerts_paused", false)
@@ -105,7 +138,7 @@ class ScalpingForegroundService : Service() {
                     val enabledWindows = MarketWindow.fromIds(savedWinIds)
 
                     try {
-                        val summary = repository.runLiveScanCut(
+                        val summary = repo.runLiveScanCut(
                             alertsPaused = paused,
                             viableOnlyNotifications = viableOnly,
                             enabledWindows = enabledWindows
@@ -113,7 +146,7 @@ class ScalpingForegroundService : Service() {
                         updateStatusNotification(
                             "Cada ${intervalSec}s · Cripto ${summary.cryptoOk} · Divisas activas · ${summary.newAlertsAccepted} avisos ≥80%"
                         )
-                    } catch (_: Exception) {
+                    } catch (_: Throwable) {
                         updateStatusNotification("Reintentando escaneo en ${intervalSec}s (reconectando)...")
                     }
 
@@ -122,6 +155,13 @@ class ScalpingForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ requires dataSync foreground services to stop cleanly on timeout
+        isRunning = false
+        loopJob?.cancel()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
@@ -135,7 +175,7 @@ class ScalpingForegroundService : Service() {
 
     private fun ensureServiceChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             if (mgr.getNotificationChannel(SERVICE_CHANNEL_ID) == null) {
                 val ch = NotificationChannel(
                     SERVICE_CHANNEL_ID,
@@ -160,7 +200,7 @@ class ScalpingForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_radar)
             .setContentTitle("Mi Radar activo en segundo plano")
             .setContentText(text)
             .setOngoing(true)
@@ -171,7 +211,9 @@ class ScalpingForegroundService : Service() {
     }
 
     private fun updateStatusNotification(text: String) {
-        val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        mgr.notify(SERVICE_NOTIFICATION_ID, buildStatusNotification(text))
+        runCatching {
+            val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            mgr.notify(SERVICE_NOTIFICATION_ID, buildStatusNotification(text))
+        }
     }
 }

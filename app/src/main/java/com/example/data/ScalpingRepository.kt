@@ -93,11 +93,11 @@ class ScalpingRepository(
 ) {
 
     val policiesFlow: Flow<List<AssetPolicy>> = dao.observePolicies().map { list ->
-        list.map { it.toDomain() }
+        list.mapNotNull { runCatching { it.toDomain() }.getOrNull() }
     }
 
     val foliosFlow: Flow<List<Pair<SignalFolio, Boolean>>> = dao.observeAllFolios().map { list ->
-        list.map { it.toDomain() to it.isLiveCaptured }
+        list.mapNotNull { runCatching { it.toDomain() to it.isLiveCaptured }.getOrNull() }
     }
 
     val tracesFlow: Flow<List<CaptureTraceEntity>> = dao.observeCaptureTraces()

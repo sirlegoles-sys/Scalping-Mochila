@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -267,19 +268,21 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch {
-            repository.ensureInitialized()
-            val storedBars = repository.loadAllStoredM5BySymbol()
-            if (storedBars.isNotEmpty()) {
-                _uiState.update { state ->
-                    val merged = state.liveM5BySymbol + storedBars
-                    state.copy(
-                        liveM5BySymbol = merged,
-                        effectivenessBoard = EffectivenessVerifierEngine.evaluateBoard(
-                            folios = state.folios,
-                            liveFolioIds = state.liveFolioIds,
-                            barsBySymbol = merged
+            runCatching {
+                repository.ensureInitialized()
+                val storedBars = repository.loadAllStoredM5BySymbol()
+                if (storedBars.isNotEmpty()) {
+                    _uiState.update { state ->
+                        val merged = state.liveM5BySymbol + storedBars
+                        state.copy(
+                            liveM5BySymbol = merged,
+                            effectivenessBoard = EffectivenessVerifierEngine.evaluateBoard(
+                                folios = state.folios,
+                                liveFolioIds = state.liveFolioIds,
+                                barsBySymbol = merged
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -287,8 +290,15 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.autoScanEnabled) {
             startAutoScanLoop()
         }
-        if (prefs.getBoolean("bg_service_enabled", true) && notifier.hasNotificationPermission()) {
-            ScalpingForegroundService.start(getApplication())
+        // Delay FGS startup until the Activity has finished resuming so Android 14/15/16+ / HyperOS never throws ForegroundServiceStartNotAllowedException
+        viewModelScope.launch {
+            delay(1500L)
+            if (prefs.getBoolean("bg_service_enabled", true) && notifier.hasNotificationPermission()) {
+                val started = ScalpingForegroundService.start(getApplication())
+                if (!started) {
+                    _uiState.update { it.copy(backgroundServiceEnabled = false) }
+                }
+            }
         }
         checkForAppUpdate()
         refreshInvestmentBoard()
@@ -297,81 +307,103 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
 
     private fun observeLocalDatabase() {
         viewModelScope.launch {
-            repository.policiesFlow.collect { policies ->
-                if (policies.isNotEmpty()) {
-                    _uiState.update { it.copy(assetPolicies = policies) }
-                }
-            }
-        }
-        viewModelScope.launch {
-            repository.foliosFlow.collect { pairs ->
-                if (pairs.isNotEmpty()) {
-                    val folios = pairs.map { it.first }
-                    val liveIds = pairs.filter { it.second }.map { it.first.signalId }.toSet()
-                    _uiState.update { state ->
-                        val nextSelected = if (folios.any { it.signalId == state.selectedFolioId }) {
-                            state.selectedFolioId
-                        } else {
-                            folios.first().signalId
-                        }
-                        state.copy(
-                            folios = folios,
-                            liveFolioIds = liveIds,
-                            selectedFolioId = nextSelected,
-                            effectivenessBoard = EffectivenessVerifierEngine.evaluateBoard(
-                                folios = folios,
-                                liveFolioIds = liveIds,
-                                barsBySymbol = state.liveM5BySymbol
-                            )
-                        )
+            repository.policiesFlow
+                .catch { /* keep safe default policies */ }
+                .collect { policies ->
+                    if (policies.isNotEmpty()) {
+                        _uiState.update { it.copy(assetPolicies = policies) }
                     }
                 }
-            }
         }
         viewModelScope.launch {
-            LiveRadarBus.latestSummary.collect { summary ->
-                if (summary != null) {
-                    applyScanSummary(summary)
+            repository.foliosFlow
+                .catch { /* keep safe seed folios */ }
+                .collect { pairs ->
+                    if (pairs.isNotEmpty()) {
+                        val folios = pairs.map { it.first }
+                        val liveIds = pairs.filter { it.second }.map { it.first.signalId }.toSet()
+                        _uiState.update { state ->
+                            val nextSelected = if (folios.any { it.signalId == state.selectedFolioId }) {
+                                state.selectedFolioId
+                            } else {
+                                folios.first().signalId
+                            }
+                            state.copy(
+                                folios = folios,
+                                liveFolioIds = liveIds,
+                                selectedFolioId = nextSelected,
+                                effectivenessBoard = runCatching {
+                                    EffectivenessVerifierEngine.evaluateBoard(
+                                        folios = folios,
+                                        liveFolioIds = liveIds,
+                                        barsBySymbol = state.liveM5BySymbol
+                                    )
+                                }.getOrDefault(state.effectivenessBoard)
+                            )
+                        }
+                    }
                 }
-            }
         }
         viewModelScope.launch {
-            repository.tracesFlow.collect { traces ->
-                _uiState.update { it.copy(captureTraces = traces) }
-            }
-        }
-        viewModelScope.launch {
-            repository.outboxFlow.collect { outbox ->
-                _uiState.update { it.copy(outboxEntries = outbox) }
-            }
-        }
-        viewModelScope.launch {
-            repository.fxRatesFlow.collect { fx ->
-                _uiState.update { it.copy(fxReferenceRates = fx) }
-            }
-        }
-        viewModelScope.launch {
-            repository.totalBarsCountFlow.collect { count ->
-                val symbols = if (count > 0) repository.getStoredM5Symbols() else emptyList()
-                val evals = repository.evaluateAllInstruments()
-                _uiState.update {
-                    it.copy(
-                        totalStoredBars = count,
-                        storedM5Symbols = symbols,
-                        instrumentReports = evals
-                    )
+            LiveRadarBus.latestSummary
+                .catch { /* ignore bus errors */ }
+                .collect { summary ->
+                    if (summary != null) {
+                        runCatching { applyScanSummary(summary) }
+                    }
                 }
-            }
         }
         viewModelScope.launch {
-            repository.journalEntriesFlow.collect { entries ->
-                _uiState.update { it.copy(journalEntries = entries) }
-            }
+            repository.tracesFlow
+                .catch { }
+                .collect { traces ->
+                    _uiState.update { it.copy(captureTraces = traces) }
+                }
         }
         viewModelScope.launch {
-            repository.nineDayStudiesFlow.collect { studies ->
-                _uiState.update { it.copy(nineDayStudies = studies) }
-            }
+            repository.outboxFlow
+                .catch { }
+                .collect { outbox ->
+                    _uiState.update { it.copy(outboxEntries = outbox) }
+                }
+        }
+        viewModelScope.launch {
+            repository.fxRatesFlow
+                .catch { }
+                .collect { fx ->
+                    _uiState.update { it.copy(fxReferenceRates = fx) }
+                }
+        }
+        viewModelScope.launch {
+            repository.totalBarsCountFlow
+                .catch { }
+                .collect { count ->
+                    runCatching {
+                        val symbols = if (count > 0) repository.getStoredM5Symbols() else emptyList()
+                        val evals = repository.evaluateAllInstruments()
+                        _uiState.update {
+                            it.copy(
+                                totalStoredBars = count,
+                                storedM5Symbols = symbols,
+                                instrumentReports = evals
+                            )
+                        }
+                    }
+                }
+        }
+        viewModelScope.launch {
+            repository.journalEntriesFlow
+                .catch { }
+                .collect { entries ->
+                    _uiState.update { it.copy(journalEntries = entries) }
+                }
+        }
+        viewModelScope.launch {
+            repository.nineDayStudiesFlow
+                .catch { }
+                .collect { studies ->
+                    _uiState.update { it.copy(nineDayStudies = studies) }
+                }
         }
     }
 
@@ -524,8 +556,19 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.investmentBoard.isLoading) return
         viewModelScope.launch {
             _uiState.update { it.copy(investmentBoard = it.investmentBoard.copy(isLoading = true, errorNote = null)) }
-            val loaded = investmentClient.fetchFullBoard()
-            _uiState.update { it.copy(investmentBoard = loaded) }
+            try {
+                val loaded = investmentClient.fetchFullBoard()
+                _uiState.update { it.copy(investmentBoard = loaded) }
+            } catch (_: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        investmentBoard = it.investmentBoard.copy(
+                            isLoading = false,
+                            errorNote = "Sin conexión al tablero de inversión por el momento."
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -690,8 +733,12 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.isCheckingUpdate || _uiState.value.updateProgressPct != null) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingUpdate = true, updateActionMessage = null) }
-            val status = updateChecker.checkForUpdate()
-            _uiState.update { it.copy(updateStatus = status, isCheckingUpdate = false) }
+            try {
+                val status = updateChecker.checkForUpdate()
+                _uiState.update { it.copy(updateStatus = status, isCheckingUpdate = false) }
+            } catch (_: Throwable) {
+                _uiState.update { it.copy(isCheckingUpdate = false) }
+            }
         }
     }
 

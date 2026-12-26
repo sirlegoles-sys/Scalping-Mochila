@@ -1,9 +1,10 @@
 package com.example.ui.screens
 
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,21 +12,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -42,13 +46,11 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.AppScreen
 import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
-import com.example.ui.theme.CyanContainer
-import com.example.ui.theme.EmeraldContainer
 import java.util.Locale
 
 /**
- * Clean pastel "Más" menu keeping advanced tools neatly organized with direct shortcuts
- * to the Live Multi-Asset Chart Comparator and Continuous Effectiveness Verifier.
+ * Modern borderless fintech "Explorar / Más" menu with circular tinted icon badges
+ * and soft-elevated rounded cards (zero rigid grid borders).
  */
 @Composable
 fun MasScreen(
@@ -61,26 +63,30 @@ fun MasScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(
-                text = "Más herramientas",
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
-            )
-            Text(
-                text = "Comparador de gráficas, efectividad real, estrategias activas, sesiones y control financiero.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Explorar",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Todas las herramientas en tiempo real con horario de Colombia.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.CompareArrows,
+                icon = Icons.Rounded.AutoGraph,
+                iconBg = Color(0xFFECE8FF),
+                iconTint = Color(0xFF6347F5),
                 title = "Comparador de gráficas en vivo",
-                subtitle = "Lienzo en blanco para superponer en tiempo real todas las divisas, criptos y Colombia",
-                containerColor = CyanContainer.copy(alpha = 0.45f),
+                subtitle = "Lienzo en blanco para superponer divisas, criptos y Colombia",
                 testTag = "mas_comparador"
             ) {
                 onNavigate(AppScreen.COMPARADOR)
@@ -88,15 +94,16 @@ fun MasScreen(
         }
         item {
             val effSub = if (globalEff != null && globalEff.evaluatedCount > 0) {
-                "Acierto global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}% · ${globalEff.hitsCount}/${globalEff.evaluatedCount} señales (meta ≥ $0.50 USD)"
+                "Acierto global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}% · ${globalEff.hitsCount}/${globalEff.evaluatedCount} (meta ≥ $0.50 USD)"
             } else {
-                "Verifica 24/7 cada señal rápida (30–45m) y larga (8–12h) por divisa y cripto"
+                "Seguimiento 24/7 por divisa, cripto y total (meta ≥ $0.50 USD)"
             }
             MenuLinkRow(
-                icon = Icons.Filled.Verified,
-                title = "Verificador de Efectividad",
+                icon = Icons.Rounded.EmojiEvents,
+                iconBg = Color(0xFFD9F6EC),
+                iconTint = Color(0xFF0E8F6B),
+                title = "Resultados y Efectividad",
                 subtitle = effSub,
-                containerColor = EmeraldContainer.copy(alpha = 0.45f),
                 testTag = "mas_efectividad"
             ) {
                 onNavigate(AppScreen.EFECTIVIDAD)
@@ -104,52 +111,64 @@ fun MasScreen(
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.ReceiptLong,
-                title = "Control Financiero y Reportes XTB",
-                subtitle = "Entradas, informes XTB (Diario/Semanal/Mensual), CSV y planes (${state.journalEntries.size} reg.)"
+                icon = Icons.Rounded.AccountBalanceWallet,
+                iconBg = Color(0xFFFFECE3),
+                iconTint = Color(0xFFD9653B),
+                title = "Control Financiero y XTB",
+                subtitle = "Entradas, informes diarios/semanales/mensuales y CSV (${state.journalEntries.size} reg.)"
             ) {
                 onNavigate(AppScreen.BITACORA)
             }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.TrendingUp,
+                icon = Icons.Rounded.TrendingUp,
+                iconBg = Color(0xFFDFEEFF),
+                iconTint = Color(0xFF1976D2),
                 title = "Tendencias M15 / H1",
-                subtitle = "Escalera % desde apertura y lectura anti-mechas (${state.trendSnapshots.size} activos)"
+                subtitle = "Escalera % desde apertura y lectura limpia (${state.trendSnapshots.size} activos)"
             ) {
                 onNavigate(AppScreen.TENDENCIAS)
             }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.Schedule,
-                title = "Sesiones y Horarios (avisos)",
-                subtitle = "NY, Londres, Tokio (7pm), Cripto 24/7 · Solo apaga avisos, datos siguen 24/7"
+                icon = Icons.Rounded.Schedule,
+                iconBg = Color(0xFFFFF1D6),
+                iconTint = Color(0xFFD98A1C),
+                title = "Sesiones y Horarios",
+                subtitle = "NY, Londres, Tokio (7pm) y Cripto 24/7 en hora Colombia"
             ) {
                 onNavigate(AppScreen.SESIONES)
             }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.Layers,
+                icon = Icons.Rounded.AutoAwesome,
+                iconBg = Color(0xFFFCE6F2),
+                iconTint = Color(0xFFC23C7E),
                 title = "Estrategias (16/16 activas)",
-                subtitle = "Tendencia largo plazo, Volatilidad zigzag, Divergencia multi-ancla, Noticias y Colombia"
+                subtitle = "Intradía, Volatilidad zigzag, Divergencia, Noticias y Colombia"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.Tune,
-                title = "Ajustes rápidos",
-                subtitle = "Notificaciones ≥80%, frecuencia, servicio 24/7 y actualizar APK"
+                icon = Icons.Rounded.Tune,
+                iconBg = Color(0xFFECE8FF),
+                iconTint = Color(0xFF6347F5),
+                title = "Estilos y Ajustes",
+                subtitle = "4 temas visuales, avisos ≥80%, servicio 24/7 y actualizar APK"
             ) {
                 onNavigate(AppScreen.AJUSTES)
             }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.BarChart,
+                icon = Icons.Rounded.CurrencyExchange,
+                iconBg = Color(0xFFDCF5F8),
+                iconTint = Color(0xFF148E9E),
                 title = "Mercados 10+10 + Colombia",
                 subtitle = "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano"
             ) {
@@ -158,16 +177,20 @@ fun MasScreen(
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.ShowChart,
+                icon = Icons.Rounded.Insights,
+                iconBg = Color(0xFFD9F6EC),
+                iconTint = Color(0xFF0E8F6B),
                 title = "Actividad y Seguimientos",
-                subtitle = "Trazas de cortes HTTP y seguimiento de señales (${state.captureTraces.size} registros)"
+                subtitle = "Trazas en vivo y seguimiento histórico (${state.captureTraces.size} registros)"
             ) {
                 onNavigate(AppScreen.ACTIVIDAD)
             }
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.Description,
+                icon = Icons.Rounded.Description,
+                iconBg = Color(0xFFFFECE3),
+                iconTint = Color(0xFFD9653B),
                 title = "Manual PDF (español)",
                 subtitle = "Guía rápida de 2 páginas lista para abrir o compartir"
             ) {
@@ -179,7 +202,9 @@ fun MasScreen(
         }
         item {
             MenuLinkRow(
-                icon = Icons.Filled.Science,
+                icon = Icons.Rounded.Science,
+                iconBg = Color(0xFFDFEEFF),
+                iconTint = Color(0xFF1976D2),
                 title = "Pruebas técnicas",
                 subtitle = "Paridad determinista, calendario y auditoría interna"
             ) {
@@ -192,32 +217,47 @@ fun MasScreen(
 @Composable
 private fun MenuLinkRow(
     icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
     title: String,
     subtitle: String,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     testTag: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 64.dp)
             .let { if (testTag != null) it.testTag(testTag) else it }
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
-        color = containerColor,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        shadowElevation = 3.dp
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(icon, contentDescription = title, tint = MaterialTheme.colorScheme.primary)
-            Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
@@ -226,7 +266,11 @@ private fun MenuLinkRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -79,6 +79,8 @@ abstract class ScalpingDatabase : RoomDatabase() {
                     "scalping_mochila_local.db"
                 )
                     .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

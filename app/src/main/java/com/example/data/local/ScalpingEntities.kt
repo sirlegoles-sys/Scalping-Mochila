@@ -34,9 +34,15 @@ data class AssetPolicyEntity(
     val lastCutoffNote: String
 )
 
+private inline fun <reified T : Enum<T>> safeEnum(raw: String?, fallback: T): T =
+    if (raw.isNullOrBlank()) fallback else runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)
+
+private fun Double.finiteOr(fallback: Double = 0.0): Double =
+    if (isNaN() || isInfinite()) fallback else this
+
 fun AssetPolicyEntity.toDomain(): AssetPolicy = AssetPolicy(
     symbol = symbol,
-    basket = BasketBlock.valueOf(basket),
+    basket = safeEnum(basket, BasketBlock.TRAD_10),
     sourceRef = sourceRef,
     contractNote = contractNote,
     globalEnabled = globalEnabled,
@@ -87,15 +93,15 @@ data class MarketBarEntity(
 
 fun MarketBarEntity.toDomain(): MarketBar = MarketBar(
     symbol = symbol,
-    basket = BasketBlock.valueOf(basket),
-    timeframe = Timeframe.valueOf(timeframe),
+    basket = safeEnum(basket, BasketBlock.CRYPTO_10),
+    timeframe = safeEnum(timeframe, Timeframe.M5),
     openTimeUtc = openTimeUtc,
     closeTimeUtc = closeTimeUtc,
-    open = open,
-    high = high,
-    low = low,
-    close = close,
-    volume = volume,
+    open = open.finiteOr(),
+    high = high.finiteOr(),
+    low = low.finiteOr(),
+    close = close.finiteOr(),
+    volume = volume.finiteOr(),
     isClosed = isClosed,
     source = source,
     ingestedAtUtc = ingestedAtUtc
@@ -139,9 +145,9 @@ fun EpisodeEntity.toDomain(): Episode = Episode(
     anchorTimeUtc = anchorTimeUtc,
     confirmationDueUtc = confirmationDueUtc,
     m1ClosedCount = m1ClosedCount,
-    state = GovernanceState.valueOf(state),
+    state = safeEnum(state, GovernanceState.PROCESA_EN_LABORATORIO),
     reasonCode = reasonCode,
-    band = ConfidenceBand.valueOf(band)
+    band = safeEnum(band, ConfidenceBand.LAB)
 )
 
 fun Episode.toEntity(): EpisodeEntity = EpisodeEntity(
@@ -178,8 +184,8 @@ data class OutboxEntity(
 fun OutboxEntity.toDomain(): NotificationOutboxEntry = NotificationOutboxEntry(
     outboxId = outboxId,
     signalId = signalId,
-    channel = OutboxChannel.valueOf(channel),
-    status = OutboxStatus.valueOf(status),
+    channel = safeEnum(channel, OutboxChannel.LAB_UI),
+    status = safeEnum(status, OutboxStatus.PENDING),
     reason = reason,
     createdAtUtc = createdAtUtc
 )
@@ -313,47 +319,67 @@ fun SignalFolio.toEntity(isLiveCaptured: Boolean, createdAtUtc: String): SignalF
 
 fun SignalFolioEntity.toDomain(): SignalFolio {
     val parsedBars = mutableListOf<MarketBar>()
-    val barsArr = JSONArray(barsJson)
-    for (i in 0 until barsArr.length()) {
-        val o = barsArr.getJSONObject(i)
-        parsedBars.add(
-            MarketBar(
-                symbol = o.getString("symbol"),
-                basket = BasketBlock.valueOf(o.getString("basket")),
-                timeframe = Timeframe.valueOf(o.getString("timeframe")),
-                openTimeUtc = o.getString("openTimeUtc"),
-                closeTimeUtc = o.getString("closeTimeUtc"),
-                open = o.getDouble("open"),
-                high = o.getDouble("high"),
-                low = o.getDouble("low"),
-                close = o.getDouble("close"),
-                volume = o.getDouble("volume"),
-                isClosed = o.getBoolean("isClosed"),
-                source = o.getString("source"),
-                ingestedAtUtc = o.getString("ingestedAtUtc")
+    runCatching {
+        val barsArr = JSONArray(barsJson)
+        for (i in 0 until barsArr.length()) {
+            val o = barsArr.optJSONObject(i) ?: continue
+            parsedBars.add(
+                MarketBar(
+                    symbol = o.optString("symbol", symbol),
+                    basket = safeEnum(o.optString("basket", basket), BasketBlock.CRYPTO_10),
+                    timeframe = safeEnum(o.optString("timeframe", Timeframe.M5.name), Timeframe.M5),
+                    openTimeUtc = o.optString("openTimeUtc", ""),
+                    closeTimeUtc = o.optString("closeTimeUtc", ""),
+                    open = o.optDouble("open", 0.0).finiteOr(),
+                    high = o.optDouble("high", 0.0).finiteOr(),
+                    low = o.optDouble("low", 0.0).finiteOr(),
+                    close = o.optDouble("close", 0.0).finiteOr(),
+                    volume = o.optDouble("volume", 0.0).finiteOr(),
+                    isClosed = o.optBoolean("isClosed", true),
+                    source = o.optString("source", sourceLabel),
+                    ingestedAtUtc = o.optString("ingestedAtUtc", "")
+                )
             )
+        }
+    }
+    val fallbackPrice = parsedBars.lastOrNull()?.close?.finiteOr() ?: 0.0
+    val ann = runCatching {
+        val a = JSONObject(annotationJson)
+        val confIdx = if (!a.has("confirmationBarIndex") || a.isNull("confirmationBarIndex")) null else a.optInt("confirmationBarIndex")
+        val floor = a.optDouble("floorPrice", fallbackPrice).finiteOr(fallbackPrice)
+        val ceil = a.optDouble("ceilingPrice", fallbackPrice).finiteOr(fallbackPrice)
+        val entry = a.optDouble("entryRefPrice", fallbackPrice).finiteOr(fallbackPrice)
+        val inv = a.optDouble("invalidationPrice", floor).finiteOr(floor)
+        ChartAnnotation(
+            floorPrice = floor,
+            ceilingPrice = ceil,
+            entryRefPrice = entry,
+            invalidationPrice = inv,
+            anchorBarIndex = a.optInt("anchorBarIndex", (parsedBars.lastIndex).coerceAtLeast(0)),
+            confirmationBarIndex = confIdx,
+            ruleSummary = a.optString("ruleSummary", ""),
+            levelsExplanation = a.optString("levelsExplanation", "")
+        )
+    }.getOrElse {
+        ChartAnnotation(
+            floorPrice = fallbackPrice,
+            ceilingPrice = fallbackPrice,
+            entryRefPrice = fallbackPrice,
+            invalidationPrice = fallbackPrice,
+            anchorBarIndex = (parsedBars.lastIndex).coerceAtLeast(0),
+            confirmationBarIndex = null,
+            ruleSummary = "",
+            levelsExplanation = ""
         )
     }
-    val a = JSONObject(annotationJson)
-    val confIdx = if (a.isNull("confirmationBarIndex")) null else a.getInt("confirmationBarIndex")
-    val ann = ChartAnnotation(
-        floorPrice = a.getDouble("floorPrice"),
-        ceilingPrice = a.getDouble("ceilingPrice"),
-        entryRefPrice = a.getDouble("entryRefPrice"),
-        invalidationPrice = a.getDouble("invalidationPrice"),
-        anchorBarIndex = a.getInt("anchorBarIndex"),
-        confirmationBarIndex = confIdx,
-        ruleSummary = a.getString("ruleSummary"),
-        levelsExplanation = a.getString("levelsExplanation")
-    )
     return SignalFolio(
         signalId = signalId,
         episodeId = episodeId,
         symbol = symbol,
-        basket = BasketBlock.valueOf(basket),
+        basket = safeEnum(basket, BasketBlock.CRYPTO_10),
         strategyName = strategyName,
         engineId = engineId,
-        direction = SignalDirection.valueOf(direction),
+        direction = safeEnum(direction, SignalDirection.NEUTRAL),
         sessionName = sessionName,
         cotDisplayTime = cotDisplayTime,
         validityLabel = validityLabel,
@@ -361,9 +387,9 @@ fun SignalFolioEntity.toDomain(): SignalFolio {
         rankLive = rankLive,
         rankAtEmission = rankAtEmission,
         rankExclusionReason = rankExclusionReason,
-        governanceState = GovernanceState.valueOf(governanceState),
-        confidenceBand = ConfidenceBand.valueOf(confidenceBand),
-        outcomeLight = OutcomeTrafficLight.valueOf(outcomeLight),
+        governanceState = safeEnum(governanceState, GovernanceState.PROCESA_EN_LABORATORIO),
+        confidenceBand = safeEnum(confidenceBand, ConfidenceBand.LAB),
+        outcomeLight = safeEnum(outcomeLight, OutcomeTrafficLight.BLANCO),
         outcomeDetail = outcomeDetail,
         lateRecoveryNote = lateRecoveryNote,
         sourceLabel = sourceLabel,
