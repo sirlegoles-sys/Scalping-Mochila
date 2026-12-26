@@ -52,8 +52,11 @@ import com.example.domain.SessionCalendar
 import com.example.ui.components.SignalDetailCard
 import com.example.ui.screens.ActividadScreen
 import com.example.ui.screens.AjustesScreen
+import com.example.ui.screens.AssetDetailScreen
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.AvisosScreen
+import com.example.ui.screens.ComparatorScreen
+import com.example.ui.screens.EffectivenessScreen
 import com.example.ui.screens.EstrategiasScreen
 import com.example.ui.screens.FichaScreen
 import com.example.ui.screens.InicioScreen
@@ -64,6 +67,7 @@ import com.example.ui.screens.ParityLabScreen
 import com.example.ui.screens.TendenciasScreen
 import com.example.ui.screens.VentanasScreen
 import com.example.ui.screens.VolatilidadScreen
+import com.example.ui.theme.ScalpingMochilaTheme
 
 private data class NavDestination(
     val tab: AppTab,
@@ -114,6 +118,7 @@ fun ScalpingApp(
         viewModel.navigateBack()
     }
 
+    ScalpingMochilaTheme(themeStyle = state.themeStyle) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
         val useRail = maxWidth >= 600.dp
@@ -208,11 +213,14 @@ fun ScalpingApp(
                             state = state,
                             onNavigate = viewModel::navigateTo,
                             onOpenFolio = viewModel::openFolioScreen,
+                            onOpenAsset = viewModel::openAssetSheet,
                             onTriggerLiveScan = viewModel::triggerLiveScan,
                             onToggleAutoScan = viewModel::toggleAutoScan,
                             onToggleMarketWindow = viewModel::toggleMarketWindow,
+                            onRefreshMacro = viewModel::refreshMacroNewsNow,
                             onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
                             onInstallUpdate = viewModel::installUpdateNow,
+                            onSelectThemeStyle = viewModel::setThemeStyle,
                             modifier = contentModifier
                         )
                         AppScreen.AVISOS -> AvisosScreen(
@@ -220,13 +228,13 @@ fun ScalpingApp(
                             onSubTabChange = viewModel::setAvisosSubTab,
                             onFilterChange = viewModel::setAvisosFilter,
                             onOpenFolio = viewModel::openFolioScreen,
-                            onVerifierFilterChange = viewModel::setVerifierFilter,
-                            onReVerifyLive = viewModel::reVerifyLiveFolios,
+                            onOpenEffectiveness = { viewModel.navigateTo(AppScreen.EFECTIVIDAD) },
                             modifier = contentModifier
                         )
                         AppScreen.VOLATILIDAD -> VolatilidadScreen(
                             state = state,
                             onTriggerLiveScan = viewModel::triggerLiveScan,
+                            onOpenAsset = viewModel::openAssetSheet,
                             modifier = contentModifier
                         )
                         AppScreen.INVERSION -> InvestmentPlansScreen(
@@ -237,7 +245,7 @@ fun ScalpingApp(
                                     JournalEntryEntity(
                                         accountType = JournalAccountType.SIMULACION.name,
                                         symbol = planTitle,
-                                        direction = "LONG",
+                                        direction = "ALZA",
                                         strategyTag = "Plan de Inversión",
                                         sessionTag = "Largo Plazo",
                                         entryPrice = null,
@@ -258,6 +266,7 @@ fun ScalpingApp(
                         AppScreen.TENDENCIAS -> TendenciasScreen(
                             state = state,
                             onBack = { viewModel.navigateBack() },
+                            onOpenAsset = viewModel::openAssetSheet,
                             modifier = contentModifier
                         )
                         AppScreen.SESIONES -> VentanasScreen(
@@ -268,6 +277,8 @@ fun ScalpingApp(
                         AppScreen.FICHA -> FichaScreen(
                             state = state,
                             onBack = { viewModel.navigateBack() },
+                            onOpenAsset = viewModel::openAssetSheet,
+                            onCompareSymbol = viewModel::openAssetInComparator,
                             modifier = contentModifier
                         )
                         AppScreen.ESTRATEGIAS -> EstrategiasScreen(
@@ -281,6 +292,8 @@ fun ScalpingApp(
                             onDeleteNineDayStudy = viewModel::deleteNineDayStudy,
                             onSelectNineDaySymbol = viewModel::selectNineDaySymbol,
                             onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
+                            onOpenAsset = viewModel::openAssetSheet,
+                            onRefreshMacro = viewModel::refreshMacroNewsNow,
                             modifier = contentModifier
                         )
                         AppScreen.MAS -> MasScreen(
@@ -305,6 +318,7 @@ fun ScalpingApp(
                             onSimulateHttp400 = viewModel::simulateHttp400On,
                             onResetCircuit = viewModel::resetCircuitBreaker,
                             onKrakenCrossCheck = viewModel::runKrakenCrossCheck,
+                            onOpenAsset = viewModel::openAssetSheet,
                             modifier = contentModifier
                         )
                         AppScreen.AJUSTES -> AjustesScreen(
@@ -319,6 +333,7 @@ fun ScalpingApp(
                             onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
                             onSendTestNotification = viewModel::sendTestNotification,
                             onExportAuditJson = viewModel::prepareAuditExport,
+                            onSelectThemeStyle = viewModel::setThemeStyle,
                             modifier = contentModifier
                         )
                         AppScreen.BITACORA -> AuditLogScreen(
@@ -348,6 +363,32 @@ fun ScalpingApp(
                             onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
                             modifier = contentModifier
                         )
+                        AppScreen.COMPARADOR -> ComparatorScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            onToggleSymbol = viewModel::toggleComparatorSymbol,
+                            onClearAll = viewModel::clearComparatorSymbols,
+                            onOpenAsset = viewModel::openAssetSheet,
+                            onTriggerLiveScan = viewModel::triggerLiveScan,
+                            modifier = contentModifier
+                        )
+                        AppScreen.EFECTIVIDAD -> EffectivenessScreen(
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            onOpenAsset = viewModel::openAssetSheet,
+                            onOpenFolio = viewModel::openFolioScreen,
+                            onVerifyNow = viewModel::reVerifyLiveFolios,
+                            modifier = contentModifier
+                        )
+                        AppScreen.ACTIVO -> AssetDetailScreen(
+                            symbol = state.selectedAssetSymbol ?: "USD/COP",
+                            state = state,
+                            onBack = { viewModel.navigateBack() },
+                            onCompareSymbol = viewModel::openAssetInComparator,
+                            onOpenFolio = viewModel::openFolioScreen,
+                            onTriggerLiveScan = viewModel::triggerLiveScan,
+                            modifier = contentModifier
+                        )
                     }
                 }
 
@@ -366,5 +407,6 @@ fun ScalpingApp(
                 }
             }
         }
+    }
     }
 }

@@ -56,12 +56,12 @@ fun SignalDetailCard(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (folio.rankLive != null) "Índice ${folio.rankLive}/100" else "Sin puesto",
+                        text = if (folio.rankLive != null) "Confluencia ${folio.rankLive}%" else "Sin puntaje",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (folio.rankAtEmission != null) "Al emitir ${folio.rankAtEmission}" else (folio.rankExclusionReason ?: "Excluido"),
+                        text = if (folio.rankAtEmission != null) "Al emitir ${folio.rankAtEmission}%" else (folio.rankExclusionReason ?: "Excluido"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -23,6 +25,7 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,16 +33,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.AppScreen
 import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
+import com.example.ui.theme.CyanContainer
+import com.example.ui.theme.EmeraldContainer
+import java.util.Locale
 
 /**
- * Clean "Más" menu keeping advanced tools neatly organized out of the main radar flow.
+ * Clean pastel "Más" menu keeping advanced tools neatly organized with direct shortcuts
+ * to the Live Multi-Asset Chart Comparator and Continuous Effectiveness Verifier.
  */
 @Composable
 fun MasScreen(
@@ -48,6 +57,7 @@ fun MasScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val globalEff = state.effectivenessBoard?.global
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -56,68 +66,111 @@ fun MasScreen(
     ) {
         item {
             Text(
-                text = "Más",
+                text = "Más herramientas",
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold)
             )
             Text(
-                text = "Tendencias, sesiones, estrategias en paralelo y manual.",
+                text = "Comparador de gráficas, efectividad real, estrategias activas, sesiones y control financiero.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         item {
             MenuLinkRow(
-                Icons.Filled.ReceiptLong,
-                "Control Financiero y Reportes XTB",
-                "Entradas, informes XTB (Diario/Semanal/Mensual), CSV y planes (${state.journalEntries.size} reg.)"
+                icon = Icons.Filled.CompareArrows,
+                title = "Comparador de gráficas en vivo",
+                subtitle = "Lienzo en blanco para superponer en tiempo real todas las divisas, criptos y Colombia",
+                containerColor = CyanContainer.copy(alpha = 0.45f),
+                testTag = "mas_comparador"
+            ) {
+                onNavigate(AppScreen.COMPARADOR)
+            }
+        }
+        item {
+            val effSub = if (globalEff != null && globalEff.evaluatedCount > 0) {
+                "Acierto global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}% · ${globalEff.hitsCount}/${globalEff.evaluatedCount} señales (meta ≥ $0.50 USD)"
+            } else {
+                "Verifica 24/7 cada señal rápida (30–45m) y larga (8–12h) por divisa y cripto"
+            }
+            MenuLinkRow(
+                icon = Icons.Filled.Verified,
+                title = "Verificador de Efectividad",
+                subtitle = effSub,
+                containerColor = EmeraldContainer.copy(alpha = 0.45f),
+                testTag = "mas_efectividad"
+            ) {
+                onNavigate(AppScreen.EFECTIVIDAD)
+            }
+        }
+        item {
+            MenuLinkRow(
+                icon = Icons.Filled.ReceiptLong,
+                title = "Control Financiero y Reportes XTB",
+                subtitle = "Entradas, informes XTB (Diario/Semanal/Mensual), CSV y planes (${state.journalEntries.size} reg.)"
             ) {
                 onNavigate(AppScreen.BITACORA)
             }
         }
         item {
             MenuLinkRow(
-                Icons.Filled.TrendingUp,
-                "Tendencias M15 / H1",
-                "Escalera % desde apertura y lectura anti-mechas (${state.trendSnapshots.size} activos)"
+                icon = Icons.Filled.TrendingUp,
+                title = "Tendencias M15 / H1",
+                subtitle = "Escalera % desde apertura y lectura anti-mechas (${state.trendSnapshots.size} activos)"
             ) {
                 onNavigate(AppScreen.TENDENCIAS)
             }
         }
         item {
             MenuLinkRow(
-                Icons.Filled.Schedule,
-                "Sesiones y Horarios (avisos)",
-                "NY, Londres, Tokio (7pm), Cripto 24/7 · Solo apaga avisos, datos siguen 24/7"
+                icon = Icons.Filled.Schedule,
+                title = "Sesiones y Horarios (avisos)",
+                subtitle = "NY, Londres, Tokio (7pm), Cripto 24/7 · Solo apaga avisos, datos siguen 24/7"
             ) {
                 onNavigate(AppScreen.SESIONES)
             }
         }
         item {
             MenuLinkRow(
-                Icons.Filled.Layers,
-                "Estrategias (todas activas)",
-                "Tendencia largo plazo, Volatilidad zigzag, Divergencia, ALMA/EMA y Colombia USD/COP"
+                icon = Icons.Filled.Layers,
+                title = "Estrategias (16/16 activas)",
+                subtitle = "Tendencia largo plazo, Volatilidad zigzag, Divergencia multi-ancla, Noticias y Colombia"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.Tune, "Ajustes rápidos", "Notificaciones, frecuencia, modo estricto y actualizar APK") {
+            MenuLinkRow(
+                icon = Icons.Filled.Tune,
+                title = "Ajustes rápidos",
+                subtitle = "Notificaciones ≥80%, frecuencia, servicio 24/7 y actualizar APK"
+            ) {
                 onNavigate(AppScreen.AJUSTES)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.BarChart, "Mercados 10+10 + Colombia", "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano") {
+            MenuLinkRow(
+                icon = Icons.Filled.BarChart,
+                title = "Mercados 10+10 + Colombia",
+                subtitle = "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano"
+            ) {
                 onNavigate(AppScreen.MERCADOS)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.ShowChart, "Actividad", "Seguimientos y cortes HTTP (${state.captureTraces.size} registros)") {
+            MenuLinkRow(
+                icon = Icons.Filled.ShowChart,
+                title = "Actividad y Seguimientos",
+                subtitle = "Trazas de cortes HTTP y seguimiento de señales (${state.captureTraces.size} registros)"
+            ) {
                 onNavigate(AppScreen.ACTIVIDAD)
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.Description, "Manual PDF (español)", "Guía rápida de 2 páginas lista para abrir o compartir") {
+            MenuLinkRow(
+                icon = Icons.Filled.Description,
+                title = "Manual PDF (español)",
+                subtitle = "Guía rápida de 2 páginas lista para abrir o compartir"
+            ) {
                 val ok = ManualPdfExporter.generateAndShare(context)
                 if (!ok) {
                     Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
@@ -125,7 +178,11 @@ fun MasScreen(
             }
         }
         item {
-            MenuLinkRow(Icons.Filled.Science, "Pruebas técnicas", "Paridad determinista, calendario y auditoría interna") {
+            MenuLinkRow(
+                icon = Icons.Filled.Science,
+                title = "Pruebas técnicas",
+                subtitle = "Paridad determinista, calendario y auditoría interna"
+            ) {
                 onNavigate(AppScreen.PARIDAD)
             }
         }
@@ -137,12 +194,18 @@ private fun MenuLinkRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+            .clickable(onClick = onClick),
+        color = containerColor,
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
@@ -152,8 +215,16 @@ private fun MenuLinkRow(
         ) {
             Icon(icon, contentDescription = title, tint = MaterialTheme.colorScheme.primary)
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

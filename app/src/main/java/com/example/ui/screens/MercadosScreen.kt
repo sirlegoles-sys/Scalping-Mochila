@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.BasketBlock
 import com.example.ui.ScalpingUiState
@@ -28,7 +29,7 @@ import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 
 /**
- * PDF p.19: Mercados — category panorama strictly separated from intraday authorization.
+ * Mercados & Canasta 10+10 + Colombia: tapping any asset opens its universal live chart sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -42,41 +43,49 @@ fun MercadosScreen(
     onSimulateHttp400: (String) -> Unit,
     onResetCircuit: (String) -> Unit,
     onKrakenCrossCheck: (String) -> Unit,
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
             }
             Column {
-                Text("Mercados y Canasta 10+10", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Explorar un símbolo NO lo autoriza para intradía ni emite avisos.",
+                    text = "Mercados y Canasta 10+10",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                )
+                Text(
+                    text = "Toca cualquier activo para abrir su curva en tiempo real, rupturas y niveles.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Category Panorama Strip (PDF p.19 #3)
+        // Category Panorama Strip
         Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Categorías de contexto (solo consulta)", style = MaterialTheme.typography.labelMedium)
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Categorías monitoreadas en paralelo", style = MaterialTheme.typography.labelMedium)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Divisas (BCE ref.)", "Cripto (Spot)", "Oro (pend. CFD)", "Acciones (pend.)", "Índices (pend.)", "ETF (pend.)").forEach { cat ->
-                        SemanticPill(cat, CyanContainer.copy(alpha = 0.4f), CyanOnContainer)
+                    listOf("Divisas 10 (en vivo)", "Cripto 10 (Spot)", "Colombia USD/COP", "Real Brasileño", "Peso Mexicano", "ETFs y Planes").forEach { cat ->
+                        SemanticPill(cat, CyanContainer.copy(alpha = 0.6f), CyanOnContainer)
                     }
                 }
             }
@@ -91,6 +100,7 @@ fun MercadosScreen(
             onSimulateHttp400 = onSimulateHttp400,
             onResetCircuit = onResetCircuit,
             onKrakenCrossCheck = onKrakenCrossCheck,
+            onOpenAsset = onOpenAsset,
             modifier = Modifier.weight(1f)
         )
     }

@@ -195,26 +195,23 @@ fun RadarMessageCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 4.dp)
                 ) {
                     SemanticPill(
-                        text = lightText,
-                        containerColor = lightBg,
-                        contentColor = lightFg
+                        text = if (viable.meetsNotificationThreshold) "AVISO ≥80% ✓" else lightText,
+                        containerColor = if (viable.meetsNotificationThreshold) EmeraldContainer else lightBg,
+                        contentColor = if (viable.meetsNotificationThreshold) EmeraldOnContainer else lightFg
+                    )
+                    SemanticPill(
+                        text = "${viable.scorePct}% · $passedChecks/3",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     )
                     SemanticPill(
                         text = "Est. $${"%.0f".format(Locale.US, viable.estimatedCostUsd)} · R:R ${"%.1f".format(Locale.US, viable.rrEstimate)}",
-                        containerColor = if (viable.withinBudget) EmeraldContainer.copy(alpha = 0.5f) else AmberContainer.copy(alpha = 0.5f),
+                        containerColor = if (viable.withinBudget) EmeraldContainer.copy(alpha = 0.65f) else AmberContainer.copy(alpha = 0.65f),
                         contentColor = if (viable.withinBudget) EmeraldOnContainer else AmberOnContainer
                     )
-                    val displayScore = folio.rankLive ?: folio.rankAtEmission
-                    displayScore?.let { score ->
-                        SemanticPill(
-                            text = "$score/100 · $passedChecks/3",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
                     val clockOrHorizon = when {
                         folio.validityLabel.contains("Reloj", ignoreCase = true) -> folio.validityLabel
                         folio.engineId == 4 || folio.horizonLabel.contains("Largo", ignoreCase = true) -> "Largo plazo intradía"
@@ -223,7 +220,7 @@ fun RadarMessageCard(
                     clockOrHorizon?.let { badge ->
                         SemanticPill(
                             text = badge,
-                            containerColor = CyanContainer.copy(alpha = 0.55f),
+                            containerColor = CyanContainer.copy(alpha = 0.65f),
                             contentColor = CyanOnContainer
                         )
                     }

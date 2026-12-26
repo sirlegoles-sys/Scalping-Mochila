@@ -35,6 +35,8 @@ data class VerificationCheckItem(
 
 data class ViableSpotEvaluation(
     val isViableSpot: Boolean,
+    val scorePct: Int = 60,
+    val meetsNotificationThreshold: Boolean = false,
     val takeProfitRef: Double,
     val stopDistancePct: Double,
     val targetDistancePct: Double,
@@ -58,6 +60,9 @@ object RiskGate {
     const val ASPIRATIONAL_TARGET_USD = 5.0
 
     const val MIN_RISK_REWARD_RATIO = 1.5
+
+    /** Only signals >= 80% confluence trigger an Android push notification; 52%–79% archive silently for Effectiveness tracking. */
+    const val MIN_NOTIFICATION_SCORE_PCT = 80
 
     /**
      * Evaluates whether an active closed-candle setup is technically VIABLE on indicative Spot data,
@@ -145,6 +150,7 @@ object RiskGate {
         }
 
         val rawRank = folio.rankLive ?: folio.rankAtEmission ?: 60
+        val normalizedScorePct = if (rawRank in 1..8) (100 - (rawRank - 1) * 3) else rawRank.coerceIn(0, 100)
         val scoreOk = rawRank in 1..8 || rawRank >= 52
         val check2Pass = !assetCircuitOpen &&
             folio.governanceState != GovernanceState.BLOQUEA &&
@@ -154,8 +160,8 @@ object RiskGate {
             assetCircuitOpen -> "Circuito pausado por error HTTP previo."
             folio.governanceState == GovernanceState.BLOQUEA -> "Bloqueado por regla (${folio.validityLabel})."
             !folio.isActive -> "Señal ya cerrada o histórica."
-            !scoreOk -> "Índice de confluencia ($rawRank/100) inferior al umbral mínimo (52)."
-            else -> "Alineación M5/M15/H1 y vigencia confirmada (Índice $rawRank)."
+            !scoreOk -> "Confluencia ($normalizedScorePct%) inferior al mínimo (52%)."
+            else -> "Alineación M5/M15/H1 y vigencia confirmada (Confluencia $normalizedScorePct%)."
         }
 
         val check3Pass = withinBudget && rr >= 1.20
@@ -172,15 +178,19 @@ object RiskGate {
         )
 
         val viable = check1Pass && check2Pass && check3Pass
+        val canNotify = viable && normalizedScorePct >= MIN_NOTIFICATION_SCORE_PCT
         val why = when {
             !check1Pass -> check1Detail
             !check2Pass -> check2Detail
             !check3Pass -> check3Detail
-            else -> "VERDE DEFINITIVO (3/3 cumplidas) · $budgetLabel · Verifica spread en XTB."
+            canNotify -> "VERDE DEFINITIVO (3/3 · $normalizedScorePct% ≥ 80%) · Aviso activado · $budgetLabel."
+            else -> "VIABLE ARCHIVADA (3/3 · $normalizedScorePct% < 80%) · En seguimiento interno sin molestar al celular · $budgetLabel."
         }
 
         return ViableSpotEvaluation(
             isViableSpot = viable,
+            scorePct = normalizedScorePct,
+            meetsNotificationThreshold = canNotify,
             takeProfitRef = tpRef,
             stopDistancePct = stopPct,
             targetDistancePct = targetPct,

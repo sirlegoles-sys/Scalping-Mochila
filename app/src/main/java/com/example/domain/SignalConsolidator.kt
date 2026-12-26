@@ -20,19 +20,20 @@ sealed class ConsolidationDecision {
 
 /**
  * Prevents notification spam and consolidates repeated confirmations for the same asset + direction:
- * 1) Intra-cycle: merges multiple agreeing engines on the same (symbol, direction) into 1 folio with boosted rank.
+ * 1) Intra-cycle: merges multiple agreeing engines on the same (symbol, direction) into 1 folio with boosted %.
  * 2) Cross-cycle: if an active non-ROJO folio already exists for the same (symbol, direction), silently ratifies
  *    and upgrades its Top-8 rank WITHOUT sending a duplicate phone notification!
- * 3) Top 8 selector: keeps the 8 strongest, unique, active viable opportunities ranked by confluence & ratifications.
+ * 3) Top 8 selector: keeps ONLY fresh active viable opportunities (never 12h+ stale alerts or legacy ref seeds
+ *    when filtering with nowMillis!), unique per asset+direction, ranked by confluence % and R:R.
  */
 object SignalConsolidator {
 
     private val ratifRegex = Regex("""Ratif\.\s*×(\d+)""")
 
-    /**
-     * Collapses multiple simultaneous detections on the same (symbol, direction) into a single
-     * consolidated folio with boosted confluence score.
-     */
+    /** Rapid setups expire from Top 8 after 2h; long-term session trends (#4) stay valid up to 6h. */
+    const val RAPID_MAX_AGE_MS = 2L * 60L * 60L * 1000L
+    const val LONG_TERM_MAX_AGE_MS = 6L * 60L * 60L * 1000L
+
     fun consolidateCycleDetections(folios: List<SignalFolio>): List<SignalFolio> {
         if (folios.size <= 1) return folios
         return folios
@@ -42,7 +43,6 @@ object SignalConsolidator {
                 if (group.size == 1) {
                     group.first()
                 } else {
-                    // Prefer Long-Term Session Trend (#4) if present, otherwise highest score
                     val primary = group.firstOrNull { it.engineId == 4 }
                         ?: group.maxBy { it.rankLive ?: it.rankAtEmission ?: 0 }
                     val extraCount = group.size - 1
@@ -55,6 +55,7 @@ object SignalConsolidator {
                         strategyName = mergedStrategy,
                         rankLive = boostedScore,
                         rankAtEmission = boostedScore,
+                        validityLabel = "Confluencia $boostedScore% · Activo",
                         outcomeDetail = "$consensusTag | ${primary.outcomeDetail}",
                         annotation = primary.annotation.copy(
                             ruleSummary = "$consensusTag · ${primary.annotation.ruleSummary}"
@@ -64,10 +65,6 @@ object SignalConsolidator {
             }
     }
 
-    /**
-     * Decides whether an incoming live folio should silently ratify an already-active folio
-     * for the same (symbol, direction) OR emit a single fresh alert.
-     */
     fun decideRatificationOrNew(
         existingActive: SignalFolio?,
         incoming: SignalFolio
@@ -76,7 +73,6 @@ object SignalConsolidator {
             return ConsolidationDecision.EmitFresh(folio = incoming, deactivateOpposite = false)
         }
         if (existingActive.direction != incoming.direction) {
-            // Direction genuinely reversed (e.g. ALZA -> BAJA): close old opposite folio and emit 1 fresh alert
             return ConsolidationDecision.EmitFresh(folio = incoming, deactivateOpposite = true)
         }
 
@@ -91,14 +87,14 @@ object SignalConsolidator {
         val incomingRank = incoming.rankLive ?: incoming.rankAtEmission ?: 50
         val boostedRank = (maxOf(existingRank, incomingRank) + 3).coerceAtMost(100)
         val latestTimeShort = incoming.cotDisplayTime.substringAfter(" ").ifBlank { incoming.cotDisplayTime }
-        val ratifPrefix = "Ratificada ×$nextCount ($latestTimeShort · $incomingShort · Índice $boostedRank/100)"
+        val ratifPrefix = "Ratificada ×$nextCount ($latestTimeShort · $incomingShort · Confluencia $boostedRank%)"
 
-        // Preserve original signalId, episodeId, bars (anchor clock!), entry & invalidation prices
         val existingDetailClean = existingActive.outcomeDetail.replace(Regex("""^Ratificada ×\d+ \([^)]*\)\s*\|\s*"""), "")
         val updated = existingActive.copy(
             strategyName = updatedStrategy,
             cotDisplayTime = incoming.cotDisplayTime,
             rankLive = boostedRank,
+            validityLabel = "Confluencia $boostedRank% · Ratif. ×$nextCount",
             outcomeDetail = "$ratifPrefix | $existingDetailClean",
             annotation = existingActive.annotation.copy(
                 ruleSummary = "$ratifPrefix · ${incoming.annotation.ruleSummary}",
@@ -112,17 +108,43 @@ object SignalConsolidator {
     }
 
     /**
-     * Builds the Top 8 ("las 8 mejores y más viables") without duplicate assets:
-     * keeps at most 1 active folio per (symbol, direction), prefers live & higher rankLive,
-     * and returns the top 8 entries.
+     * Checks whether a folio is still fresh enough for Top 8:
+     * - Rapid strategies: <= 2 hours since latest bar close.
+     * - Long-term session trend (#4): <= 6 hours since latest bar close.
+     * Prevents stale 12h+ alerts from ever lingering in Top 8!
+     */
+    fun isFreshForTop8(folio: SignalFolio, nowMillis: Long): Boolean {
+        val barUtc = folio.bars.lastOrNull()?.closeTimeUtc ?: return false
+        val barMs = runCatching { SessionCalendar.parseUtcMillis(barUtc) }.getOrNull() ?: return false
+        val ageMs = nowMillis - barMs
+        if (ageMs < -60_000L) return true // small clock skew tolerance
+        val maxAge = if (folio.engineId == 4) LONG_TERM_MAX_AGE_MS else RAPID_MAX_AGE_MS
+        return ageMs <= maxAge
+    }
+
+    /**
+     * Builds the Top 8 ("las 8 mejores y más viables") without duplicate assets or stale 12h+ alerts:
+     * - When [nowMillis] is provided, strictly filters out expired/stale alerts (>2h rapid, >6h #4)
+     *   and legacy reference seeds if live folios exist.
+     * - Keeps at most 1 active folio per (symbol, direction), sorted by >=80% priority, confluence %, and R:R.
      */
     fun selectTop8ViableUnique(
         folios: List<SignalFolio>,
         liveFolioIds: Set<String>,
-        isViablePredicate: (SignalFolio) -> Boolean
+        isViablePredicate: (SignalFolio) -> Boolean,
+        nowMillis: Long? = null
     ): List<SignalFolio> {
         return folios
-            .filter { f -> f.isActive && f.outcomeLight != OutcomeTrafficLight.ROJO && isViablePredicate(f) }
+            .filter { f ->
+                val basicOk = f.isActive && f.outcomeLight != OutcomeTrafficLight.ROJO && isViablePredicate(f)
+                if (!basicOk) return@filter false
+                if (nowMillis != null) {
+                    // Never keep 12h+ stale folios or non-live Dec 18 reference seeds in live Top 8!
+                    liveFolioIds.contains(f.signalId) && isFreshForTop8(f, nowMillis)
+                } else {
+                    true
+                }
+            }
             .groupBy { it.symbol to it.direction }
             .values
             .map { group ->
@@ -133,6 +155,7 @@ object SignalConsolidator {
             }
             .sortedWith(
                 compareByDescending<SignalFolio> { liveFolioIds.contains(it.signalId) }
+                    .thenByDescending { RiskGate.assessViableSpot(it).meetsNotificationThreshold }
                     .thenByDescending {
                         val v = RiskGate.assessViableSpot(it)
                         v.isViableSpot && v.withinBudget

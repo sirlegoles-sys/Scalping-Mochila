@@ -146,7 +146,7 @@ fun ParityLabScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Probador de sesiones COT / NYSE",
+                        text = "Probador de sesiones (Hora Colombia)",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -165,7 +165,7 @@ fun ParityLabScreen(
                         }
                     }
                     Text(
-                        text = "${state.sessionEvaluation.cotDisplay} · NYSE ${state.sessionEvaluation.nyseDisplay}",
+                        text = "Hora Colombia: ${state.sessionEvaluation.cotDisplay}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

@@ -1,20 +1,29 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,9 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AssetPolicy
 import com.example.data.BasketBlock
+import com.example.domain.InstrumentCatalog
 import com.example.domain.InstrumentEvalReport
 import com.example.domain.InstrumentVerdict
 import com.example.ui.ScalpingUiState
@@ -55,6 +66,7 @@ fun BasketScreen(
     onSimulateHttp400: (String) -> Unit,
     onResetCircuit: (String) -> Unit,
     onKrakenCrossCheck: (String) -> Unit,
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -63,6 +75,7 @@ fun BasketScreen(
         val matchesBlock = state.basketFilter == null || policy.basket == state.basketFilter
         val matchesQuery = normalizedQuery.isBlank() ||
             policy.symbol.uppercase().contains(normalizedQuery) ||
+            InstrumentCatalog.displayName(policy.symbol).uppercase().contains(normalizedQuery) ||
             policy.sourceRef.uppercase().contains(normalizedQuery)
         matchesBlock && matchesQuery
     }
@@ -75,12 +88,12 @@ fun BasketScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Canasta estricta 10+10",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "Canasta estricta 10+10 + Colombia",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Cripto USD (${state.activeCryptoCount}/10) + Forex (${state.activeTradCount}/10) activos intradía. Circuitos HTTP 400 abiertos: ${state.openCircuitCount}. Desactivar un activo es reversible y no borra historial.",
+                    text = "Cripto USD (${state.activeCryptoCount}/10) + Divisas (${state.activeTradCount}/10) activos intradía. Circuitos HTTP 400 abiertos: ${state.openCircuitCount}. Desactivar un activo es reversible y no borra historial.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -91,7 +104,7 @@ fun BasketScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = { Text("Buscar símbolo o fuente (ej. BTC, JPY, BCE)") },
+                label = { Text("Buscar símbolo o fuente (ej. BTC, JPY, COP)") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -140,6 +153,7 @@ fun BasketScreen(
             AssetPolicyCard(
                 policy = policy,
                 report = state.instrumentReports[policy.symbol],
+                onOpenAsset = { onOpenAsset(policy.symbol) },
                 onToggleGlobal = { onToggleGlobal(policy.symbol) },
                 onToggleIntraday = { onToggleIntraday(policy.symbol) },
                 onToggleLab = { onToggleLab(policy.symbol) },
@@ -156,6 +170,7 @@ fun BasketScreen(
 private fun AssetPolicyCard(
     policy: AssetPolicy,
     report: InstrumentEvalReport?,
+    onOpenAsset: () -> Unit,
     onToggleGlobal: () -> Unit,
     onToggleIntraday: () -> Unit,
     onToggleLab: () -> Unit,
@@ -168,10 +183,10 @@ private fun AssetPolicyCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
             width = if (policy.circuitBreakerOpen) 1.5.dp else 1.dp,
-            color = if (policy.circuitBreakerOpen) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+            color = if (policy.circuitBreakerOpen) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Column(
@@ -179,14 +194,17 @@ private fun AssetPolicyCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clickable(onClick = onOpenAsset),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = policy.symbol,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = InstrumentCatalog.displayName(policy.symbol),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -196,31 +214,42 @@ private fun AssetPolicyCard(
                     )
                 }
 
-                when {
-                    policy.circuitBreakerOpen -> SemanticPill(
-                        text = "CIRCUITO ABIERTO",
-                        containerColor = CrimsonContainer.copy(alpha = 0.7f),
-                        contentColor = CrimsonOnContainer
-                    )
-                    policy.consecutiveHttp400 > 0 -> SemanticPill(
-                        text = "400 (${policy.consecutiveHttp400}/3)",
-                        containerColor = AmberContainer.copy(alpha = 0.7f),
-                        contentColor = AmberOnContainer
-                    )
-                    isObsOnly -> SemanticPill(
-                        text = "SOLO LAB",
-                        containerColor = CyanContainer.copy(alpha = 0.6f),
-                        contentColor = CyanOnContainer
-                    )
-                    policy.isSelectedForIntraday -> SemanticPill(
-                        text = "ACTIVO",
-                        containerColor = EmeraldContainer.copy(alpha = 0.65f),
-                        contentColor = EmeraldOnContainer
-                    )
-                    else -> SemanticPill(
-                        text = "EXCLUIDO",
-                        containerColor = CrimsonContainer.copy(alpha = 0.45f),
-                        contentColor = CrimsonOnContainer
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    when {
+                        policy.circuitBreakerOpen -> SemanticPill(
+                            text = "CIRCUITO ABIERTO",
+                            containerColor = CrimsonContainer.copy(alpha = 0.75f),
+                            contentColor = CrimsonOnContainer
+                        )
+                        policy.consecutiveHttp400 > 0 -> SemanticPill(
+                            text = "400 (${policy.consecutiveHttp400}/3)",
+                            containerColor = AmberContainer.copy(alpha = 0.75f),
+                            contentColor = AmberOnContainer
+                        )
+                        isObsOnly -> SemanticPill(
+                            text = "SEGUIMIENTO",
+                            containerColor = CyanContainer.copy(alpha = 0.7f),
+                            contentColor = CyanOnContainer
+                        )
+                        policy.isSelectedForIntraday -> SemanticPill(
+                            text = "ACTIVO",
+                            containerColor = EmeraldContainer.copy(alpha = 0.75f),
+                            contentColor = EmeraldOnContainer
+                        )
+                        else -> SemanticPill(
+                            text = "EXCLUIDO",
+                            containerColor = CrimsonContainer.copy(alpha = 0.55f),
+                            contentColor = CrimsonOnContainer
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = "Abrir curva ${policy.symbol}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -243,22 +272,22 @@ private fun AssetPolicyCard(
             ) {
                 MiniSwitchColumn("Global", policy.globalEnabled, true, onToggleGlobal, "sw_global_${policy.symbol}")
                 MiniSwitchColumn("Intradía", policy.intradayEnabled, !isObsOnly, onToggleIntraday, "sw_intra_${policy.symbol}")
-                MiniSwitchColumn("Lab", policy.labEnabled, true, onToggleLab, "sw_lab_${policy.symbol}")
+                MiniSwitchColumn("Seguim.", policy.labEnabled, true, onToggleLab, "sw_lab_${policy.symbol}")
             }
 
             report?.let { eval ->
                 val (evalBg, evalFg) = when (eval.verdict) {
-                    InstrumentVerdict.APTO_LAB -> EmeraldContainer.copy(alpha = 0.5f) to EmeraldOnContainer
-                    InstrumentVerdict.RUIDO_ALTO -> AmberContainer.copy(alpha = 0.5f) to AmberOnContainer
-                    InstrumentVerdict.BLOQUEADO_CIRCUITO -> CrimsonContainer.copy(alpha = 0.55f) to CrimsonOnContainer
-                    InstrumentVerdict.DATOS_FALTANTES -> CyanContainer.copy(alpha = 0.45f) to CyanOnContainer
+                    InstrumentVerdict.APTO_LAB -> EmeraldContainer.copy(alpha = 0.65f) to EmeraldOnContainer
+                    InstrumentVerdict.RUIDO_ALTO -> AmberContainer.copy(alpha = 0.65f) to AmberOnContainer
+                    InstrumentVerdict.BLOQUEADO_CIRCUITO -> CrimsonContainer.copy(alpha = 0.65f) to CrimsonOnContainer
+                    InstrumentVerdict.DATOS_FALTANTES -> CyanContainer.copy(alpha = 0.6f) to CyanOnContainer
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        SemanticPill("Pilar 1: ${eval.verdict.label}", evalBg, evalFg)
+                        SemanticPill("Calidad: ${eval.verdict.label}", evalBg, evalFg)
                         eval.missingDataFlags.take(2).forEach { flag ->
                             SemanticPill(flag, MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -271,30 +300,31 @@ private fun AssetPolicyCard(
                 }
             }
 
-            // Isolated HTTP 400 circuit breaker & Kraken cross-check row
-            if (!isObsOnly) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenAsset,
+                    modifier = Modifier.testTag("btn_open_curve_${policy.symbol}")
                 ) {
+                    Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Ver curva", style = MaterialTheme.typography.labelMedium)
+                }
+                if (!isObsOnly) {
                     OutlinedButton(
                         onClick = onSimulateHttp400,
                         modifier = Modifier.testTag("btn_400_${policy.symbol}")
                     ) {
-                        Text(
-                            text = "Simular HTTP 400",
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Text("Simular HTTP 400", style = MaterialTheme.typography.labelMedium)
                     }
                     if (policy.basket == BasketBlock.CRYPTO_10) {
                         OutlinedButton(
                             onClick = onKrakenCrossCheck,
                             modifier = Modifier.testTag("btn_kraken_${policy.symbol}")
                         ) {
-                            Text(
-                                text = "Contrastar Kraken",
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            Text("Contrastar Kraken", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     if (policy.consecutiveHttp400 > 0 || policy.circuitBreakerOpen) {
@@ -302,10 +332,7 @@ private fun AssetPolicyCard(
                             onClick = onResetCircuit,
                             modifier = Modifier.testTag("btn_reset_${policy.symbol}")
                         ) {
-                            Text(
-                                text = "Reset (HTTP 200)",
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            Text("Reset (HTTP 200)", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

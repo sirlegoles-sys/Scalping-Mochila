@@ -159,7 +159,7 @@ fun RadarScreen(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "${state.sessionEvaluation.cotDisplay} · NYSE ${state.sessionEvaluation.nyseDisplay}",
+                            text = "Hora Colombia: ${state.sessionEvaluation.cotDisplay}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )

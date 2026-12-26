@@ -7,17 +7,25 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,9 +35,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.InstrumentCatalog
 import com.example.domain.RiskGate
+import com.example.domain.SessionCalendar
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.DirectionBadge
 import com.example.ui.components.RiskGateSummaryCard
@@ -41,17 +52,23 @@ import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldOnContainer
 import java.util.Locale
+import kotlin.math.abs
 
 /**
- * Full dedicated folio screen with explicit 3-way verification ("VERDE DEFINITIVO 3/3")
- * and 3 charts + statistics in the primary tab.
+ * Full dedicated folio screen with explicit 3-way verification ("VERDE DEFINITIVO 3/3"),
+ * clear Detection vs Creation vs Notification clock (COT), direct live asset chart & comparator links,
+ * and percentage-only confluence scoring.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FichaScreen(
     state: ScalpingUiState,
     onBack: () -> Unit,
+    onOpenAsset: (String) -> Unit = {},
+    onCompareSymbol: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val folio = state.selectedFolio
@@ -63,9 +80,16 @@ fun FichaScreen(
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
     var section by remember { mutableIntStateOf(0) } // 0=3 Gráficas, 1=Resultado, 2=Envío
 
+    // Detection vs Creation vs Notification times in COT
+    val detectedUtc = folio.bars.lastOrNull()?.closeTimeUtc
+    val detectedCot = detectedUtc?.let { SessionCalendar.formatCotFromUtcIso(it) } ?: folio.cotDisplayTime
+    val createdCot = outbox?.createdAtUtc?.let { SessionCalendar.formatCotFromUtcIso(it) } ?: folio.cotDisplayTime
+    val notifiedCot = outbox?.acceptedByOsAtUtc?.let { SessionCalendar.formatCotFromUtcIso(it) }
+    val latencyLabel = computeLatencySpanish(detectedUtc, outbox?.acceptedByOsAtUtc ?: outbox?.createdAtUtc)
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header with full XTB name & Back preserving filters
@@ -80,13 +104,114 @@ fun FichaScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "$displayTitle · ${folio.direction.label}",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "${folio.strategyName} · ${folio.cotDisplayTime}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Direct interactive buttons: Live Curve & Chart Comparator
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { onOpenAsset(folio.symbol) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("btn_ficha_open_asset")
+                ) {
+                    Icon(Icons.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Curva en vivo", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { onCompareSymbol(folio.symbol) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("btn_ficha_compare")
+                ) {
+                    Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Comparar", maxLines = 1)
+                }
+            }
+        }
+
+        // Reloj de Detección vs Creación vs Notificación (anti-tardanza)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = CyanContainer.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, CyanOnContainer.copy(alpha = 0.25f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = CyanOnContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Reloj: Detección vs Notificación",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CyanOnContainer
+                            )
+                        }
+                        if (latencyLabel != null) {
+                            SemanticPill(
+                                text = latencyLabel,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = CyanOnContainer
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LevelMiniBox(
+                            label = "1. Vela detectada",
+                            value = detectedCot,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        LevelMiniBox(
+                            label = "2. Aviso creado",
+                            value = createdCot,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    LevelMiniBox(
+                        label = "3. Notificación al celular (umbral ≥ 80%)",
+                        value = when {
+                            notifiedCot != null -> "$notifiedCot · ${translateOutboxStatus(outbox?.status)}"
+                            !viableSpot.meetsNotificationThreshold -> "Archivado interno (${viableSpot.scorePct}% < 80% · sin vibrar)"
+                            else -> "Registrado en Top 8 · sin empuje externo"
+                        },
+                        color = if (viableSpot.meetsNotificationThreshold) EmeraldOnContainer else AmberOnContainer,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -102,26 +227,30 @@ fun FichaScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         SemanticPill(
-                            text = if (viableSpot.isViableSpot) "VIABLE 3/3 ✓" else "NO VIABLE / SEG.",
-                            containerColor = if (viableSpot.isViableSpot) {
-                                com.example.ui.theme.EmeraldContainer.copy(alpha = 0.75f)
+                            text = if (viableSpot.meetsNotificationThreshold) {
+                                "AVISO ≥80% · ${viableSpot.scorePct}% ✓"
                             } else {
-                                AmberContainer.copy(alpha = 0.6f)
+                                "CONFLUENCIA ${viableSpot.scorePct}%"
                             },
-                            contentColor = if (viableSpot.isViableSpot) {
-                                com.example.ui.theme.EmeraldOnContainer
+                            containerColor = if (viableSpot.meetsNotificationThreshold) {
+                                EmeraldContainer.copy(alpha = 0.8f)
+                            } else {
+                                AmberContainer.copy(alpha = 0.7f)
+                            },
+                            contentColor = if (viableSpot.meetsNotificationThreshold) {
+                                EmeraldOnContainer
                             } else {
                                 AmberOnContainer
                             }
@@ -130,19 +259,19 @@ fun FichaScreen(
                         SemanticPill(
                             text = viableSpot.budgetLabel,
                             containerColor = if (viableSpot.withinBudget) {
-                                com.example.ui.theme.EmeraldContainer.copy(alpha = 0.55f)
+                                EmeraldContainer.copy(alpha = 0.65f)
                             } else {
-                                AmberContainer.copy(alpha = 0.55f)
+                                AmberContainer.copy(alpha = 0.65f)
                             },
                             contentColor = if (viableSpot.withinBudget) {
-                                com.example.ui.theme.EmeraldOnContainer
+                                EmeraldOnContainer
                             } else {
                                 AmberOnContainer
                             }
                         )
                         SemanticPill(
                             text = if (isLive) "EN VIVO" else "REF. HISTÓRICA",
-                            containerColor = if (isLive) CyanContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            containerColor = if (isLive) CyanContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = if (isLive) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         SemanticPill(
@@ -153,15 +282,8 @@ fun FichaScreen(
                         if (folio.validityLabel.isNotBlank()) {
                             SemanticPill(
                                 text = folio.validityLabel,
-                                containerColor = CyanContainer.copy(alpha = 0.55f),
+                                containerColor = CyanContainer.copy(alpha = 0.65f),
                                 contentColor = CyanOnContainer
-                            )
-                        }
-                        (folio.rankLive ?: folio.rankAtEmission)?.let { score ->
-                            SemanticPill(
-                                text = "Índice $score/100",
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
@@ -241,11 +363,11 @@ fun FichaScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -274,7 +396,7 @@ fun FichaScreen(
                                 )
                             }
                             Text(
-                                text = "Regla ING-10: una rápida (+30 min) y Tendencia a largo plazo intradía no comparten reloj. Si TP y SL colisionan en la misma vela, se marca NO EVALUABLE.",
+                                text = "Regla de seguimiento: una señal rápida (30–45 min) y Tendencia a largo plazo intradía (8–12 h) se miden con relojes separados para el Verificador de Efectividad (≥ $0.50 USD).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -287,11 +409,11 @@ fun FichaScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text("Envío y diagnóstico (4 etapas)", style = MaterialTheme.typography.titleMedium)
@@ -301,15 +423,15 @@ fun FichaScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "1. Despacho: ${outbox?.createdAtUtc ?: "Solo registro histórico / interno"}\n" +
-                                    "2. Aceptación SO (SENT): ${outbox?.acceptedByOsAtUtc ?: "No enviado"}\n" +
-                                    "3. Estado bandeja: ${outbox?.status ?: "Sin acuse local"}\n" +
-                                    "4. Mostrado en Android (SHOWN): ${if (outbox?.shownInAndroid == true) "Confirmado en barra" else "No mostrado / interno"}",
+                                text = "1. Vela detectada (COT): $detectedCot\n" +
+                                    "2. Creación en radar (COT): $createdCot\n" +
+                                    "3. Entrega al celular: ${notifiedCot ?: "Sin envío externo (archivo interno o <80%)"}\n" +
+                                    "4. Estado en Android: ${translateOutboxStatus(outbox?.status)} · ${if (outbox?.shownInAndroid == true) "Confirmado en barra" else "Sin alerta en barra"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Noticias / catalizador: Sin catalizador verificado al corte (no se inventa explicación). Un cierre vencido nunca reenvía alerta.",
+                                text = "Filtro anti-spam: un mismo activo y dirección nunca repite notificaciones; solo actualiza internamente su posición en el Top 8. Solo señales con ≥ 80% de confluencia notifican al celular.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -318,6 +440,32 @@ fun FichaScreen(
                 }
             }
         }
+    }
+}
+
+private fun translateOutboxStatus(raw: String?): String = when (raw?.uppercase()) {
+    "SENT" -> "Enviado al celular"
+    "SHOWN" -> "Mostrado en barra"
+    "PENDING" -> "Pendiente de envío"
+    "SUPPRESSED" -> "Suprimido (anti-duplicado / <80%)"
+    "FAILED" -> "Error de entrega"
+    null, "" -> "Registro interno"
+    else -> raw
+}
+
+private fun computeLatencySpanish(detectedUtc: String?, notifiedUtc: String?): String? {
+    if (detectedUtc.isNullOrBlank() || notifiedUtc.isNullOrBlank()) return null
+    return try {
+        val t0 = SessionCalendar.parseUtcMillis(detectedUtc)
+        val t1 = SessionCalendar.parseUtcMillis(notifiedUtc)
+        val diffSec = abs(t1 - t0) / 1000L
+        when {
+            diffSec < 60L -> "Latencia ${diffSec}s"
+            diffSec < 3600L -> "Latencia ${diffSec / 60}m ${diffSec % 60}s"
+            else -> "Diferencia ${diffSec / 3600}h"
+        }
+    } catch (_: Exception) {
+        null
     }
 }
 
@@ -331,12 +479,12 @@ private fun LevelMiniBox(
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 2)
         }
     }
 }

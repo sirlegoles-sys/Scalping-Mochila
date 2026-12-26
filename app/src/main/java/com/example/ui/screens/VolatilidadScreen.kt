@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,13 +55,14 @@ import java.util.Locale
  * Dedicated "Volatilidad del día / sesión" tab:
  * Ranks all scanned currencies (FX 10 + Colombia USD/COP + extended) & Crypto 10
  * by real intraday oscillation across M1/M5/M15 confirmed up to M30, filtered by Juan's
- * budget ($2-$10 FX, <=$25 Crypto) so he sees immediately which assets to start trading with.
+ * budget ($2-$10 FX, <=$25 Crypto). Tapping any asset opens its live interactive chart sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VolatilidadScreen(
     state: ScalpingUiState,
     onTriggerLiveScan: () -> Unit,
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var filterMode by remember { mutableIntStateOf(0) } // 0=Todos, 1=Divisas, 2=Cripto, 3=Recomendados
@@ -102,7 +106,7 @@ fun VolatilidadScreen(
                         )
                     }
                     Text(
-                        text = "Oscilaciones constantes M1 · M5 · M15 confirmadas en M30 + tope de entrada ($2–$10 FX / ≤$25 Cripto).",
+                        text = "Toca cualquier activo para abrir su curva en vivo, rupturas y tendencia del día.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -125,16 +129,16 @@ fun VolatilidadScreen(
             }
         }
 
-        // Daily Startup Recommendation Hero Card
+        // Daily Startup Recommendation Hero Card (pastel mint)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = EmeraldContainer.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, EmeraldOnContainer.copy(alpha = 0.45f))
+                color = EmeraldContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, EmeraldOnContainer.copy(alpha = 0.3f))
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
@@ -147,27 +151,49 @@ fun VolatilidadScreen(
                             text = if (items.isEmpty()) {
                                 "Escaneando velas cerradas M1/M5/M15/M30 de divisas y criptos... Toca actualizar si aún está cargando."
                             } else {
-                                "Ningún instrumento cumple aún con volatilidad M30 activa dentro de tu presupuesto ($2–$10 FX / ≤$25 Cripto). Revisa la lista abajo."
+                                "Ningún instrumento cumple aún con volatilidad M30 activa dentro de tu presupuesto ($2–$10 FX / ≤$25 Cripto). Toca cualquier activo abajo para ver su gráfica."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     } else {
                         Text(
-                            text = "Instrumentos con subidas y bajadas activas en M1/M5/M15, confirmación M30 y costo de entrada favorable:",
+                            text = "Toca una moneda recomendada para abrir su ficha en vivo (oscilación activa M1/M5/M15/M30 + presupuesto favorable):",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            recommended.take(5).forEach { rec ->
-                                SemanticPill(
-                                    text = "${rec.xtbCode} · ${"%.2f".format(Locale.US, rec.dayRangePct)}% · ~$${"%.0f".format(Locale.US, rec.estimatedEntryUsd)}",
-                                    containerColor = EmeraldContainer.copy(alpha = 0.85f),
-                                    contentColor = EmeraldOnContainer
-                                )
+                            recommended.take(6).forEach { rec ->
+                                Surface(
+                                    onClick = { onOpenAsset(rec.symbol) },
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, EmeraldOnContainer.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("vol_rec_${rec.symbol}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${rec.xtbCode} · ${"%.2f".format(Locale.US, rec.dayRangePct)}% · ~$${"%.0f".format(Locale.US, rec.estimatedEntryUsd)}",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = EmeraldOnContainer
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Filled.ChevronRight,
+                                            contentDescription = "Abrir ${rec.xtbCode}",
+                                            tint = EmeraldOnContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -199,33 +225,38 @@ fun VolatilidadScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Divisas extendidas en tendencia larga (captura continua)",
+                            text = "Divisas extendidas en tendencia larga (toca para abrir curva)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         extFx.forEach { fx ->
                             val (bg, fg) = when (fx.trendSignal) {
-                                "ALCISTA" -> EmeraldContainer.copy(alpha = 0.65f) to EmeraldOnContainer
-                                "BAJISTA" -> CrimsonContainer.copy(alpha = 0.65f) to CrimsonOnContainer
+                                "ALCISTA" -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
+                                "BAJISTA" -> CrimsonContainer.copy(alpha = 0.7f) to CrimsonOnContainer
                                 else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
                             }
+                            val normalizedSym = normalizeExtendedSymbol(fx.ticker)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onOpenAsset(normalizedSym) }
+                                    .padding(vertical = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${fx.name} (${fx.ticker})",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        text = "${fx.name} ($normalizedSym)",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     val c3m = fx.change3mPct?.let { "${"%+.1f".format(Locale.US, it)}% (3M)" } ?: "—"
@@ -236,7 +267,18 @@ fun VolatilidadScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                SemanticPill(fx.trendSignal, bg, fg)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    SemanticPill(fx.trendSignal, bg, fg)
+                                    Icon(
+                                        imageVector = Icons.Filled.ChevronRight,
+                                        contentDescription = "Abrir $normalizedSym",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -249,47 +291,65 @@ fun VolatilidadScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
                         text = "Aún sin datos en este filtro. El radar toma datos de divisas y criptos automáticamente en cada corte.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(14.dp)
+                        modifier = Modifier.padding(16.dp)
                     )
                 }
             }
         } else {
             items(filtered, key = { it.symbol }) { item ->
-                VolatilityInstrumentCard(item = item)
+                VolatilityInstrumentCard(
+                    item = item,
+                    onClick = { onOpenAsset(item.symbol) }
+                )
             }
         }
     }
 }
 
+private fun normalizeExtendedSymbol(raw: String): String {
+    val clean = raw.uppercase().replace("=X", "").trim()
+    return when {
+        clean.contains("/") -> clean
+        clean.length == 6 -> "${clean.substring(0, 3)}/${clean.substring(3, 6)}"
+        else -> clean
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VolatilityInstrumentCard(item: DailyVolatilityItem) {
+private fun VolatilityInstrumentCard(
+    item: DailyVolatilityItem,
+    onClick: () -> Unit
+) {
     val (scoreBg, scoreFg) = when {
-        item.recommendedToStart -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
-        !item.withinBudget -> CrimsonContainer.copy(alpha = 0.65f) to CrimsonOnContainer
-        item.volatilityScore >= 50 -> AmberContainer.copy(alpha = 0.65f) to AmberOnContainer
+        item.recommendedToStart -> EmeraldContainer.copy(alpha = 0.75f) to EmeraldOnContainer
+        !item.withinBudget -> CrimsonContainer.copy(alpha = 0.7f) to CrimsonOnContainer
+        item.volatilityScore >= 50 -> AmberContainer.copy(alpha = 0.7f) to AmberOnContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("vol_card_${item.symbol}"),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
-            width = if (item.recommendedToStart) 1.25.dp else 0.75.dp,
-            color = if (item.recommendedToStart) EmeraldOnContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+            width = if (item.recommendedToStart) 1.25.dp else 0.85.dp,
+            color = if (item.recommendedToStart) EmeraldOnContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -308,11 +368,22 @@ private fun VolatilityInstrumentCard(item: DailyVolatilityItem) {
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                SemanticPill(
-                    text = "Vol. ${item.volatilityScore}/100",
-                    containerColor = scoreBg,
-                    contentColor = scoreFg
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SemanticPill(
+                        text = "Vol. ${item.volatilityScore}%",
+                        containerColor = scoreBg,
+                        contentColor = scoreFg
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = "Ver curva de ${item.displayName}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
 
             FlowRow(
@@ -326,18 +397,18 @@ private fun VolatilityInstrumentCard(item: DailyVolatilityItem) {
                 )
                 SemanticPill(
                     text = item.m30DirectionLabel,
-                    containerColor = if (item.m30Confirmed) CyanContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = if (item.m30Confirmed) CyanContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (item.m30Confirmed) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 SemanticPill(
                     text = if (item.withinBudget) "Entrada ~$${"%.0f".format(Locale.US, item.estimatedEntryUsd)} ✓" else "Entrada ~$${"%.0f".format(Locale.US, item.estimatedEntryUsd)} (alta)",
-                    containerColor = if (item.withinBudget) EmeraldContainer.copy(alpha = 0.55f) else CrimsonContainer.copy(alpha = 0.6f),
+                    containerColor = if (item.withinBudget) EmeraldContainer.copy(alpha = 0.65f) else CrimsonContainer.copy(alpha = 0.65f),
                     contentColor = if (item.withinBudget) EmeraldOnContainer else CrimsonOnContainer
                 )
             }
 
             Text(
-                text = item.recommendationReason,
+                text = "${item.recommendationReason} · Toca para abrir curva y niveles.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

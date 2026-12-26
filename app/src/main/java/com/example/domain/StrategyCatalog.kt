@@ -43,8 +43,8 @@ object StrategyCatalog {
         StrategyFamilyEntry(
             idCode = "#2",
             title = "Ruptura de máximos/mínimos",
-            mappingNote = "Componente de #1. Retiene prueba y enlace propio.",
-            category = "COMPONENTE",
+            mappingNote = "ACTIVA en paralelo junto a #1. Retiene prueba y enlace propio.",
+            category = "ACTIVA",
             horizon = "Rápida (+30 min)",
             acceptanceRule = "Cierre M5 fuera de nivel previo con contexto M15; en cripto exige 2 cierres M5 consecutivos.",
             forbiddenNote = "Reingreso dentro del rango invalida inmediatamente.",
@@ -53,8 +53,8 @@ object StrategyCatalog {
         StrategyFamilyEntry(
             idCode = "#11 / #7v",
             title = "Barrido de liquidez y giro",
-            mappingNote = "Equivalente a #11 histórico (#7 de vista). Componente de #1.",
-            category = "COMPONENTE",
+            mappingNote = "ACTIVA en paralelo (#11 histórico / #7 de vista).",
+            category = "ACTIVA",
             horizon = "Rápida (+30 min)",
             acceptanceRule = "Excursión fuera del extremo congelado seguida de recuperación cerrada dentro y vela M5 confirmando salida.",
             forbiddenNote = "Una mecha aislada describe precio, no prueba stops ejecutados.",
@@ -63,7 +63,7 @@ object StrategyCatalog {
         StrategyFamilyEntry(
             idCode = "#3",
             title = "Impulso y continuidad",
-            mappingNote = "Absorbe #7 original (Giro tras rebote), #9 (EMA50/RSI/ADX) y #10 (Envolvente/EMA200).",
+            mappingNote = "ACTIVA en paralelo: absorbe #7 original (Giro tras rebote), #9 (EMA50/ADX) y #10 (Envolvente/EMA200).",
             category = "ACTIVA",
             horizon = "Rápida (+30 min) · +8 min",
             acceptanceRule = "Primera M5 completa + 3 primeras M1 cerradas en la siguiente M5 (+8 min) con volumen comparable superior a la media.",
@@ -76,7 +76,7 @@ object StrategyCatalog {
             mappingNote = "ACTIVA en paralelo: sigue la tendencia de toda la jornada (30m–12h) + pisos ascendentes lentos tras rebote.",
             category = "ACTIVA",
             horizon = "Sesión completa (30m–12h)",
-            acceptanceRule = "Escalera de % desde apertura + M5/M15/H1 cerrados o 4 tramos M15 elevando suelo real sin mechas trampa.",
+            acceptanceRule = "Escalera de % desde apertura + M5/M15/H1 cerrados o 3–4 tramos M15 elevando suelo real sin mechas trampa.",
             forbiddenNote = "No cerrar como fallida a +30 min ni confundir una mecha con tendencia.",
             scientificRef = "Gao et al. (2018) · NYSE NY Fed SR246"
         ),
@@ -84,7 +84,7 @@ object StrategyCatalog {
             idCode = "#5",
             title = "Volatilidad zigzag",
             mappingNote = "ACTIVA en paralelo y protegida: blindada contra sustitución por RSI o squeeze (ERR-03 / ING-07).",
-            category = "PROTEGIDA",
+            category = "ACTIVA · PROTEGIDA",
             horizon = "Rápida (+30 min)",
             acceptanceRule = "Zigzag entre el MISMO piso y techo congelados: >=2 toques alternados y 2 cierres M5 avanzando dentro del valle.",
             forbiddenNote = "PROHIBIDO sustituir por RSI, estocástico, ATR o squeeze Bollinger/Keltner.",
@@ -93,10 +93,10 @@ object StrategyCatalog {
         StrategyFamilyEntry(
             idCode = "#6",
             title = "Divergencia",
-            mappingNote = "ACTIVA en paralelo y protegida: compara curvas M15 base 100 (ej. Bitcoin vs criptos y pares FX) y emite avisos en vivo.",
-            category = "PROTEGIDA",
+            mappingNote = "ACTIVA en paralelo y protegida: compara curvas M15 base 100 multi-ancla (BTC, ETH, EUR/USD, USD/JPY, USD/COP).",
+            category = "ACTIVA · PROTEGIDA",
             horizon = "Divergencia M15 (+30m / sesión)",
-            acceptanceRule = "Comparación geométrica base 100 de forma y sentido entre DOS curvas M15 sincronizadas sin huecos (incluye arrastre de Bitcoin).",
+            acceptanceRule = "Comparación geométrica base 100 de forma y sentido entre curvas M15 sincronizadas sin huecos (indica qué activo jalonea a cuál).",
             forbiddenNote = "PROHIBIDO exigir rezago, RSI o sustituir por squeeze. Hueco = no evaluable.",
             scientificRef = "Gatev et al. · Lo, Mamaysky y Wang (2000)"
         ),

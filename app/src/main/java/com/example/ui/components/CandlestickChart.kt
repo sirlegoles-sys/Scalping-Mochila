@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.ChartAnnotation
 import com.example.data.MarketBar
 import com.example.domain.M15CurveComparison
+import com.example.domain.SessionCalendar
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CyanLab
@@ -78,7 +79,10 @@ fun CandlestickChart(
 
     val bullColor = EmeraldPrimary
     val bearColor = CrimsonBlocked
-    val gridColor = SlateBorder.copy(alpha = 0.45f)
+    val chartBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val chartBorder = MaterialTheme.colorScheme.outlineVariant
+    val crosshairColor = MaterialTheme.colorScheme.onSurface
+    val gridColor = chartBorder.copy(alpha = 0.65f)
     val ceilingColor = AmberWarning.copy(alpha = 0.85f)
     val floorColor = CyanLab.copy(alpha = 0.85f)
     val invalidColor = CrimsonBlocked.copy(alpha = 0.9f)
@@ -98,8 +102,9 @@ fun CandlestickChart(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             val isBull = inspectedBar.close >= inspectedBar.open
+            val barCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(inspectedBar.closeTimeUtc)
             Text(
-                text = if (selectedBarIndex != null) "Vela #${selectedBarIndex!! + 1}" else "Última vela",
+                text = if (selectedBarIndex != null) "Vela #${selectedBarIndex!! + 1} ($barCot)" else "Última vela ($barCot)",
                 style = MaterialTheme.typography.labelSmall,
                 color = CyanLab
             )
@@ -119,8 +124,8 @@ fun CandlestickChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
-                .background(ObsidianBg, RoundedCornerShape(12.dp))
-                .border(1.dp, SlateBorder, RoundedCornerShape(12.dp))
+                .background(chartBg, RoundedCornerShape(12.dp))
+                .border(1.dp, chartBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 10.dp, vertical = 12.dp)
         ) {
             Canvas(
@@ -297,24 +302,39 @@ fun CandlestickChart(
                     val cx = stepX * (selIdx + 0.5f)
                     val cy = yForPrice(selBar.close)
                     drawLine(
-                        color = Color.White.copy(alpha = 0.55f),
+                        color = crosshairColor.copy(alpha = 0.55f),
                         start = Offset(cx, 0f),
                         end = Offset(cx, h),
                         strokeWidth = 1.5f
                     )
                     drawLine(
-                        color = Color.White.copy(alpha = 0.45f),
+                        color = crosshairColor.copy(alpha = 0.45f),
                         start = Offset(0f, cy),
                         end = Offset(w, cy),
                         strokeWidth = 1.5f
                     )
                     drawCircle(
-                        color = Color.White,
+                        color = crosshairColor,
                         radius = 5f,
                         center = Offset(cx, cy)
                     )
                 }
             }
+        }
+
+        // Colombia time (COT) X-axis strip below candlesticks
+        val firstCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.first().closeTimeUtc)
+        val midCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[bars.size / 2].closeTimeUtc)
+        val lastCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.last().closeTimeUtc)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp, start = 4.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(firstCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(midCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(lastCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
 
         // Clean wrapped numeric legend showing Aviso / Recoger / Quiebra / Máx / Mín
@@ -359,13 +379,16 @@ fun M15DualCurveChart(
     val maxV = allVals.maxOf { it }
     val range = (maxV - minV).takeIf { it > 0.0 } ?: 1.0
 
+    val dualBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val dualBorder = MaterialTheme.colorScheme.outlineVariant
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(120.dp)
-                .background(ObsidianBg, RoundedCornerShape(10.dp))
-                .border(1.dp, SlateBorder, RoundedCornerShape(10.dp))
+                .background(dualBg, RoundedCornerShape(10.dp))
+                .border(1.dp, dualBorder, RoundedCornerShape(10.dp))
                 .padding(10.dp)
         ) {
             Canvas(
@@ -382,7 +405,7 @@ fun M15DualCurveChart(
                 // Base 100 line
                 val y100 = yFor(100.0)
                 drawLine(
-                    color = SlateBorder,
+                    color = dualBorder,
                     start = Offset(0f, y100),
                     end = Offset(w, y100),
                     strokeWidth = 1.5f,

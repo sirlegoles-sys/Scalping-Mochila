@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.data.network.LocalNotifier
 import com.example.ui.ScalpingApp
-import com.example.ui.theme.ScalpingMochilaTheme
 
 class MainActivity : ComponentActivity() {
     private var pendingSignalId by mutableStateOf<String?>(null)
@@ -20,12 +19,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         pendingSignalId = intent?.getStringExtra(LocalNotifier.EXTRA_SIGNAL_ID)
         setContent {
-            ScalpingMochilaTheme(darkTheme = true) {
-                ScalpingApp(
-                    initialSignalIdFromNotification = pendingSignalId,
-                    onNotificationSignalConsumed = { pendingSignalId = null }
-                )
-            }
+            ScalpingApp(
+                initialSignalIdFromNotification = pendingSignalId,
+                onNotificationSignalConsumed = { pendingSignalId = null }
+            )
         }
     }
 

@@ -16,7 +16,9 @@ import java.util.TimeZone
  */
 object SessionCalendar {
     private val utcTz: TimeZone = TimeZone.getTimeZone("UTC")
-    private val cotTz: TimeZone = TimeZone.getTimeZone("America/Bogota")
+    private val cotTz: TimeZone = TimeZone.getTimeZone("America/Bogota").let { tz ->
+        if (tz.rawOffset == -5 * 3600 * 1000) tz else TimeZone.getTimeZone("GMT-05:00")
+    }
     private val nyTz: TimeZone = TimeZone.getTimeZone("America/New_York")
 
     fun parseUtcMillis(isoUtc: String): Long {
@@ -31,8 +33,15 @@ object SessionCalendar {
         return sdf.format(millis)
     }
 
+    /** Always formats in pure Colombia 12-hour time (UTC-5, no DST), e.g. "26/12 02:35 PM COT". */
     fun formatCotDisplay(millis: Long): String {
-        val sdf = SimpleDateFormat("dd/MM HH:mm 'COT'", Locale.US)
+        val sdf = SimpleDateFormat("dd/MM hh:mm a 'COT'", Locale.US)
+        sdf.timeZone = cotTz
+        return sdf.format(millis)
+    }
+
+    fun formatCotTimeOnly12h(millis: Long): String {
+        val sdf = SimpleDateFormat("hh:mm a 'COT'", Locale.US)
         sdf.timeZone = cotTz
         return sdf.format(millis)
     }
@@ -47,6 +56,12 @@ object SessionCalendar {
         formatCotDisplay(parseUtcMillis(isoUtc))
     } catch (_: Exception) {
         isoUtc
+    }
+
+    fun formatCotTimeOnlyFromUtcIso(isoUtc: String): String = try {
+        formatCotTimeOnly12h(parseUtcMillis(isoUtc))
+    } catch (_: Exception) {
+        ""
     }
 
     fun formatNyseDisplay(millis: Long): String {

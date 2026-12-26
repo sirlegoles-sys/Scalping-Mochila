@@ -586,8 +586,9 @@ class ParityFixturesTest {
         } + base.copy(signalId = "DUP1", symbol = "SYM12/USD", rankLive = 40)
         val top8 = com.example.domain.SignalConsolidator.selectTop8ViableUnique(
             folios = many,
-            liveFolioIds = many.map { it.signalId }.toSet()
-        ) { true }
+            liveFolioIds = many.map { it.signalId }.toSet(),
+            isViablePredicate = { true }
+        )
         assertEquals(8, top8.size)
         assertEquals("SYM12/USD", top8.first().symbol)
         assertEquals(62, top8.first().rankLive)
@@ -867,6 +868,271 @@ class ParityFixturesTest {
             )
         }
     }
+
+    @Test
+    fun compositeScorer_awards2To1CandleCadenceAndOutputsPercentageFormat() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 22, 9, 0)
+        // Build 15 M5 bars ending with a textbook 2:1 ALZA cadence in last 15m (2 strong green + 1 tiny red)
+        val prior = (0 until 12).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + i * 0.15
+            val c = o + 0.12
+            MarketBar(
+                symbol = "ETH/USD", basket = BasketBlock.CRYPTO_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = c + 0.03, low = o - 0.03, close = c, volume = 80.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val b1 = prior.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 12 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            open = 101.80, high = 102.45, low = 101.78, close = 102.40, volume = 150.0 // +0.60 big green
+        )
+        val b2 = b1.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            open = 102.40, high = 102.42, low = 102.25, close = 102.28, volume = 95.0  // -0.12 small red
+        )
+        val b3 = b2.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 15 * 300_000L),
+            open = 102.28, high = 102.98, low = 102.26, close = 102.92, volume = 175.0 // +0.64 big green
+        )
+        val all = prior + listOf(b1, b2, b3)
+        val trend = com.example.domain.IntradayTrendAnalyzer.analyze("ETH/USD", all, emptyList())
+        val report = com.example.domain.CompositeSignalScorer.score(
+            symbol = "ETH/USD",
+            direction = com.example.data.SignalDirection.LONG,
+            closedM5 = all,
+            trendSnapshot = trend,
+            riskReward = 2.1
+        )
+        assertTrue("Resumen debe usar % y nunca /100: ${report.summary}", report.summary.contains("%") && !report.summary.contains("/100"))
+        assertTrue("Cadencia 2:1 en 15m debe reconocerse: ${report.cadence2To1Label}", report.cadence2To1Label.contains("2:1") || report.cadence2To1Label.contains("3/3"))
+        assertTrue("Confluencia fuerte con cadencia 2:1 debe superar 70% (obtuvo ${report.totalScore}%)", report.totalScore >= 70)
+    }
+
+    @Test
+    fun riskGate_enforcesStrict80PercentNotificationThreshold() {
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first { it.signalId == "NY18-01" }.copy(
+            symbol = "EUR/USD",
+            basket = BasketBlock.TRAD_10,
+            direction = com.example.data.SignalDirection.LONG,
+            isActive = true,
+            annotation = com.example.data.ChartAnnotation(
+                floorPrice = 1.0970,
+                ceilingPrice = 1.1050,
+                entryRefPrice = 1.1000,
+                invalidationPrice = 1.0975,
+                anchorBarIndex = 0,
+                confirmationBarIndex = 0,
+                ruleSummary = "Test 80%",
+                levelsExplanation = "Test"
+            ),
+            bars = listOf(
+                MarketBar(
+                    symbol = "EUR/USD", basket = BasketBlock.TRAD_10, timeframe = Timeframe.M5,
+                    openTimeUtc = "2026-12-22T14:00:00Z", closeTimeUtc = "2026-12-22T14:05:00Z",
+                    open = 1.0988, high = 1.1002, low = 1.0986, close = 1.1000, volume = 100.0,
+                    isClosed = true, source = "YAHOO_FX_REF", ingestedAtUtc = "2026-12-22T14:05:02Z"
+                )
+            )
+        )
+        val eval72 = com.example.domain.RiskGate.assessViableSpot(base.copy(rankLive = 72, rankAtEmission = 72))
+        assertTrue("72% debe seguir siendo viable interno para archivo/efectividad", eval72.isViableSpot)
+        assertFalse("72% NO debe disparar notificación al celular (< 80%)", eval72.meetsNotificationThreshold)
+
+        val eval84 = com.example.domain.RiskGate.assessViableSpot(base.copy(rankLive = 84, rankAtEmission = 84))
+        assertTrue("84% debe ser viable y disparar notificación (≥ 80%)", eval84.isViableSpot && eval84.meetsNotificationThreshold)
+    }
+
+    @Test
+    fun signalConsolidator_excludesStale12HourOldAlertsFromLiveTop8() {
+        val nowMs = SessionCalendar.cotMillis(2026, 12, 22, 14, 0)
+        val freshMs = nowMs - 20 * 60_000L          // 20 min ago -> FRESH
+        val staleMs = nowMs - 14 * 60 * 60_000L     // 14 hours ago -> STALE!
+
+        val template = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            isActive = true,
+            outcomeLight = com.example.data.OutcomeTrafficLight.BLANCO
+        )
+        val freshBar = template.bars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(freshMs - 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(freshMs)
+        )
+        val staleBar = template.bars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(staleMs - 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(staleMs)
+        )
+        val freshFolio = template.copy(signalId = "LIVE-FRESH", symbol = "USD/JPY", engineId = 1, rankLive = 82, bars = listOf(freshBar))
+        val staleFolio = template.copy(signalId = "LIVE-STALE", symbol = "BTC/USD", engineId = 1, rankLive = 95, bars = listOf(staleBar))
+
+        val top8 = com.example.domain.SignalConsolidator.selectTop8ViableUnique(
+            folios = listOf(staleFolio, freshFolio),
+            liveFolioIds = setOf("LIVE-FRESH", "LIVE-STALE"),
+            isViablePredicate = { true },
+            nowMillis = nowMs
+        )
+
+        assertEquals(1, top8.size)
+        assertEquals("LIVE-FRESH", top8.first().signalId)
+    }
+
+    @Test
+    fun effectivenessVerifier_gradesGlobalDivisasCriptoAndPerAssetAgainst5UsdTarget() {
+        val t0 = SessionCalendar.cotMillis(2026, 12, 22, 10, 0)
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first()
+
+        // 1) USD/JPY LONG rapid signal -> hits target (+$10 est >= $5 USD) in 15 min -> ACIERTO
+        val jpyAnchor = MarketBar(
+            symbol = "USD/JPY", basket = BasketBlock.TRAD_10, timeframe = Timeframe.M5,
+            openTimeUtc = SessionCalendar.formatUtcIso(t0 - 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(t0),
+            open = 155.00, high = 155.12, low = 154.96, close = 155.10, volume = 0.0,
+            isClosed = true, source = "YAHOO_FX_REF", ingestedAtUtc = SessionCalendar.formatUtcIso(t0 + 2_000L)
+        )
+        val jpyFolio = base.copy(
+            signalId = "EFF-JPY", symbol = "USD/JPY", basket = BasketBlock.TRAD_10,
+            engineId = 1, direction = com.example.data.SignalDirection.LONG, rankLive = 85,
+            bars = listOf(jpyAnchor),
+            annotation = base.annotation.copy(entryRefPrice = 155.10, invalidationPrice = 154.70, ceilingPrice = 155.90, floorPrice = 154.70)
+        )
+        val jpyFollowUp = listOf(
+            // Modest genuine +0.11% move (~+$2.20 est, >= $0.50 USD minimum!) -> MUST grade as ACIERTO
+            jpyAnchor.copy(
+                openTimeUtc = SessionCalendar.formatUtcIso(t0),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t0 + 300_000L),
+                open = 155.10, high = 155.28, low = 155.05, close = 155.25
+            )
+        )
+
+        // 2) ETH/USD LONG signal -> hits invalidation immediately -> FALLO
+        val ethAnchor = jpyAnchor.copy(
+            symbol = "ETH/USD", basket = BasketBlock.CRYPTO_10,
+            open = 3000.0, high = 3005.0, low = 2995.0, close = 3000.0, volume = 100.0, source = "COINBASE_SPOT"
+        )
+        val ethFolio = base.copy(
+            signalId = "EFF-ETH", symbol = "ETH/USD", basket = BasketBlock.CRYPTO_10,
+            engineId = 1, direction = com.example.data.SignalDirection.LONG, rankLive = 81,
+            bars = listOf(ethAnchor),
+            annotation = base.annotation.copy(entryRefPrice = 3000.0, invalidationPrice = 2970.0, ceilingPrice = 3060.0, floorPrice = 2970.0)
+        )
+        val ethFollowUp = listOf(
+            ethAnchor.copy(
+                openTimeUtc = SessionCalendar.formatUtcIso(t0),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t0 + 300_000L),
+                open = 3000.0, high = 3002.0, low = 2960.0, close = 2965.0
+            )
+        )
+
+        assertEquals(0.50, com.example.domain.EffectivenessVerifierEngine.TARGET_UTILITY_USD, 0.001)
+        val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
+            folios = listOf(jpyFolio, ethFolio),
+            liveFolioIds = setOf("EFF-JPY", "EFF-ETH"),
+            barsBySymbol = mapOf(
+                "USD/JPY" to (listOf(jpyAnchor) + jpyFollowUp),
+                "ETH/USD" to (listOf(ethAnchor) + ethFollowUp)
+            ),
+            nowMillis = t0 + 900_000L
+        )
+        assertEquals(2, board.global.evaluatedCount)
+        assertEquals(1, board.global.hitsCount)
+        assertEquals(50.0, board.global.hitRatePct, 0.1)
+        assertEquals(100.0, board.forex.hitRatePct, 0.1)
+        assertEquals("USD/JPY", board.forex.bestInstrumentSymbol)
+        assertEquals(0.0, board.crypto.hitRatePct, 0.1)
+        assertEquals(2, board.perAsset.size)
+    }
+
+    @Test
+    fun strategyCatalog_hasAllStrategiesActiveAndZeroPausedOrLab() {
+        val families = com.example.domain.StrategyCatalog.allFamilies
+        assertTrue(families.isNotEmpty())
+        families.forEach { fam ->
+            assertTrue(
+                "Estrategia ${fam.idCode} debe estar ACTIVA (tiene: ${fam.category})",
+                fam.category.uppercase().contains("ACTIVA")
+            )
+            assertFalse(
+                "Estrategia ${fam.idCode} no debe estar en pausa ni solo laboratorio",
+                fam.category.uppercase().contains("PAUSA") || fam.category.uppercase().contains("LAB")
+            )
+        }
+    }
+
+    @Test
+    fun macroEventEngine_produces100PercentSpanishWeeklyVolatilityOutlook() {
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title>Federal Reserve evalúa Interest Rate y Inflation esta semana impactando al dólar en Colombia TRM</title>
+                <pubDate>Mon, 22 Dec 2026 12:00:00 GMT</pubDate>
+                <link>https://example.com/1</link>
+              </item>
+              <item>
+                <title>Bitcoin sube con fuerte impulso mientras el euro se fortalece</title>
+                <pubDate>Mon, 22 Dec 2026 13:00:00 GMT</pubDate>
+                <link>https://example.com/2</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Prueba ES", sampleXml, categoryTag = "Colombia")
+        assertEquals(2, parsed.size)
+        assertTrue(parsed.first().title.contains("Reserva Federal"))
+        assertTrue(parsed.first().title.contains("Inflación"))
+        assertFalse(parsed.first().title.contains("Federal Reserve"))
+
+        val snapshot = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-22T14:00:00Z", 0)
+        assertEquals(com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD, snapshot.level)
+        assertTrue(snapshot.weeklyWatchList.any { it.symbol == "USD/COP" })
+        assertTrue(snapshot.weeklyWatchList.any { it.symbol == "BTC/USD" })
+        assertTrue(snapshot.weeklyOutlookSummary.contains("Foco de volatilidad"))
+    }
+
+    @Test
+    fun colombiaClock_converts20UtcTo3PmColombiaTimeNever8Pm() {
+        // 20:00 UTC MUST render as 03:00 PM COT (Colombia UTC-5), NEVER 20:00 or 08:00 PM!
+        val cotDisplay = SessionCalendar.formatCotFromUtcIso("2026-12-26T20:00:00Z")
+        assertTrue("20:00 UTC debe convertirse a 03:00 PM COT (obtuvo: $cotDisplay)", cotDisplay.contains("03:00 PM COT"))
+        assertFalse("No debe mostrar horario UTC 20:00 ($cotDisplay)", cotDisplay.contains("20:00"))
+
+        val timeOnly = SessionCalendar.formatCotTimeOnlyFromUtcIso("2026-12-26T20:00:00Z")
+        assertEquals("03:00 PM COT", timeOnly)
+    }
+
+    @Test
+    fun macroEventEngine_convertsRssGmtPubDateToColombia12hTime() {
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title>El dólar en Colombia cierra estable ante expectativa de tasas</title>
+                <pubDate>Sat, 26 Dec 2026 20:00:00 GMT</pubDate>
+                <link>https://example.com/col</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Prueba COL", sampleXml, categoryTag = "Colombia")
+        assertEquals(1, parsed.size)
+        val pub = parsed.first().publishedRaw
+        assertTrue("La noticia RSS GMT 20:00 debe convertirse a 03:00 PM COT (obtuvo: $pub)", pub.contains("03:00 PM COT"))
+        assertFalse("No debe filtrarse GMT ni UTC en la fecha publicada ($pub)", pub.contains("GMT") || pub.contains("UTC"))
+    }
+
+    @Test
+    fun appThemeStyles_provideAtLeastThreeDistinctPersistedThemes() {
+        val styles = com.example.ui.theme.AppThemeStyle.entries
+        assertTrue("Debe haber al menos 3 estilos visuales seleccionables (actual: ${styles.size})", styles.size >= 3)
+        assertEquals(4, styles.size)
+        styles.forEach { style ->
+            assertEquals(style, com.example.ui.theme.AppThemeStyle.fromId(style.id))
+            assertTrue(style.label.isNotBlank())
+        }
+        assertEquals(com.example.ui.theme.AppThemeStyle.PASTEL_DIA, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
+    }
 }
+
+
 
 

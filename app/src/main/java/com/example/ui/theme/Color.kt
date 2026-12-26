@@ -2,39 +2,62 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Scalping Mochila — Quantitative Obsidian Terminal Palette
-val ObsidianBg = Color(0xFF080D14)
-val SlateSurface = Color(0xFF0F1722)
-val SlateCard = Color(0xFF151F2E)
-val SlateElevated = Color(0xFF1D2A3D)
-val SlateBorder = Color(0xFF28384F)
+// Scalping Mochila — Soft Airy Pastel Daylight Palette (High-Contrast Accessible)
+val ObsidianBg = Color(0xFFF4F7FB)         // Soft mist daylight canvas
+val SlateSurface = Color(0xFFFFFFFF)       // Clean pure card surface
+val SlateCard = Color(0xFFFFFFFF)          // Elevated crisp white card
+val SlateElevated = Color(0xFFEEF3FA)      // Soft lavender-mist tinted surface
+val SlateBorder = Color(0xFFD8E1EE)        // Subtle pastel border
 
-val EmeraldPrimary = Color(0xFF10B981)
-val EmeraldContainer = Color(0xFF064E3B)
-val EmeraldOnContainer = Color(0xFFA7F3D0)
+// Soft Pastel Mint / Sage Emerald (Positive / Viable / Alza)
+val EmeraldPrimary = Color(0xFF178B67)
+val EmeraldContainer = Color(0xFFDDF5EC)
+val EmeraldOnContainer = Color(0xFF0E5C43)
 
-val CyanLab = Color(0xFF38BDF8)
-val CyanContainer = Color(0xFF0C4A6E)
-val CyanOnContainer = Color(0xFFBAE6FD)
+// Soft Pastel Sky / Periwinkle (Info / Analysis / Comparator)
+val CyanLab = Color(0xFF3E6AE1)
+val CyanContainer = Color(0xFFE4ECFF)
+val CyanOnContainer = Color(0xFF2142A6)
 
-val AmberWarning = Color(0xFFF59E0B)
-val AmberContainer = Color(0xFF78350F)
-val AmberOnContainer = Color(0xFFFDE68A)
+// Soft Pastel Peach / Warm Amber (Caution / Follow-up)
+val AmberWarning = Color(0xFFD07A22)
+val AmberContainer = Color(0xFFFEF0DC)
+val AmberOnContainer = Color(0xFF8A4B08)
 
-val CrimsonBlocked = Color(0xFFEF4444)
-val CrimsonContainer = Color(0xFF7F1D1D)
-val CrimsonOnContainer = Color(0xFFFECACA)
+// Soft Pastel Coral / Rose (Invalidated / Baja / Risk)
+val CrimsonBlocked = Color(0xFFD44A64)
+val CrimsonContainer = Color(0xFFFDE6EB)
+val CrimsonOnContainer = Color(0xFF8F2238)
 
-val TextPrimary = Color(0xFFF1F5F9)
-val TextSecondary = Color(0xFF94A3B8)
-val TextMuted = Color(0xFF64748B)
-val SlateNeutral = Color(0xFFCBD5E1)
+// Crisp Slate Ink Typography
+val TextPrimary = Color(0xFF182234)
+val TextSecondary = Color(0xFF516078)
+val TextMuted = Color(0xFF7B8BA3)
+val SlateNeutral = Color(0xFF3A4960)
 
-// Light mode crisp institutional fallback
-val LightBg = Color(0xFFF8FAFC)
+// Additional Pastel Accents for Multi-Asset Comparator & Cards
+val PastelLavender = Color(0xFF7C6AE6)
+val PastelLavenderContainer = Color(0xFFEEEBFE)
+val PastelTeal = Color(0xFF1494A6)
+val PastelTealContainer = Color(0xFFDCF4F7)
+val PastelRose = Color(0xFFD95F87)
+val PastelRoseContainer = Color(0xFFFCE8F0)
+val PastelSage = Color(0xFF4B9E6D)
+val PastelSageContainer = Color(0xFFE3F5EA)
+
+// Light mode crisp institutional tokens (aligned with pastel system)
+val LightBg = Color(0xFFF4F7FB)
 val LightSurface = Color(0xFFFFFFFF)
-val LightCard = Color(0xFFF1F5F9)
-val LightBorder = Color(0xFFCBD5E1)
-val LightPrimary = Color(0xFF047857)
-val LightTextPrimary = Color(0xFF0F172A)
-val LightTextSecondary = Color(0xFF475569)
+val LightCard = Color(0xFFEEF3FA)
+val LightBorder = Color(0xFFD8E1EE)
+val LightPrimary = Color(0xFF3E6AE1)
+val LightTextPrimary = Color(0xFF182234)
+val LightTextSecondary = Color(0xFF516078)
+
+// Harmonious Soft Twilight Dark Fallback (if explicitly toggled)
+val TwilightBg = Color(0xFF121824)
+val TwilightSurface = Color(0xFF192233)
+val TwilightCard = Color(0xFF202B40)
+val TwilightBorder = Color(0xFF31405C)
+val TwilightTextPrimary = Color(0xFFF2F5FA)
+val TwilightTextSecondary = Color(0xFFAAB8CE)

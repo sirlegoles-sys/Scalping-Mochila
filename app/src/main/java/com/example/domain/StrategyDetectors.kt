@@ -641,15 +641,15 @@ object StrategyDetectors {
     /**
      * Motor #4b — Slow Rising-Floor / Falling-Ceiling Accumulation Trend ("Piso ascendente / Techo descendente"):
      * Catches gradual lateralized upward/downward grinds after a rebound (sube-baja-sube where each M15 body
-     * floor steps strictly higher and NEVER revisits the old negative/bottom floor!), even if daily opening %
-     * is still recovering from an earlier drop. Strictly body-based (zero wick traps) and requires 4 full M15
-     * blocks (60 min) so short 5-minute countertrend bounces NEVER trigger it!
+     * floor steps higher and NEVER revisits the old bottom floor!), even when daily opening % is still recovering.
+     * Supports 3 or 4 M15 blocks (45–60 min) so gradual trends are detected EARLY without false 5m bounce traps!
      */
     fun detectRisingFloorGrindTrend4b(closedM5: List<MarketBar>): EngineDetection? {
-        if (closedM5.size < 12 || closedM5.any { !it.isClosed }) return null
-        val window = closedM5.takeLast(12) // 4 exact M15 blocks = 60 min of gradual structure
+        if (closedM5.size < 9 || closedM5.any { !it.isClosed }) return null
+        val useFour = closedM5.size >= 12
+        val window = closedM5.takeLast(if (useFour) 12 else 9)
         val blocks = window.chunked(3).filter { it.size == 3 }
-        if (blocks.size < 4) return null
+        if (blocks.size < 3) return null
 
         val bodyLows = blocks.map { blk -> blk.minOf { minOf(it.open, it.close) } }
         val bodyHighs = blocks.map { blk -> blk.maxOf { maxOf(it.open, it.close) } }
@@ -664,36 +664,34 @@ object StrategyDetectors {
         if ((last.high - last.low) > avgRange * 2.4) return null // no climax spikes
 
         val isFx = last.basket == BasketBlock.TRAD_10
-        val minGrindPct = if (isFx) 0.06 else 0.14
-        val maxGrindPct = if (isFx) 0.85 else 2.40
+        val minGrindPct = if (isFx) 0.04 else 0.11
+        val maxGrindPct = if (isFx) 0.90 else 2.50
 
-        val riseFromFloorPct = if (bodyLows[0] > 0.0) (last.close - bodyLows[0]) / bodyLows[0] * 100.0 else 0.0
-        val dropFromCeilPct = if (bodyHighs[0] > 0.0) (bodyHighs[0] - last.close) / bodyHighs[0] * 100.0 else 0.0
+        val riseFromFloorPct = if (bodyLows.first() > 0.0) (last.close - bodyLows.first()) / bodyLows.first() * 100.0 else 0.0
+        val dropFromCeilPct = if (bodyHighs.first() > 0.0) (bodyHighs.first() - last.close) / bodyHighs.first() * 100.0 else 0.0
 
         val longWick = analyzeCandleWick(last, SignalDirection.LONG)
         val shortWick = analyzeCandleWick(last, SignalDirection.SHORT)
+        val n = blocks.size
 
-        // Rising floor: each M15 body floor steps higher, wicks stopped revisiting initial floor,
-        // latest M15 closed higher, and latest M5 confirms with a clean green body (no wick trap).
-        val risingFloor = bodyLows[1] >= bodyLows[0] &&
-            bodyLows[2] > bodyLows[1] &&
-            bodyLows[3] > bodyLows[2] &&
-            wickLows[3] > wickLows[0] &&
-            m15Closes[3] > m15Closes[2] &&
-            m15Closes[3] > m15Closes[0] &&
+        val stepLowsUp = (1 until n).all { i -> bodyLows[i] >= bodyLows[i - 1] } && bodyLows.last() > bodyLows.first()
+        val stepHighsDown = (1 until n).all { i -> bodyHighs[i] <= bodyHighs[i - 1] } && bodyHighs.last() < bodyHighs.first()
+
+        val risingFloor = stepLowsUp &&
+            wickLows.last() > wickLows.first() &&
+            m15Closes.last() > m15Closes[n - 2] &&
+            m15Closes.last() > m15Closes.first() &&
             riseFromFloorPct in minGrindPct..maxGrindPct &&
             !longWick.isWickTrap
 
-        // Falling ceiling (symmetric slow distribution)
-        val fallingCeiling = bodyHighs[1] <= bodyHighs[0] &&
-            bodyHighs[2] < bodyHighs[1] &&
-            bodyHighs[3] < bodyHighs[2] &&
-            wickHighs[3] < wickHighs[0] &&
-            m15Closes[3] < m15Closes[2] &&
-            m15Closes[3] < m15Closes[0] &&
+        val fallingCeiling = stepHighsDown &&
+            wickHighs.last() < wickHighs.first() &&
+            m15Closes.last() < m15Closes[n - 2] &&
+            m15Closes.last() < m15Closes.first() &&
             dropFromCeilPct in minGrindPct..maxGrindPct &&
             !shortWick.isWickTrap
 
+        val mins = blocks.size * 15
         return when {
             risingFloor -> EngineDetection(
                 engineId = 4,
@@ -704,8 +702,8 @@ object StrategyDetectors {
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
-                invalidationPrice = minOf(wickLows[1], wickLows[2]),
-                ruleSummary = "Tendencia a largo plazo (#4 Piso ascendente 60m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
+                invalidationPrice = wickLows.drop(1).minOf { it },
+                ruleSummary = "Tendencia a largo plazo (#4 Piso ascendente ${mins}m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
             )
             fallingCeiling -> EngineDetection(
                 engineId = 4,
@@ -716,8 +714,8 @@ object StrategyDetectors {
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
-                invalidationPrice = maxOf(wickHighs[1], wickHighs[2]),
-                ruleSummary = "Tendencia a largo plazo (#4 Techo descendente 60m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
+                invalidationPrice = wickHighs.drop(1).maxOf { it },
+                ruleSummary = "Tendencia a largo plazo (#4 Techo descendente ${mins}m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
             )
             else -> null
         }
@@ -1169,7 +1167,7 @@ object StrategyDetectors {
                 direction = dir,
                 sessionName = "${sessionEval.sessionLabel} · Vivo",
                 cotDisplayTime = cotLabel,
-                validityLabel = "Índice ${scoreReport.totalScore}/100 · Divergencia M15",
+                validityLabel = "Confluencia ${scoreReport.totalScore}% · Divergencia M15",
                 horizonLabel = "Divergencia M15 (+30m / sesión)",
                 rankLive = scoreReport.totalScore,
                 rankAtEmission = scoreReport.totalScore,
@@ -1283,10 +1281,14 @@ object StrategyDetectors {
                     val anchorRet = comp.normalizedSeriesA.last() - 100.0
                     val symRet = comp.normalizedSeriesB.last() - 100.0
                     val spreadPp = symRet - anchorRet
+                    val anchorShort = InstrumentCatalog.shortFullName(anchorSymbol)
+                    val symShort = InstrumentCatalog.shortFullName(sym)
                     val role = when {
-                        spreadPp >= 0.25 -> "LÍDER (+${String.format(Locale.US, "%.2f", spreadPp)} pp)"
-                        spreadPp <= -0.25 -> "REZAGADO (${String.format(Locale.US, "%.2f", spreadPp)} pp)"
-                        else -> "ALINEADO"
+                        spreadPp >= 0.25 && anchorRet >= 0.0 -> "$symShort lidera sobre $anchorShort (+${String.format(Locale.US, "%.2f", spreadPp)} pp)"
+                        spreadPp <= -0.25 && anchorRet <= 0.0 -> "$anchorShort jalonea a la baja a $symShort (${String.format(Locale.US, "%.2f", spreadPp)} pp)"
+                        spreadPp >= 0.25 -> "Divergencia alcista vs $anchorShort (+${String.format(Locale.US, "%.2f", spreadPp)} pp)"
+                        spreadPp <= -0.25 -> "Rezagado frente a $anchorShort (${String.format(Locale.US, "%.2f", spreadPp)} pp)"
+                        else -> "Alineado con $anchorShort"
                     }
                     BasketDivergenceRow(
                         symbol = sym,
@@ -1301,6 +1303,30 @@ object StrategyDetectors {
                     )
                 }
             }
+            .sortedByDescending { abs(it.spreadPp) }
+    }
+
+    /**
+     * Multi-anchor Motor #6 Divergence Matrix (Crypto + Divisas + Colombia):
+     * Evaluates BTC/USD + ETH/USD across Crypto AND EUR/USD + USD/JPY across Divisas (including USD/COP),
+     * showing explicitly WHICH anchor is pulling or diverging from WHICH asset!
+     */
+    fun analyzeMultiAnchorDivergenceM15(
+        cryptoM5BySymbol: Map<String, List<MarketBar>>,
+        fxM5BySymbol: Map<String, List<MarketBar>>
+    ): List<BasketDivergenceRow> {
+        val out = mutableListOf<BasketDivergenceRow>()
+        val cryptoAnchors = listOf("BTC/USD", "ETH/USD").filter { (cryptoM5BySymbol[it]?.size ?: 0) >= 12 }
+        cryptoAnchors.forEach { anchor ->
+            out.addAll(analyzeBasketDivergenceM15(cryptoM5BySymbol, anchorSymbol = anchor).take(6))
+        }
+        val fxAnchors = listOf("EUR/USD", "USD/JPY", "GBP/USD").filter { (fxM5BySymbol[it]?.size ?: 0) >= 12 }
+        fxAnchors.forEach { anchor ->
+            out.addAll(analyzeBasketDivergenceM15(fxM5BySymbol, anchorSymbol = anchor).take(6))
+        }
+        return out
+            .filter { it.roleLabel != "NO EVALUABLE" }
+            .distinctBy { "${it.anchorSymbol}_${it.symbol}" }
             .sortedByDescending { abs(it.spreadPp) }
     }
 
@@ -1520,7 +1546,7 @@ object StrategyDetectors {
                 validityLabel = if (episode.state == GovernanceState.BLOQUEA) {
                     "Bloqueado (${episode.reasonCode})"
                 } else {
-                    "Índice ${scoreReport.totalScore}/100 · Activo"
+                    "Confluencia ${scoreReport.totalScore}% · Activo"
                 },
                 horizonLabel = if (detection.engineId == 4) "Largo plazo intradía (30m–12h)" else "Rápida (+30 min)",
                 rankLive = scoreReport.totalScore,

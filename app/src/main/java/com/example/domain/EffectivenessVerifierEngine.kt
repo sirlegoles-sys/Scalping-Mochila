@@ -1,0 +1,303 @@
+package com.example.domain
+
+import com.example.data.BasketBlock
+import com.example.data.MarketBar
+import com.example.data.OutcomeTrafficLight
+import com.example.data.SignalDirection
+import com.example.data.SignalFolio
+import java.util.Locale
+import kotlin.math.abs
+
+enum class EffectivenessVerdict(val label: String) {
+    ACIERTO_5_USD("Cumplió (≥ $0.50 est.)"),
+    FALLO("Fallida / Invalidada"),
+    EN_CURSO("En curso (evaluando)")
+}
+
+data class VerifiedSignalRecord(
+    val signalId: String,
+    val symbol: String,
+    val displayName: String,
+    val isFx: Boolean,
+    val strategyName: String,
+    val direction: SignalDirection,
+    val cotTime: String,
+    val scorePct: Int,
+    val horizonTypeLabel: String, // "Rápida (30–45m)" or "Largo plazo (8–12h)"
+    val elapsedMinutes: Int,
+    val entryPrice: Double,
+    val targetPrice: Double,
+    val invalidationPrice: Double,
+    val peakUtilityUsd: Double,
+    val verdict: EffectivenessVerdict,
+    val detail: String
+)
+
+data class AssetEffectivenessRow(
+    val symbol: String,
+    val displayName: String,
+    val isFx: Boolean,
+    val totalSignals: Int,
+    val evaluatedCount: Int,
+    val hitsCount: Int,
+    val failsCount: Int,
+    val pendingCount: Int,
+    val hitRatePct: Double, // 0.0..100.0
+    val avgPeakUtilityUsd: Double,
+    val records: List<VerifiedSignalRecord>
+)
+
+data class CategoryEffectivenessSummary(
+    val title: String,
+    val totalSignals: Int,
+    val evaluatedCount: Int,
+    val hitsCount: Int,
+    val failsCount: Int,
+    val pendingCount: Int,
+    val hitRatePct: Double,
+    val bestInstrumentSymbol: String?,
+    val bestInstrumentLabel: String
+)
+
+data class EffectivenessSummaryBoard(
+    val global: CategoryEffectivenessSummary,
+    val forex: CategoryEffectivenessSummary,
+    val crypto: CategoryEffectivenessSummary,
+    val perAsset: List<AssetEffectivenessRow>,
+    val updatedAtCot: String
+)
+
+/**
+ * Continuous Real Effectiveness Verifier ("Radar Verificador de Efectividad"):
+ * Evaluates every recorded viability (both notified >=80% and archived 52–79%) against actual closed
+ * subsequent M5 market bars using Juan's two explicit horizons:
+ * - Rapid strategies: 30m / 40m / 45m check window (did estimated utility reach >= $0.50 USD before invalidation?).
+ * - Long-term session trends (#4): 8h–12h window (did estimated utility reach >= $0.50 USD before invalidation?).
+ * Produces Global, Divisas, Cripto, and Per-Instrument hit-rate tables & weighted chart rankings.
+ */
+object EffectivenessVerifierEngine {
+
+    const val TARGET_UTILITY_USD = 0.50
+    const val RAPID_WINDOW_MIN = 45
+    const val LONG_TERM_WINDOW_MIN = 720 // 12h
+
+    fun evaluateBoard(
+        folios: List<SignalFolio>,
+        liveFolioIds: Set<String>,
+        barsBySymbol: Map<String, List<MarketBar>>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): EffectivenessSummaryBoard {
+        // Focus on live captured folios when present; if brand new install, include all available folios so screen is informative
+        val targetFolios = folios.filter { liveFolioIds.contains(it.signalId) }.ifEmpty { folios }
+
+        val records = targetFolios.map { folio ->
+            evaluateSingleFolio(folio, barsBySymbol[folio.symbol].orEmpty())
+        }
+
+        val perAsset = records
+            .groupBy { it.symbol }
+            .map { (sym, list) ->
+                val hits = list.count { it.verdict == EffectivenessVerdict.ACIERTO_5_USD }
+                val fails = list.count { it.verdict == EffectivenessVerdict.FALLO }
+                val pending = list.count { it.verdict == EffectivenessVerdict.EN_CURSO }
+                val evalCount = hits + fails
+                val rate = if (evalCount > 0) (hits.toDouble() / evalCount * 100.0) else 0.0
+                val avgUtil = list.map { it.peakUtilityUsd }.average().takeIf { !it.isNaN() } ?: 0.0
+                val sortedList = list.sortedByDescending { it.cotTime }
+                AssetEffectivenessRow(
+                    symbol = sym,
+                    displayName = InstrumentCatalog.shortFullName(sym),
+                    isFx = list.first().isFx,
+                    totalSignals = list.size,
+                    evaluatedCount = evalCount,
+                    hitsCount = hits,
+                    failsCount = fails,
+                    pendingCount = pending,
+                    hitRatePct = rate,
+                    avgPeakUtilityUsd = avgUtil,
+                    records = sortedList
+                )
+            }
+            .sortedWith(
+                compareByDescending<AssetEffectivenessRow> { it.evaluatedCount > 0 }
+                    .thenByDescending { it.hitRatePct }
+                    .thenByDescending { it.hitsCount }
+                    .thenByDescending { it.totalSignals }
+            )
+
+        val globalSummary = buildCategorySummary("General Total (Todos los activos)", perAsset)
+        val fxSummary = buildCategorySummary("General Divisas (FX + Colombia)", perAsset.filter { it.isFx })
+        val cryptoSummary = buildCategorySummary("General Cripto", perAsset.filter { !it.isFx })
+
+        return EffectivenessSummaryBoard(
+            global = globalSummary,
+            forex = fxSummary,
+            crypto = cryptoSummary,
+            perAsset = perAsset,
+            updatedAtCot = SessionCalendar.formatCotDisplay(nowMillis)
+        )
+    }
+
+    fun evaluateSingleFolio(
+        folio: SignalFolio,
+        storedBars: List<MarketBar>
+    ): VerifiedSignalRecord {
+        val meta = InstrumentCatalog.metaFor(folio.symbol)
+        val isFx = folio.basket == BasketBlock.TRAD_10 || meta.basket == BasketBlock.TRAD_10
+        val isLongTerm = folio.engineId == 4
+        val windowMin = if (isLongTerm) LONG_TERM_WINDOW_MIN else RAPID_WINDOW_MIN
+        val horizonLabel = if (isLongTerm) "Largo plazo (8–12h)" else "Rápida (30–45m)"
+
+        val viableEval = RiskGate.assessViableSpot(folio)
+        val entry = folio.annotation.entryRefPrice
+        val inv = folio.annotation.invalidationPrice
+        val target = viableEval.takeProfitRef
+        val stopDist = abs(entry - inv).coerceAtLeast(1e-9)
+        val estCostUsd = viableEval.estimatedCostUsd.coerceIn(if (isFx) 2.0 else 5.0, if (isFx) 10.0 else 25.0)
+
+        // Gather subsequent closed M5 bars after anchor bar
+        val anchorUtc = folio.bars.lastOrNull()?.closeTimeUtc
+        val anchorMs = anchorUtc?.let { runCatching { SessionCalendar.parseUtcMillis(it) }.getOrNull() }
+        val subsequent = if (anchorMs != null) {
+            storedBars
+                .filter { it.isClosed }
+                .sortedBy { it.openTimeUtc }
+                .filter { bar ->
+                    val bMs = runCatching { SessionCalendar.parseUtcMillis(bar.closeTimeUtc) }.getOrNull() ?: 0L
+                    bMs > anchorMs && (bMs - anchorMs) <= windowMin * 60_000L
+                }
+        } else {
+            emptyList()
+        }
+
+        val elapsedMin = subsequent.size * 5
+        var maxFavDist = 0.0
+        var hitTargetFirst = false
+        var hitInvFirst = false
+
+        for (bar in subsequent) {
+            val favDist = when (folio.direction) {
+                SignalDirection.LONG -> (bar.high - entry).coerceAtLeast(0.0)
+                SignalDirection.SHORT -> (entry - bar.low).coerceAtLeast(0.0)
+                SignalDirection.NEUTRAL -> 0.0
+            }
+            if (favDist > maxFavDist) maxFavDist = favDist
+
+            val reachedInv = when (folio.direction) {
+                SignalDirection.LONG -> bar.low <= inv
+                SignalDirection.SHORT -> bar.high >= inv
+                SignalDirection.NEUTRAL -> false
+            }
+            val utilAtBar = (favDist / stopDist) * estCostUsd
+            val favPct = if (entry > 0.0) favDist / entry else 0.0
+            val minRealMovePct = if (isFx) 0.0005 else 0.0020 // >=0.05% FX / >=0.20% Crypto to ignore spread flicker
+            val reachedTargetOrMin = (utilAtBar >= TARGET_UTILITY_USD && favPct >= minRealMovePct) || when (folio.direction) {
+                SignalDirection.LONG -> bar.high >= target
+                SignalDirection.SHORT -> bar.low <= target
+                SignalDirection.NEUTRAL -> false
+            }
+
+            if (reachedInv && !reachedTargetOrMin) {
+                hitInvFirst = true
+                break
+            } else if (reachedTargetOrMin && !reachedInv) {
+                hitTargetFirst = true
+                break
+            } else if (reachedTargetOrMin && reachedInv) {
+                // Conservative: if both touched inside same M5 bar, count as invalidated
+                hitInvFirst = true
+                break
+            }
+        }
+
+        val peakUtilityUsd = if (subsequent.isNotEmpty()) {
+            ((maxFavDist / stopDist) * estCostUsd).coerceAtMost(estCostUsd * 6.0)
+        } else {
+            when (folio.outcomeLight) {
+                OutcomeTrafficLight.VERDE -> maxOf(TARGET_UTILITY_USD, viableEval.estimatedProfitUsd)
+                OutcomeTrafficLight.AMARILLO -> TARGET_UTILITY_USD * 0.6
+                else -> 0.0
+            }
+        }
+
+        val verdict = when {
+            hitTargetFirst -> EffectivenessVerdict.ACIERTO_5_USD
+            hitInvFirst -> EffectivenessVerdict.FALLO
+            subsequent.isNotEmpty() && elapsedMin >= windowMin -> {
+                if (peakUtilityUsd >= TARGET_UTILITY_USD) EffectivenessVerdict.ACIERTO_5_USD else EffectivenessVerdict.FALLO
+            }
+            // Fallback to stored HorizonVerifier outcomeLight if bars were pruned or reference folio
+            folio.outcomeLight == OutcomeTrafficLight.VERDE -> EffectivenessVerdict.ACIERTO_5_USD
+            folio.outcomeLight == OutcomeTrafficLight.ROJO -> EffectivenessVerdict.FALLO
+            else -> EffectivenessVerdict.EN_CURSO
+        }
+
+        val detail = when (verdict) {
+            EffectivenessVerdict.ACIERTO_5_USD ->
+                "Cumplió meta (≥ $0.50): utilidad pico est. +$${"%.2f".format(Locale.US, peakUtilityUsd)} en ${if (elapsedMin > 0) "${elapsedMin}m" else "ventana"} ($horizonLabel)."
+            EffectivenessVerdict.FALLO ->
+                "Falló antes de +$0.50 USD (pico est. +$${"%.2f".format(Locale.US, peakUtilityUsd)} · ${if (elapsedMin > 0) "${elapsedMin}m" else "verificada"})."
+            EffectivenessVerdict.EN_CURSO ->
+                "En seguimiento (${elapsedMin}m / ${windowMin}m · avance est. +$${"%.2f".format(Locale.US, peakUtilityUsd)})."
+        }
+
+        return VerifiedSignalRecord(
+            signalId = folio.signalId,
+            symbol = folio.symbol,
+            displayName = InstrumentCatalog.shortFullName(folio.symbol),
+            isFx = isFx,
+            strategyName = folio.strategyName,
+            direction = folio.direction,
+            cotTime = folio.cotDisplayTime,
+            scorePct = viableEval.scorePct,
+            horizonTypeLabel = horizonLabel,
+            elapsedMinutes = elapsedMin,
+            entryPrice = entry,
+            targetPrice = target,
+            invalidationPrice = inv,
+            peakUtilityUsd = peakUtilityUsd,
+            verdict = verdict,
+            detail = detail
+        )
+    }
+
+    private fun buildCategorySummary(
+        title: String,
+        rows: List<AssetEffectivenessRow>
+    ): CategoryEffectivenessSummary {
+        val total = rows.sumOf { it.totalSignals }
+        val hits = rows.sumOf { it.hitsCount }
+        val fails = rows.sumOf { it.failsCount }
+        val pending = rows.sumOf { it.pendingCount }
+        val evaluated = hits + fails
+        val rate = if (evaluated > 0) (hits.toDouble() / evaluated * 100.0) else 0.0
+        val best = rows
+            .filter { it.evaluatedCount > 0 }
+            .maxWithOrNull(
+                compareBy<AssetEffectivenessRow> { it.hitRatePct }
+                    .thenBy { it.hitsCount }
+                    .thenBy { it.avgPeakUtilityUsd }
+            )
+            ?: rows.firstOrNull()
+
+        val bestLabel = if (best != null && best.evaluatedCount > 0) {
+            "${best.displayName} (${"%.0f".format(Locale.US, best.hitRatePct)}% · ${best.hitsCount}/${best.evaluatedCount})"
+        } else if (best != null) {
+            "${best.displayName} (en evaluación)"
+        } else {
+            "Sin señales aún"
+        }
+
+        return CategoryEffectivenessSummary(
+            title = title,
+            totalSignals = total,
+            evaluatedCount = evaluated,
+            hitsCount = hits,
+            failsCount = fails,
+            pendingCount = pending,
+            hitRatePct = rate,
+            bestInstrumentSymbol = best?.symbol,
+            bestInstrumentLabel = bestLabel
+        )
+    }
+}

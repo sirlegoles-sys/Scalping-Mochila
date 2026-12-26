@@ -505,7 +505,7 @@ fun FinancialJournalSection(
                                             color = if (row.isDuplicate) AmberOnContainer else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${row.entry.timestampUtc} · key=${row.dedupeKey}",
+                                            text = "${SessionCalendar.formatCotFromUtcIso(row.entry.timestampUtc)} · clave=${row.dedupeKey}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

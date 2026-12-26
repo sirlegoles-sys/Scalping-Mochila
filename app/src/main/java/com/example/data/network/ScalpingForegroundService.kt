@@ -111,10 +111,10 @@ class ScalpingForegroundService : Service() {
                             enabledWindows = enabledWindows
                         )
                         updateStatusNotification(
-                            "Cada ${intervalSec}s · Cripto ${summary.cryptoOk} OK · ${summary.newAlertsAccepted} mensajes"
+                            "Cada ${intervalSec}s · Cripto ${summary.cryptoOk} · Divisas activas · ${summary.newAlertsAccepted} avisos ≥80%"
                         )
                     } catch (_: Exception) {
-                        updateStatusNotification("Reintentando escaneo en ${intervalSec}s (sin conexión)...")
+                        updateStatusNotification("Reintentando escaneo en ${intervalSec}s (reconectando)...")
                     }
 
                     delay(intervalSec * 1000L)

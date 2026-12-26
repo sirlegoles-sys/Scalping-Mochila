@@ -314,8 +314,16 @@ private fun OutboxRowCard(entry: OutboxEntity) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
+                val statusLabel = when {
+                    entry.shownInAndroid -> "MOSTRADO"
+                    entry.status == "SENT" -> "ENVIADO"
+                    entry.status == "FAILED" -> "ERROR"
+                    entry.status == "SUPPRESSED" -> "SUPRIMIDO"
+                    entry.status == "PENDING" -> "PENDIENTE"
+                    else -> entry.status
+                }
                 SemanticPill(
-                    text = if (entry.shownInAndroid) "SHOWN" else entry.status,
+                    text = statusLabel,
                     containerColor = containerColor,
                     contentColor = contentColor
                 )
@@ -326,7 +334,7 @@ private fun OutboxRowCard(entry: OutboxEntity) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Folio: ${entry.signalId} · ${entry.createdAtUtc}",
+                text = "Folio: ${entry.signalId} · ${com.example.domain.SessionCalendar.formatCotFromUtcIso(entry.createdAtUtc)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

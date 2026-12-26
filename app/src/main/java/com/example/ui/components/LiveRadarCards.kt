@@ -1,24 +1,37 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.BasketDivergenceRow
+import com.example.domain.InstrumentCatalog
 import com.example.domain.IntradayTrendSnapshot
+import com.example.domain.MacroRiskLevel
+import com.example.domain.MacroRiskSnapshot
 import com.example.domain.Motor5Diagnostic
 import com.example.domain.TrendBias
 import com.example.ui.theme.AmberContainer
@@ -35,17 +48,18 @@ import java.util.Locale
 @Composable
 fun IntradayTrendBoardCard(
     snapshots: List<IntradayTrendSnapshot>,
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -54,51 +68,71 @@ fun IntradayTrendBoardCard(
             ) {
                 Text(
                     text = "Tendencia viva · % desde apertura",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
                     text = "M1 · M2 · M5 · M15 · H1",
-                    containerColor = CyanContainer.copy(alpha = 0.55f),
+                    containerColor = CyanContainer.copy(alpha = 0.7f),
                     contentColor = CyanOnContainer
                 )
             }
             Text(
-                text = "Confrontación real de cuerpos M5/M15/H1 + escalera de % desde apertura (sin dejarse engañar por mechas).",
+                text = "Confrontación real de cuerpos M5/M15/H1 + escalera de % desde apertura (sin mechas falsas). Toca cualquier instrumento para abrir su ficha en vivo.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (snapshots.isEmpty()) {
                 Text(
-                    text = "Esperando el primer escaneo rápido de criptos en vivo...",
+                    text = "Esperando el primer escaneo rápido de divisas y criptos en vivo...",
                     style = MaterialTheme.typography.bodySmall,
                     color = AmberOnContainer
                 )
             } else {
-                snapshots.take(10).forEachIndexed { idx, snap ->
+                snapshots.take(16).forEachIndexed { idx, snap ->
                     if (idx > 0) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     val (bg, fg) = when (snap.overallBias) {
-                        TrendBias.ALCISTA -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
-                        TrendBias.BAJISTA -> CrimsonContainer.copy(alpha = 0.6f) to CrimsonOnContainer
+                        TrendBias.ALCISTA -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
+                        TrendBias.BAJISTA -> CrimsonContainer.copy(alpha = 0.7f) to CrimsonOnContainer
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     val retSign = if (snap.openReturnPct >= 0.0) "+" else ""
                     val retText = "$retSign${String.format(Locale.US, "%.2f", snap.openReturnPct)}%"
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { onOpenAsset(snap.symbol) }
+                            .padding(vertical = 4.dp)
+                            .testTag("trend_row_${snap.symbol}"),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${snap.symbol}  ·  $retText",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "${InstrumentCatalog.displayName(snap.symbol)}  ·  $retText",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
                             )
-                            SemanticPill(snap.alignmentLabel, bg, fg)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SemanticPill(snap.alignmentLabel, bg, fg)
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Ver curva ${snap.symbol}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -164,17 +198,18 @@ private fun biasColor(bias: TrendBias) = when (bias) {
 @Composable
 fun Motor5RangeDiagnosticCard(
     diagnostics: List<Motor5Diagnostic>,
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -182,18 +217,18 @@ fun Motor5RangeDiagnosticCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Motor #5 vivo · Rango/Zigzag",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Volatilidad zigzag (#5)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
                     text = "ACTIVO · SIN RSI",
-                    containerColor = AmberContainer.copy(alpha = 0.6f),
+                    containerColor = AmberContainer.copy(alpha = 0.75f),
                     contentColor = AmberOnContainer
                 )
             }
             Text(
-                text = "«Protegido» significa blindado contra sustituirlo por RSI/squeeze, NO apagado. Aquí ves en tiempo real qué activos están en valle/doble toque.",
+                text = "Motor protegido (sin RSI ni squeeze) corriendo en paralelo. Toca cualquier instrumento para ver su canal piso/techo en vivo.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -204,22 +239,46 @@ fun Motor5RangeDiagnosticCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                diagnostics.take(10).forEachIndexed { idx, d ->
+                diagnostics.take(12).forEachIndexed { idx, d ->
                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val (bg, fg) = when (d.status) {
-                        "ACTIVO" -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
-                        "EN_FORMACION" -> AmberContainer.copy(alpha = 0.55f) to AmberOnContainer
-                        "RUPTURA_FUERA" -> CyanContainer.copy(alpha = 0.55f) to CyanOnContainer
+                        "ACTIVO" -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
+                        "EN_FORMACION" -> AmberContainer.copy(alpha = 0.7f) to AmberOnContainer
+                        "RUPTURA_FUERA" -> CyanContainer.copy(alpha = 0.7f) to CyanOnContainer
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { onOpenAsset(d.symbol) }
+                            .padding(vertical = 4.dp)
+                            .testTag("motor5_row_${d.symbol}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(d.symbol, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            SemanticPill(d.status, bg, fg)
+                            Text(
+                                text = InstrumentCatalog.displayName(d.symbol),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SemanticPill(d.status.replace('_', ' '), bg, fg)
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Ver curva ${d.symbol}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                         Text(d.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -232,17 +291,18 @@ fun Motor5RangeDiagnosticCard(
 @Composable
 fun BasketDivergenceMatrixCard(
     rows: List<BasketDivergenceRow>,
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -250,48 +310,80 @@ fun BasketDivergenceMatrixCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Motor #6 · Fuerza/Divergencia M15",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Divergencia Multi-Ancla (#6)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
                     text = "BASE 100 · ACTIVO",
-                    containerColor = CyanContainer.copy(alpha = 0.55f),
+                    containerColor = CyanContainer.copy(alpha = 0.75f),
                     contentColor = CyanOnContainer
                 )
             }
             Text(
-                text = "Superpone curvas M15 cerradas (base 100) contra el ancla (BTC/USD en cripto; misma fórmula para USD en divisas cuando exista feed M5 FX). Cero RSI/rezago/squeeze.",
+                text = "Cruza múltiples anclas en tiempo real: Cripto (BTC/USD, ETH/USD) y Divisas (EUR/USD, USD/JPY, GBP/USD, USD/COP). Muestra quién jalonea o se rezaga frente a cada ancla. Toca cualquier par para abrir su curva.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (rows.isEmpty()) {
                 Text(
-                    text = "Se calcula en automático tras el escaneo rápido con >= 12 velas M5 cerradas sincronizadas.",
+                    text = "Se calcula automáticamente tras el escaneo rápido con velas M15 cerradas sincronizadas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                rows.take(10).forEachIndexed { idx, row ->
+                rows.take(14).forEachIndexed { idx, row ->
                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val (bg, fg) = when {
-                        row.roleLabel.startsWith("LÍDER") -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
-                        row.roleLabel.startsWith("REZAGADO") -> CrimsonContainer.copy(alpha = 0.55f) to CrimsonOnContainer
+                        row.roleLabel.contains("LÍDER", ignoreCase = true) || row.roleLabel.contains("JALONEA", ignoreCase = true) ->
+                            EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
+                        row.roleLabel.contains("REZAGADO", ignoreCase = true) || row.roleLabel.contains("DIVERG", ignoreCase = true) ->
+                            CrimsonContainer.copy(alpha = 0.7f) to CrimsonOnContainer
                         else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val pullSummary = when {
+                        row.spreadPp > 0.08 -> "${row.symbol} jalonea por encima de ${row.anchorSymbol} (${"%+.2f".format(Locale.US, row.spreadPp)}pp)"
+                        row.spreadPp < -0.08 -> "${row.anchorSymbol} jalonea y ${row.symbol} va rezagado (${"%+.2f".format(Locale.US, row.spreadPp)}pp)"
+                        else -> "${row.symbol} avanza alineado con ${row.anchorSymbol} (${"%+.2f".format(Locale.US, row.spreadPp)}pp)"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { onOpenAsset(row.symbol) }
+                            .padding(vertical = 4.dp)
+                            .testTag("div_row_${row.symbol}_${row.anchorSymbol}"),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${row.symbol} vs ${row.anchorSymbol.substringBefore("/")}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "${row.symbol} vs ${row.anchorSymbol}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
                             )
-                            SemanticPill(row.roleLabel, bg, fg)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SemanticPill(row.roleLabel, bg, fg)
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Ver curva ${row.symbol}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
+                        Text(
+                            text = pullSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Text(
                             text = "${row.commonM15Bars} M15 comunes · concordancia ${String.format(Locale.US, "%.0f", row.concordancePct)}% · similitud ${String.format(Locale.US, "%.2f", row.cosineSimilarity)}",
                             style = MaterialTheme.typography.labelSmall,
@@ -306,57 +398,155 @@ fun BasketDivergenceMatrixCard(
 
 @Composable
 fun MacroCatalystsCard(
-    snapshot: com.example.domain.MacroRiskSnapshot?,
+    snapshot: MacroRiskSnapshot?,
+    onOpenAsset: (String) -> Unit = {},
+    onRefreshMacro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Motor #15 · Macro FED/BCE",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                val level = snapshot?.level ?: com.example.domain.MacroRiskLevel.SIN_FEED
-                val (bg, fg) = when (level) {
-                    com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD -> CrimsonContainer.copy(alpha = 0.65f) to CrimsonOnContainer
-                    com.example.domain.MacroRiskLevel.ATENCION -> AmberContainer.copy(alpha = 0.6f) to AmberOnContainer
-                    com.example.domain.MacroRiskLevel.CALMA -> EmeraldContainer.copy(alpha = 0.55f) to EmeraldOnContainer
-                    com.example.domain.MacroRiskLevel.SIN_FEED -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                SemanticPill(level.label, bg, fg)
-            }
-            Text(
-                text = snapshot?.note ?: "Consultando comunicados oficiales FED y BCE cada 15 min (sin inventar noticias).",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            snapshot?.headlines?.take(4)?.forEach { h ->
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${h.source} · ${h.title}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Noticias y Volatilidad Semanal (#15)",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (h.matchedKeywords.isNotEmpty() || h.publishedRaw.isNotBlank()) {
+                    Text(
+                        text = "100% español · FED/BCE, Divisas, Cripto y Colombia (TRM/BanRep/Clima)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onRefreshMacro,
+                    modifier = Modifier.testTag("btn_refresh_macro_card")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Actualizar noticias en español",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            val level = snapshot?.level ?: MacroRiskLevel.SIN_FEED
+            val (bg, fg) = when (level) {
+                MacroRiskLevel.ALTA_VOLATILIDAD -> CrimsonContainer.copy(alpha = 0.75f) to CrimsonOnContainer
+                MacroRiskLevel.ATENCION -> AmberContainer.copy(alpha = 0.75f) to AmberOnContainer
+                MacroRiskLevel.CALMA -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
+                MacroRiskLevel.SIN_FEED -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            SemanticPill(level.label, bg, fg)
+
+            Text(
+                text = snapshot?.weeklyOutlookSummary?.takeIf { it.isNotBlank() }
+                    ?: snapshot?.note
+                    ?: "Consultando noticias financieras en español (FED, BCE, divisas y Colombia) cada 5 minutos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            // Actionable Weekly Volatility Watch List (tappable to open the asset)
+            val watchList = snapshot?.weeklyWatchList.orEmpty()
+            if (watchList.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Activos vigilados por noticias esta semana:",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    watchList.forEach { w ->
+                        val (wBg, wFg) = when {
+                            w.biasLabel.contains("alcista", ignoreCase = true) -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
+                            w.biasLabel.contains("bajista", ignoreCase = true) -> CrimsonContainer.copy(alpha = 0.7f) to CrimsonOnContainer
+                            else -> AmberContainer.copy(alpha = 0.7f) to AmberOnContainer
+                        }
+                        Surface(
+                            onClick = { w.symbol?.let(onOpenAsset) },
+                            enabled = w.symbol != null,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = w.instrumentLabel,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = w.reason,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    SemanticPill(w.biasLabel, wBg, wFg)
+                                    if (w.symbol != null) {
+                                        Icon(
+                                            imageVector = Icons.Filled.ChevronRight,
+                                            contentDescription = "Abrir ${w.instrumentLabel}",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            snapshot?.headlines?.take(6)?.forEach { h ->
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SemanticPill(
+                            text = h.categoryTag,
+                            containerColor = CyanContainer.copy(alpha = 0.65f),
+                            contentColor = CyanOnContainer
+                        )
                         Text(
-                            text = buildString {
-                                if (h.matchedKeywords.isNotEmpty()) append("Palabras: ${h.matchedKeywords.take(3).joinToString()} · ")
-                                append(h.publishedRaw.take(25))
-                            },
+                            text = h.publishedRaw,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = h.title,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (h.matchedKeywords.isNotEmpty()) {
+                        Text(
+                            text = "Temas: ${h.matchedKeywords.take(3).joinToString()} · ${h.source}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
