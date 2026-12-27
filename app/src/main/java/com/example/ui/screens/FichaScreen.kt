@@ -46,6 +46,7 @@ import com.example.ui.components.DirectionBadge
 import com.example.ui.components.RiskGateSummaryCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.components.SignalDetailCard
+import com.example.ui.components.SimpleAlertExplanationCard
 import com.example.ui.components.ThreeWayVerificationCard
 import com.example.ui.components.TrafficLightBadge
 import com.example.ui.theme.AmberContainer
@@ -231,6 +232,11 @@ fun FichaScreen(
                     )
                 }
             }
+        }
+
+        // Crystal-clear plain-Spanish explanation of what happened + exact indicators behind the decision
+        item {
+            SimpleAlertExplanationCard(folio = folio)
         }
 
         // Explicit 3-way verification card ("CUMPLIÓ · CUMPLIÓ · CUMPLIÓ -> VERDE DEFINITIVO")

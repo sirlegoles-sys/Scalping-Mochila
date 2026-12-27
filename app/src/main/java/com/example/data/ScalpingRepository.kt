@@ -12,6 +12,7 @@ import com.example.data.local.toEntity
 import com.example.data.network.LocalNotifier
 import com.example.data.network.MarketFeedClient
 import com.example.domain.BasketDivergenceRow
+import com.example.domain.ChartTimeframe
 import com.example.domain.InstrumentEvalReport
 import com.example.domain.InstrumentEvaluator
 import com.example.domain.IntradayTrendAnalyzer
@@ -115,6 +116,20 @@ class ScalpingRepository(
     val journalEntriesFlow: Flow<List<JournalEntryEntity>> = dao.observeJournalEntries()
 
     val nineDayStudiesFlow: Flow<List<NineDayStudyEntity>> = dao.observeNineDayStudies()
+
+    suspend fun fetchBarsForChartTimeframe(
+        symbol: String,
+        basket: BasketBlock,
+        chartTf: ChartTimeframe,
+        limit: Int = 42
+    ): List<MarketBar> = withContext(Dispatchers.IO) {
+        feedClient.fetchBarsForChartTimeframe(
+            symbol = symbol,
+            basket = basket,
+            chartTf = chartTf,
+            limit = limit
+        )
+    }
 
     suspend fun ensureInitialized() = withContext(Dispatchers.IO) {
         val defaultPolicies = ScalpingSeedData.defaultAssetBasket()

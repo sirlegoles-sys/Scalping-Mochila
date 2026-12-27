@@ -1263,6 +1263,114 @@ class ParityFixturesTest {
         assertTrue(group.rolesSummarySpanish.contains("Adelante"))
         assertTrue(group.rolesSummarySpanish.contains("Lo llevan"))
     }
+
+    @Test
+    fun technicalIndicatorsEngine_computesTrendVsLlanoAndAuditCatalog() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 9, 0)
+        val risingBars = (0 until 30).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + i * 0.45
+            val c = o + 0.35
+            MarketBar(
+                symbol = "BTC/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = c + 0.12, low = o - 0.10, close = c, volume = 120.0 + i * 2.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val trendBundle = com.example.domain.TechnicalIndicatorsEngine.compute(risingBars)
+        assertEquals(30, trendBundle.ema9.size)
+        assertEquals(30, trendBundle.vwap.size)
+        assertEquals(30, trendBundle.atr14.size)
+        assertTrue("Tendencia alcista debe tener EMA9 > EMA21", trendBundle.ema9.last() > trendBundle.ema21.last())
+        assertEquals(com.example.domain.MarketRegime.ALZA, trendBundle.regime)
+        assertTrue("Regresión R² debe ser alta en tendencia limpia", trendBundle.regressionRSquared > 0.90)
+
+        val flatBars = (0 until 30).map { i ->
+            val openMs = startMs + i * 300_000L
+            val delta = if (i % 2 == 0) 0.03 else -0.03
+            MarketBar(
+                symbol = "EUR/USD",
+                basket = BasketBlock.TRAD_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = 1.1000, high = 1.1005, low = 1.0995, close = 1.1000 + delta, volume = 50.0,
+                isClosed = true, source = "YAHOO_FX", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val flatBundle = com.example.domain.TechnicalIndicatorsEngine.compute(flatBars)
+        assertEquals(com.example.domain.MarketRegime.LLANO, flatBundle.regime)
+
+        val audit = com.example.domain.TechnicalIndicatorsEngine.indicatorAuditCatalog
+        assertTrue(audit.any { it.verdict == "SI_SIRVE" })
+        assertTrue(audit.any { it.verdict == "NO_SIRVE_SOLO" })
+    }
+
+    @Test
+    fun temporalidadResampler_resamplesM5ToM15M20M30AndCapsAt3Assets() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 8, 0)
+        val m5Bars = (0 until 36).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + i * 0.25
+            val c = o + 0.20
+            MarketBar(
+                symbol = "SOL/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = c + 0.1, low = o - 0.1, close = c, volume = 80.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val m15 = com.example.domain.TechnicalIndicatorsEngine.resampleBars(m5Bars, com.example.domain.ChartTimeframe.M15)
+        val m20 = com.example.domain.TechnicalIndicatorsEngine.resampleBars(m5Bars, com.example.domain.ChartTimeframe.M20)
+        val m30 = com.example.domain.TechnicalIndicatorsEngine.resampleBars(m5Bars, com.example.domain.ChartTimeframe.M30)
+        assertTrue("M15 debe producir >= 10 velas desde 36 M5", m15.size >= 10)
+        assertTrue("M20 debe producir >= 8 velas desde 36 M5", m20.size >= 8)
+        assertTrue("M30 debe producir >= 5 velas desde 36 M5", m30.size >= 5)
+
+        val report = com.example.domain.TechnicalIndicatorsEngine.compareThreeTimeframes(
+            symbols = listOf("SOL/USD", "BTC/USD", "ETH/USD", "NEAR/USD"),
+            slotTimeframes = listOf(
+                com.example.domain.ChartTimeframe.M5,
+                com.example.domain.ChartTimeframe.M15,
+                com.example.domain.ChartTimeframe.M30
+            ),
+            slotBarsBySymbol = listOf(
+                mapOf("SOL/USD" to m5Bars),
+                mapOf("SOL/USD" to m15),
+                mapOf("SOL/USD" to m30)
+            )
+        )
+        assertEquals("Temporalidad debe limitar a máximo 3 activos", 3, report.symbols.size)
+        assertEquals(3, report.slots.size)
+        assertTrue(report.confluencePct in 0..100)
+        assertTrue(report.summarySpanish.isNotBlank())
+    }
+
+    @Test
+    fun internetStrategiesPack_catalogs8ActiveStrategiesAndRespectsMotor5NoRsi() {
+        val specs = com.example.domain.InternetStrategiesEngine.allStrategies
+        assertEquals(8, specs.size)
+        assertEquals(39, com.example.domain.InternetStrategiesEngine.totalCatalogedVideos)
+        assertTrue(specs.all { it.status.contains("ACTIVA") && it.engineId in 101..108 && it.sourceVideoIds.isNotEmpty() })
+
+        val motor5Folio = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "M5-CHECK",
+            engineId = 5,
+            strategyName = "Volatilidad Zigzag (#5)"
+        )
+        val explanation = com.example.domain.TechnicalIndicatorsEngine.buildSimpleExplanationSpanish(motor5Folio)
+        assertTrue(explanation.headline.isNotBlank())
+        assertTrue(explanation.whatHappened.isNotBlank())
+        assertFalse(explanation.indicatorsUsed.any { it.contains("RSI", ignoreCase = true) })
+        assertFalse(explanation.whatHappened.contains("RSI", ignoreCase = true))
+    }
 }
 
 

@@ -29,13 +29,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import com.example.data.NineDayVerdict
+import com.example.domain.InternetStrategiesEngine
 import com.example.domain.StrategyCatalog
 import com.example.ui.ScalpingUiState
 import com.example.ui.StrategyTab
 import com.example.ui.components.BasketDivergenceMatrixCard
 import com.example.ui.components.BibliographyCard
 import com.example.ui.components.ImprovementsMatrixCard
+import com.example.ui.components.IndicatorScientificAuditCard
+import com.example.ui.components.InternetStrategiesPackSection
 import com.example.ui.components.M15PairComparatorCard
 import com.example.ui.components.MacroCatalystsCard
 import com.example.ui.components.Motor5RangeDiagnosticCard
@@ -65,11 +70,12 @@ fun EstrategiasScreen(
     onSelectNineDaySymbol: (String) -> Unit = {},
     onRunNineDayDiagnostics: () -> Unit = {},
     onOpenAsset: (String) -> Unit = {},
+    onOpenFolio: (String) -> Unit = {},
     onCompareGroup: (List<String>, String) -> Unit = { _, _ -> },
     onRefreshMacro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    // Button-driven Intradía focus selector: 0=Resumen vivo, 1=Zigzag #5, 2=Divergencia #6, 3=Noticias #15, 4=Catálogo #1–#16, 5=6 Motores
+    // 0=Resumen vivo, 1=Estrategias Internet (8 videos), 2=Indicadores SÍ/NO, 3=Zigzag #5, 4=Divergencia #6, 5=Noticias #15, 6=Catálogo #1–#16, 7=Motores y M15
     var activeSection by remember { mutableIntStateOf(0) }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -88,13 +94,13 @@ fun EstrategiasScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
-                    text = "16/16 ACTIVAS",
-                    containerColor = EmeraldContainer.copy(alpha = 0.8f),
+                    text = "16 + 8 INT ACTIVAS",
+                    containerColor = EmeraldContainer.copy(alpha = 0.85f),
                     contentColor = EmeraldOnContainer
                 )
             }
             Text(
-                text = "Todas las estrategias (#1–#16) trabajan en paralelo en Divisas, Cripto y Colombia. Solo notifican al celular con ≥ 80% de confluencia.",
+                text = "Todas las estrategias (#1–#16 + INT-01 a INT-08 de Internet) trabajan en paralelo con indicadores reales. Solo notifican al celular con ≥ 80% de confluencia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -126,6 +132,8 @@ fun EstrategiasScreen(
                     ) {
                         val labels = listOf(
                             "Resumen vivo",
+                            "Estrategias Internet (${InternetStrategiesEngine.allStrategies.size})",
+                            "Indicadores SÍ/NO",
                             "Zigzag #5 (${state.motor5Diagnostics.size})",
                             "Divergencia #6 (${state.basketDivergence.size})",
                             "Noticias #15",
@@ -137,7 +145,13 @@ fun EstrategiasScreen(
                                 selected = activeSection == idx,
                                 onClick = { activeSection = idx },
                                 label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                modifier = Modifier.testTag("strat_section_$idx")
+                                modifier = Modifier.testTag(
+                                    when (idx) {
+                                        1 -> "btn_estrategias_internet"
+                                        2 -> "btn_indicadores_audit"
+                                        else -> "strat_section_$idx"
+                                    }
+                                )
                             )
                         }
                     }
@@ -145,7 +159,7 @@ fun EstrategiasScreen(
 
                 when (activeSection) {
                     0 -> {
-                        // Clean Parallel Status Card + Top live modules
+                        // Clean Parallel Status Card + Quick Jump to Estrategias Internet + Top live modules
                         item {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
@@ -155,18 +169,66 @@ fun EstrategiasScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Motor paralelo completo activo (cero pausas)",
+                                        text = "Motor paralelo completo activo (24 detectores en vivo)",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                         color = EmeraldOnContainer
                                     )
                                     Text(
-                                        text = "Incluye Tendencia largo plazo intradía (#4/#4b), Volatilidad zigzag (#5), Divergencia multi-ancla (#6 Cripto + Divisas), ALMA/EMA, Colombia USD/COP y Noticias semanales (#15). Usa los botones arriba para explorar cada módulo.",
+                                        text = "Incluye #1–#16 + el paquete Estrategias Internet (INT-01 a INT-08, 39 videos confrontados) con EMA 9/21/50, VWAP, ADX(14), ATR(14), MACD y líneas de tendencia exactas.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .clickable { activeSection = 1 }
+                                                .testTag("card_jump_internet"),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Ver Estrategias Internet (8)",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onPrimary
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .clickable { activeSection = 2 }
+                                                .testTag("card_jump_indicadores"),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "Indicadores SÍ / NO",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -193,13 +255,27 @@ fun EstrategiasScreen(
                     }
                     1 -> {
                         item {
+                            InternetStrategiesPackSection(
+                                folios = state.folios,
+                                liveFolioIds = state.liveFolioIds,
+                                onOpenFolio = onOpenFolio
+                            )
+                        }
+                    }
+                    2 -> {
+                        item {
+                            IndicatorScientificAuditCard()
+                        }
+                    }
+                    3 -> {
+                        item {
                             Motor5RangeDiagnosticCard(
                                 diagnostics = state.motor5Diagnostics,
                                 onOpenAsset = onOpenAsset
                             )
                         }
                     }
-                    2 -> {
+                    4 -> {
                         item {
                             BasketDivergenceMatrixCard(
                                 rows = state.basketDivergence,
@@ -208,7 +284,7 @@ fun EstrategiasScreen(
                             )
                         }
                     }
-                    3 -> {
+                    5 -> {
                         item {
                             MacroCatalystsCard(
                                 snapshot = state.macroSnapshot,
@@ -217,7 +293,7 @@ fun EstrategiasScreen(
                             )
                         }
                     }
-                    4 -> {
+                    6 -> {
                         item {
                             Text(
                                 text = "Catálogo completo activo (#1–#16 → ${StrategyCatalog.allFamilies.size} familias)",
@@ -229,7 +305,7 @@ fun EstrategiasScreen(
                             StrategyFamilyCard(fam)
                         }
                     }
-                    5 -> {
+                    7 -> {
                         item {
                             SixEnginesLabCard(
                                 availableSymbols = state.storedM5Symbols,

@@ -4,12 +4,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +31,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,10 +76,15 @@ data class OverlayCurveRenderItem(
 
 /**
  * Multi-curve interactive real-time Canvas with visual annotations:
+ * - Asset names & live/touched values drawn directly ON the chart
+ * - Right-side numeric Y-axis % scale
+ * - Interactive touch/drag crosshair inspecting EVERY curve's exact price, % and COT time
  * - ▲ / ▼ Breakout markers directly on each curve
  * - ◎ Glowing amber volatility spike halos
  * - ┆ Highlighted vertical bridge at the exact peak divergence point across all curves
+ * - Optional exact linear trendline overlay per curve
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiAssetRichOverlayCanvas(
     items: List<OverlayCurveRenderItem>,
@@ -79,7 +92,8 @@ fun MultiAssetRichOverlayCanvas(
     showBreakouts: Boolean,
     showVolatility: Boolean,
     showMaxDivergence: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showTrendlines: Boolean = false
 ) {
     val validItems = items.filter { it.analysis.pctValues.size >= 2 }
     val allVals = validItems.flatMap { it.analysis.pctValues }
@@ -90,160 +104,276 @@ fun MultiAssetRichOverlayCanvas(
     val maxY = maxOf(rawMax + pad, 0.05)
     val spanY = (maxY - minY).coerceAtLeast(0.01)
 
+    var touchedFraction by androidx.compose.runtime.remember(validItems.map { it.analysis.symbol }) {
+        androidx.compose.runtime.mutableStateOf<Float?>(null)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Máx: ${"%+.2f".format(Locale.US, maxY)}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = EmeraldPrimary
-            )
-            Text(
-                text = "Apertura común: 0.00%",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Mín: ${"%+.2f".format(Locale.US, minY)}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = CrimsonBlocked
-            )
+        // Interactive Touch Readout Strip showing exact value, % and COT time for every curve!
+        if (validItems.isNotEmpty()) {
+            val refTimes = validItems.first().analysis.cotTimes
+            val refIdx = touchedFraction?.let { f ->
+                (f * (refTimes.size - 1).coerceAtLeast(1)).toInt().coerceIn(0, (refTimes.size - 1).coerceAtLeast(0))
+            } ?: (refTimes.size - 1).coerceAtLeast(0)
+            val cotLabel = refTimes.getOrNull(refIdx).orEmpty()
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = if (touchedFraction != null) {
+                            "Punto seleccionado · $cotLabel (Hora Colombia)"
+                        } else {
+                            "Valores actuales · $cotLabel (toca o desliza la gráfica para medir)"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        validItems.forEach { item ->
+                            val pts = item.analysis.pctValues
+                            val i = touchedFraction?.let { f ->
+                                (f * (pts.size - 1)).toInt().coerceIn(0, pts.lastIndex)
+                            } ?: pts.lastIndex
+                            val pct = pts[i]
+                            val estPrice = item.analysis.openPrice * (1.0 + pct / 100.0)
+                            val dec = if (item.analysis.isFx && !item.analysis.symbol.contains("JPY") && !item.analysis.symbol.contains("COP")) 5 else 2
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(item.color)
+                                )
+                                Text(
+                                    text = "${InstrumentCatalog.shortFullName(item.analysis.symbol)}: ${"%.${dec}f".format(Locale.US, estPrice)} (${"%+.2f".format(Locale.US, pct)}%)",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        Canvas(modifier = modifier) {
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
-
-            fun yFor(v: Double): Float = h - (((v - minY) / spanY).toFloat().coerceIn(0f, 1f) * h)
-
-            // Subtle grid & 0% opening baseline
-            val gridColor = Color(0xFFCBD5E1)
-            for (i in 0..4) {
-                val y = h * (i / 4f)
-                drawLine(
-                    color = gridColor.copy(alpha = 0.45f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1f
-                )
-            }
-            val zeroY = yFor(0.0)
-            drawLine(
-                color = Color(0xFF64748B).copy(alpha = 0.7f),
-                start = Offset(0f, zeroY),
-                end = Offset(w, zeroY),
-                strokeWidth = 2f
-            )
-
-            // Highlight vertical band at the exact peak divergence point
-            val maxLen = validItems.maxOfOrNull { it.analysis.pctValues.size } ?: 0
-            if (showMaxDivergence && maxDivergence != null && maxLen >= 2) {
-                val stepRef = w / (maxLen - 1).toFloat()
-                val divX = (maxDivergence.barIndex.coerceIn(0, maxLen - 1)) * stepRef
-                val yLead = yFor(maxDivergence.leaderPct)
-                val yLag = yFor(maxDivergence.laggardPct)
-                drawLine(
-                    color = Color(0xFF6347F5).copy(alpha = 0.40f),
-                    start = Offset(divX, 0f),
-                    end = Offset(divX, h),
-                    strokeWidth = 2.5f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                )
-                drawLine(
-                    color = Color(0xFF6347F5).copy(alpha = 0.85f),
-                    start = Offset(divX, yLead),
-                    end = Offset(divX, yLag),
-                    strokeWidth = 4f,
-                    cap = StrokeCap.Round
-                )
-                drawCircle(color = Color(0xFF6347F5), radius = 6.5f, center = Offset(divX, yLead))
-                drawCircle(color = Color(0xFF6347F5), radius = 6.5f, center = Offset(divX, yLag))
-            }
-
-            // Draw each asset curve + volatility halos + breakout triangles
-            validItems.forEach { item ->
-                val pts = item.analysis.pctValues
-                val stepX = if (pts.size > 1) w / (pts.size - 1).toFloat() else w
-                val path = Path()
-                pts.forEachIndexed { idx, v ->
-                    val x = idx * stepX
-                    val y = yFor(v)
-                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(
-                    path = path,
-                    color = item.color,
-                    style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-
-                // Strong volatility spikes (amber glowing ring)
-                if (showVolatility) {
-                    item.analysis.volatilitySpikes.forEach { sp ->
-                        if (sp.barIndex in pts.indices) {
-                            val sx = sp.barIndex * stepX
-                            val sy = yFor(sp.pctValue)
-                            drawCircle(
-                                color = AmberWarning.copy(alpha = 0.28f),
-                                radius = 14f,
-                                center = Offset(sx, sy)
-                            )
-                            drawCircle(
-                                color = AmberWarning,
-                                radius = 7.5f,
-                                center = Offset(sx, sy),
-                                style = Stroke(width = 2.5f)
-                            )
+        Box(modifier = modifier) {
+            Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(end = 48.dp, top = 22.dp)
+                    .pointerInput(validItems.size) {
+                        detectTapGestures { offset ->
+                            val frac = (offset.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                            touchedFraction = if (touchedFraction != null && abs(touchedFraction!! - frac) < 0.03f) null else frac
                         }
                     }
+                    .pointerInput(validItems.size) {
+                        detectHorizontalDragGestures { change, _ ->
+                            touchedFraction = (change.position.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                        }
+                    }
+            ) {
+                val w = size.width
+                val h = size.height
+                if (w <= 0f || h <= 0f) return@Canvas
+
+                fun yFor(v: Double): Float = h - (((v - minY) / spanY).toFloat().coerceIn(0f, 1f) * h)
+
+                val gridColor = Color(0xFFCBD5E1)
+                for (i in 0..4) {
+                    val y = h * (i / 4f)
+                    drawLine(
+                        color = gridColor.copy(alpha = 0.45f),
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1f
+                    )
+                }
+                val zeroY = yFor(0.0)
+                drawLine(
+                    color = Color(0xFF64748B).copy(alpha = 0.7f),
+                    start = Offset(0f, zeroY),
+                    end = Offset(w, zeroY),
+                    strokeWidth = 2f
+                )
+
+                val maxLen = validItems.maxOfOrNull { it.analysis.pctValues.size } ?: 0
+                if (showMaxDivergence && maxDivergence != null && maxLen >= 2) {
+                    val stepRef = w / (maxLen - 1).toFloat()
+                    val divX = (maxDivergence.barIndex.coerceIn(0, maxLen - 1)) * stepRef
+                    val yLead = yFor(maxDivergence.leaderPct)
+                    val yLag = yFor(maxDivergence.laggardPct)
+                    drawLine(
+                        color = Color(0xFF6347F5).copy(alpha = 0.40f),
+                        start = Offset(divX, 0f),
+                        end = Offset(divX, h),
+                        strokeWidth = 2.5f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                    )
+                    drawLine(
+                        color = Color(0xFF6347F5).copy(alpha = 0.85f),
+                        start = Offset(divX, yLead),
+                        end = Offset(divX, yLag),
+                        strokeWidth = 4f,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(color = Color(0xFF6347F5), radius = 6.5f, center = Offset(divX, yLead))
+                    drawCircle(color = Color(0xFF6347F5), radius = 6.5f, center = Offset(divX, yLag))
                 }
 
-                // Breakout points (green ▲ up / red ▼ down triangles)
-                if (showBreakouts) {
-                    item.analysis.breakouts.forEach { bp ->
-                        if (bp.barIndex in pts.indices) {
-                            val bx = bp.barIndex * stepX
-                            val by = yFor(bp.pctValue)
-                            val triSize = 9.5f
-                            val triPath = Path().apply {
-                                if (bp.isUpward) {
-                                    moveTo(bx, by - triSize)
-                                    lineTo(bx - triSize * 0.85f, by + triSize * 0.7f)
-                                    lineTo(bx + triSize * 0.85f, by + triSize * 0.7f)
-                                } else {
-                                    moveTo(bx, by + triSize)
-                                    lineTo(bx - triSize * 0.85f, by - triSize * 0.7f)
-                                    lineTo(bx + triSize * 0.85f, by - triSize * 0.7f)
-                                }
-                                close()
+                validItems.forEach { item ->
+                    val pts = item.analysis.pctValues
+                    val stepX = if (pts.size > 1) w / (pts.size - 1).toFloat() else w
+                    val path = Path()
+                    pts.forEachIndexed { idx, v ->
+                        val x = idx * stepX
+                        val y = yFor(v)
+                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = item.color,
+                        style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+
+                    // Optional linear trendline per curve
+                    if (showTrendlines && pts.size >= 4) {
+                        val n = pts.size
+                        val meanX = (n - 1) / 2.0
+                        val meanY = pts.average()
+                        var sxx = 0.0
+                        var sxy = 0.0
+                        for (k in 0 until n) {
+                            sxx += (k - meanX) * (k - meanX)
+                            sxy += (k - meanX) * (pts[k] - meanY)
+                        }
+                        val slope = if (sxx > 1e-9) sxy / sxx else 0.0
+                        val y0 = meanY - slope * meanX
+                        val yEnd = y0 + slope * (n - 1)
+                        drawLine(
+                            color = item.color.copy(alpha = 0.65f),
+                            start = Offset(0f, yFor(y0)),
+                            end = Offset(w, yFor(yEnd)),
+                            strokeWidth = 2.2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))
+                        )
+                    }
+
+                    if (showVolatility) {
+                        item.analysis.volatilitySpikes.forEach { sp ->
+                            if (sp.barIndex in pts.indices) {
+                                val sx = sp.barIndex * stepX
+                                val sy = yFor(sp.pctValue)
+                                drawCircle(AmberWarning.copy(alpha = 0.28f), 13f, Offset(sx, sy))
+                                drawCircle(AmberWarning, 7f, Offset(sx, sy), style = Stroke(width = 2.3f))
                             }
-                            drawPath(
-                                path = triPath,
-                                color = if (bp.isUpward) EmeraldPrimary else CrimsonBlocked,
-                                style = Fill
-                            )
-                            drawPath(
-                                path = triPath,
-                                color = Color.White,
-                                style = Stroke(width = 1.5f)
-                            )
                         }
                     }
+
+                    if (showBreakouts) {
+                        item.analysis.breakouts.forEach { bp ->
+                            if (bp.barIndex in pts.indices) {
+                                val bx = bp.barIndex * stepX
+                                val by = yFor(bp.pctValue)
+                                val triSize = 9f
+                                val triPath = Path().apply {
+                                    if (bp.isUpward) {
+                                        moveTo(bx, by - triSize)
+                                        lineTo(bx - triSize * 0.85f, by + triSize * 0.7f)
+                                        lineTo(bx + triSize * 0.85f, by + triSize * 0.7f)
+                                    } else {
+                                        moveTo(bx, by + triSize)
+                                        lineTo(bx - triSize * 0.85f, by - triSize * 0.7f)
+                                        lineTo(bx + triSize * 0.85f, by - triSize * 0.7f)
+                                    }
+                                    close()
+                                }
+                                drawPath(triPath, if (bp.isUpward) EmeraldPrimary else CrimsonBlocked, style = Fill)
+                                drawPath(triPath, Color.White, style = Stroke(width = 1.4f))
+                            }
+                        }
+                    }
+
+                    val lastX = (pts.size - 1) * stepX
+                    val lastY = yFor(pts.last())
+                    drawCircle(color = Color.White, radius = 8.5f, center = Offset(lastX, lastY))
+                    drawCircle(color = item.color, radius = 6f, center = Offset(lastX, lastY))
                 }
 
-                // Latest live close marker
-                val lastX = (pts.size - 1) * stepX
-                val lastY = yFor(pts.last())
-                drawCircle(color = Color.White, radius = 9f, center = Offset(lastX, lastY))
-                drawCircle(color = item.color, radius = 6.5f, center = Offset(lastX, lastY))
+                // Interactive Crosshair vertical hairline + curve intersection dots
+                touchedFraction?.let { frac ->
+                    val cx = frac * w
+                    drawLine(
+                        color = Color(0xFF475569).copy(alpha = 0.7f),
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, h),
+                        strokeWidth = 1.8f
+                    )
+                    validItems.forEach { item ->
+                        val pts = item.analysis.pctValues
+                        val i = (frac * (pts.size - 1)).toInt().coerceIn(0, pts.lastIndex)
+                        val cy = yFor(pts[i])
+                        drawCircle(Color.White, 7.5f, Offset(cx, cy))
+                        drawCircle(item.color, 5f, Offset(cx, cy))
+                    }
+                }
+            }
+
+            // Asset Names drawn directly ON top-left of the chart!
+            FlowRow(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(end = 52.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                validItems.forEach { item ->
+                    Surface(
+                        color = item.color.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(0.8.dp, item.color.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = item.analysis.symbol,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = item.color,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+
+            // Right-side numeric % scale directly ON the chart
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = 22.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text("${"%+.2f".format(Locale.US, maxY)}%", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+                Text("0.00%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${"%+.2f".format(Locale.US, minY)}%", style = MaterialTheme.typography.labelSmall, color = CrimsonBlocked)
             }
         }
 
         // Compact symbol legend
         Text(
-            text = "▲ Ruptura alza · ▼ Ruptura baja · ◎ Volatilidad fuerte · ┆ Mayor divergencia",
+            text = "▲ Ruptura alza · ▼ Ruptura baja · ◎ Volatilidad fuerte · ┆ Mayor divergencia · Toca para leer valores exactos",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -48,8 +48,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Schedule
 import com.example.data.BasketBlock
 import com.example.data.SignalFolio
+import com.example.domain.ChartTimeframe
 import com.example.domain.CurveComparatorEngine
 import com.example.domain.InstrumentCatalog
 import com.example.ui.ScalpingUiState
@@ -60,6 +62,7 @@ import com.example.ui.components.LinkedDivergenceAlertCard
 import com.example.ui.components.MultiAssetRichOverlayCanvas
 import com.example.ui.components.OverlayCurveRenderItem
 import com.example.ui.components.PairSimilarityBreakdownCard
+import com.example.ui.components.TemporalidadComparatorSection
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CyanLab
@@ -76,6 +79,11 @@ private val comparatorPalette = listOf(
     Color(0xFF00897B),
     Color(0xFFFF6D42)
 )
+
+private enum class ComparatorMode(val label: String) {
+    LIENZOS("Lienzos comparativos"),
+    TEMPORALIDAD("Temporalidad (3 vistas)")
+}
 
 private enum class ComparatorFilter(val label: String) {
     TODOS("Todos"),
@@ -115,12 +123,17 @@ fun ComparatorScreen(
     onOpenAsset: (String) -> Unit,
     onOpenFolio: (String) -> Unit = {},
     onTriggerLiveScan: () -> Unit,
+    onToggleTemporalidadSymbol: (String) -> Unit = {},
+    onSelectTemporalidadSlotTf: (Int, ChartTimeframe) -> Unit = { _, _ -> },
+    onRefreshTemporalidad: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var mode by remember { mutableStateOf(ComparatorMode.LIENZOS) }
     var filter by remember { mutableStateOf(ComparatorFilter.TODOS) }
     var showBreakouts by remember { mutableStateOf(true) }
     var showVolatility by remember { mutableStateOf(true) }
     var showMaxDivergence by remember { mutableStateOf(true) }
+    var showTrendlines by remember { mutableStateOf(true) }
 
     val activeCanvas = state.activeComparatorCanvas
     val activeSymbols = activeCanvas.symbols
@@ -259,6 +272,73 @@ fun ComparatorScreen(
                 }
             }
         }
+
+        // MODE SWITCHER: Lienzos comparativos vs Temporalidad (3 lienzos verticales M1..1D)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ComparatorMode.entries.forEach { entry ->
+                    val selected = mode == entry
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                mode = entry
+                                if (entry == ComparatorMode.TEMPORALIDAD && state.temporalidadSymbols.isNotEmpty()) {
+                                    onRefreshTemporalidad()
+                                }
+                            }
+                            .testTag(
+                                if (entry == ComparatorMode.LIENZOS) "btn_mode_lienzos"
+                                else "btn_mode_temporalidad"
+                            ),
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        shadowElevation = if (selected) 4.dp else 1.dp,
+                        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (entry == ComparatorMode.LIENZOS) Icons.Rounded.Layers else Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = entry.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (mode == ComparatorMode.TEMPORALIDAD) {
+            item {
+                TemporalidadComparatorSection(
+                    selectedSymbols = state.temporalidadSymbols,
+                    slotTimeframes = state.temporalidadSlotTimeframes,
+                    barsCache = state.temporalidadBarsCache,
+                    liveM5Fallback = state.liveM5BySymbol,
+                    availablePolicies = activePolicies,
+                    isLoading = state.isLoadingTemporalidad,
+                    onToggleSymbol = onToggleTemporalidadSymbol,
+                    onSelectSlotTimeframe = onSelectTemporalidadSlotTf,
+                    onRefresh = onRefreshTemporalidad,
+                    onOpenAsset = onOpenAsset
+                )
+            }
+        } else {
 
         // MULTI-CANVAS SELECTOR BAR (At least 3 clean blank canvases + "+ Nuevo lienzo"!)
         item {
@@ -475,6 +555,14 @@ fun ComparatorScreen(
                                     modifier = Modifier.testTag("toggle_comp_divergence")
                                 )
                             }
+                            item {
+                                FilterChip(
+                                    selected = showTrendlines,
+                                    onClick = { showTrendlines = !showTrendlines },
+                                    label = { Text("Tendencias ╱") },
+                                    modifier = Modifier.testTag("toggle_comp_trendlines")
+                                )
+                            }
                         }
 
                         MultiAssetRichOverlayCanvas(
@@ -483,6 +571,7 @@ fun ComparatorScreen(
                             showBreakouts = showBreakouts,
                             showVolatility = showVolatility,
                             showMaxDivergence = showMaxDivergence,
+                            showTrendlines = showTrendlines,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(255.dp)
@@ -643,6 +732,7 @@ fun ComparatorScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -3,12 +3,16 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,13 +26,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,14 +46,19 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.MarketBar
 import com.example.data.SignalDirection
 import com.example.domain.CompositeSignalScorer
+import com.example.domain.IndicatorBundle
 import com.example.domain.InstrumentCatalog
 import com.example.domain.IntradayTrendAnalyzer
+import com.example.domain.MarketRegime
+import com.example.domain.SessionCalendar
+import com.example.domain.TechnicalIndicatorsEngine
 import com.example.domain.TrendBias
 import com.example.domain.VolatilityAnalyzer
 import com.example.ui.ScalpingUiState
@@ -53,6 +66,7 @@ import com.example.ui.components.RadarMessageCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -64,11 +78,14 @@ import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
 import java.util.Locale
 
+private val AssetVwapColor = Color(0xFF9333EA)
+private val AssetAtrBandColor = Color(0xFF64748B)
+
 /**
  * Universal Live Asset Ficha ("Ficha de Instrumento"):
- * Opened whenever Juan taps ANY asset in Volatilidad, Tendencias, Divergencia, Mercados,
- * Comparador, or Efectividad. Shows real-time M5 curve, breakout/floor/ceiling/open levels,
- * day trend, 15m 2:1 candle cadence, and all active/recent signals for this instrument!
+ * Shows real-time interactive labeled chart with asset name ON the chart, Y-axis price scale,
+ * touch/drag crosshair readout, EMA 9/21, VWAP, ATR Volatility Bands, Exact Pivot Trendlines,
+ * market regime indicator card (ALZA / BAJA / VOLATILIDAD / LLANO), and all signals for this asset.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,6 +102,7 @@ fun AssetDetailScreen(
     val bars = remember(symbol, state.liveM5BySymbol) {
         state.liveM5BySymbol[symbol].orEmpty().filter { it.isClosed }.takeLast(48)
     }
+    val indicators = remember(bars) { TechnicalIndicatorsEngine.compute(bars) }
     val trend = remember(symbol, state.trendSnapshots, bars) {
         state.trendSnapshots.firstOrNull { it.symbol == symbol }
             ?: if (bars.size >= 6) IntradayTrendAnalyzer.analyze(symbol, bars, emptyList()) else null
@@ -103,6 +121,10 @@ fun AssetDetailScreen(
             )
             .take(8)
     }
+
+    var showEmaVwap by remember { mutableStateOf(true) }
+    var showTrendline by remember { mutableStateOf(true) }
+    var showAtrBands by remember { mutableStateOf(false) }
 
     val openPrice = trend?.openAnchorPrice ?: bars.firstOrNull()?.open ?: 0.0
     val latestPrice = bars.lastOrNull()?.close ?: trend?.livePrice ?: 0.0
@@ -155,7 +177,7 @@ fun AssetDetailScreen(
             }
         }
 
-        // Real-Time Price + Opening % + Live Chart Card
+        // Real-Time Price + Opening % + Interactive Labeled Live Chart Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -165,7 +187,7 @@ fun AssetDetailScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -196,23 +218,45 @@ fun AssetDetailScreen(
                     }
 
                     if (bars.size >= 4) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = showEmaVwap,
+                                onClick = { showEmaVwap = !showEmaVwap },
+                                label = { Text("EMA 9/21 + VWAP", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = showTrendline,
+                                onClick = { showTrendline = !showTrendline },
+                                label = { Text("Tendencia exacta", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = showAtrBands,
+                                onClick = { showAtrBands = !showAtrBands },
+                                label = { Text("Bandas ATR", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+
                         AssetLiveCurveCanvas(
+                            assetName = InstrumentCatalog.shortFullName(symbol),
                             bars = bars,
+                            indicators = indicators,
                             openPrice = openPrice,
                             floorPrice = floorPrice,
                             ceilingPrice = ceilingPrice,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(200.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .padding(10.dp)
+                            decimals = decimals,
+                            showEmaVwap = showEmaVwap,
+                            showTrendline = showTrendline,
+                            showAtrBands = showAtrBands
                         )
+
                         val (firstCot, midCot, lastCot) = remember(bars) {
                             Triple(
-                                com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.first().closeTimeUtc),
-                                com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[bars.size / 2].closeTimeUtc),
-                                com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.last().closeTimeUtc)
+                                SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.first().closeTimeUtc),
+                                SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[bars.size / 2].closeTimeUtc),
+                                SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.last().closeTimeUtc)
                             )
                         }
                         Row(
@@ -263,7 +307,73 @@ fun AssetDetailScreen(
                         modifier = Modifier.fillMaxWidth().testTag("btn_compare_from_asset")
                     ) {
                         Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Superponer en Comparador en vivo", modifier = Modifier.padding(start = 8.dp))
+                        Text("Superponer en Comparador / Temporalidad", modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        }
+
+        // Technical Indicators Regime Card (Alza / Baja / Volatilidad / Llano)
+        if (bars.size >= 4) {
+            item {
+                val (regBg, regFg) = when (indicators.regime) {
+                    MarketRegime.ALZA -> EmeraldContainer to EmeraldOnContainer
+                    MarketRegime.BAJA -> CrimsonContainer to CrimsonOnContainer
+                    MarketRegime.VOLATILIDAD -> AmberContainer to AmberOnContainer
+                    MarketRegime.LLANO -> CyanContainer to CyanOnContainer
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Indicadores activos en curva",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            SemanticPill(indicators.regime.label, regBg, regFg)
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            indicators.activeIndicatorTags.forEach { tag ->
+                                SemanticPill(
+                                    text = tag,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        Text(
+                            text = indicators.summarySpanish,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        indicators.supportTrendline?.let { tl ->
+                            Text(
+                                text = "• ${tl.label} (proyección actual: ${fmt(tl.projectedLastPrice)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldPrimary
+                            )
+                        }
+                        indicators.resistanceTrendline?.let { tl ->
+                            Text(
+                                text = "• ${tl.label} (proyección actual: ${fmt(tl.projectedLastPrice)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonBlocked
+                            )
+                        }
                     }
                 }
             }
@@ -390,58 +500,243 @@ private fun BiasPill(tf: String, bias: TrendBias) {
     SemanticPill("$tf: ${bias.label}", bg, fg)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssetLiveCurveCanvas(
+    assetName: String,
     bars: List<MarketBar>,
+    indicators: IndicatorBundle,
     openPrice: Double,
     floorPrice: Double,
     ceilingPrice: Double,
-    modifier: Modifier = Modifier
+    decimals: Int,
+    showEmaVwap: Boolean,
+    showTrendline: Boolean,
+    showAtrBands: Boolean
 ) {
-    val prices = bars.map { it.close }
-    val allY = prices + listOf(openPrice, floorPrice, ceilingPrice).filter { it > 0.0 }
+    var selectedIdx by remember(bars) { mutableStateOf<Int?>(null) }
+    fun fmt(v: Double) = "%.${decimals}f".format(Locale.US, v)
+
+    val allY = bars.flatMap { listOf(it.high, it.low) } +
+        listOf(openPrice, floorPrice, ceilingPrice).filter { it > 0.0 } +
+        (if (showAtrBands) indicators.upperAtrBand + indicators.lowerAtrBand else emptyList())
     val minY = allY.minOrNull() ?: 0.0
     val maxY = allY.maxOrNull() ?: 1.0
     val pad = ((maxY - minY) * 0.12).coerceAtLeast(1e-6)
     val lo = minY - pad
     val hi = maxY + pad
     val span = (hi - lo).coerceAtLeast(1e-6)
+    val mid = (hi + lo) / 2.0
 
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-        fun yFor(p: Double): Float = h - (((p - lo) / span).toFloat().coerceIn(0f, 1f) * h)
+    val idx = selectedIdx ?: bars.lastIndex
+    val curBar = bars[idx]
+    val curCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(curBar.closeTimeUtc)
+    val curPct = if (openPrice > 0.0) (curBar.close - openPrice) / openPrice * 100.0 else 0.0
 
-        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-        if (ceilingPrice > 0.0) {
-            val y = yFor(ceilingPrice)
-            drawLine(EmeraldPrimary.copy(alpha = 0.7f), Offset(0f, y), Offset(w, y), strokeWidth = 2f, pathEffect = dash)
-        }
-        if (floorPrice > 0.0) {
-            val y = yFor(floorPrice)
-            drawLine(CrimsonBlocked.copy(alpha = 0.7f), Offset(0f, y), Offset(w, y), strokeWidth = 2f, pathEffect = dash)
-        }
-        if (openPrice > 0.0) {
-            val y = yFor(openPrice)
-            drawLine(Color(0xFF64748B).copy(alpha = 0.65f), Offset(0f, y), Offset(w, y), strokeWidth = 2f)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Live Touch Readout Pill
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (selectedIdx != null) "Tocado ($curCot COT)" else "Actual ($curCot COT)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Valor ${fmt(curBar.close)} (${"%+.2f".format(Locale.US, curPct)}%)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (curPct >= 0.0) EmeraldPrimary else CrimsonBlocked
+                )
+                indicators.ema9.getOrNull(idx)?.let {
+                    Text("EMA9 ${fmt(it)}", style = MaterialTheme.typography.labelSmall, color = CyanLab)
+                }
+                indicators.vwap.getOrNull(idx)?.let {
+                    Text("VWAP ${fmt(it)}", style = MaterialTheme.typography.labelSmall, color = AssetVwapColor)
+                }
+            }
         }
 
-        val stepX = if (bars.size > 1) w / (bars.size - 1).toFloat() else w
-        val path = Path()
-        bars.forEachIndexed { idx, bar ->
-            val x = idx * stepX
-            val yClose = yFor(bar.close)
-            // Subtle wick & candle body backdrop
-            drawLine(
-                color = if (bar.close >= bar.open) EmeraldPrimary.copy(alpha = 0.35f) else CrimsonBlocked.copy(alpha = 0.35f),
-                start = Offset(x, yFor(bar.high)),
-                end = Offset(x, yFor(bar.low)),
-                strokeWidth = 3f
-            )
-            if (idx == 0) path.moveTo(x, yClose) else path.lineTo(x, yClose)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(225.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(end = 58.dp)
+                    .pointerInput(bars) {
+                        detectTapGestures { offset ->
+                            val step = size.width / (bars.size - 1).coerceAtLeast(1).toFloat()
+                            val i = (offset.x / step).toInt().coerceIn(0, bars.lastIndex)
+                            selectedIdx = if (selectedIdx == i) null else i
+                        }
+                    }
+                    .pointerInput(bars) {
+                        detectHorizontalDragGestures { change, _ ->
+                            val step = size.width / (bars.size - 1).coerceAtLeast(1).toFloat()
+                            selectedIdx = (change.position.x / step).toInt().coerceIn(0, bars.lastIndex)
+                        }
+                    }
+            ) {
+                val w = size.width
+                val h = size.height
+                if (w <= 0f || h <= 0f) return@Canvas
+                fun yFor(p: Double): Float = h - (((p - lo) / span).toFloat().coerceIn(0f, 1f) * h)
+                val stepX = if (bars.size > 1) w / (bars.size - 1).toFloat() else w
+
+                val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                if (ceilingPrice > 0.0) {
+                    val y = yFor(ceilingPrice)
+                    drawLine(EmeraldPrimary.copy(alpha = 0.65f), Offset(0f, y), Offset(w, y), strokeWidth = 1.8f, pathEffect = dash)
+                }
+                if (floorPrice > 0.0) {
+                    val y = yFor(floorPrice)
+                    drawLine(CrimsonBlocked.copy(alpha = 0.65f), Offset(0f, y), Offset(w, y), strokeWidth = 1.8f, pathEffect = dash)
+                }
+                if (openPrice > 0.0) {
+                    val y = yFor(openPrice)
+                    drawLine(Color(0xFF64748B).copy(alpha = 0.65f), Offset(0f, y), Offset(w, y), strokeWidth = 1.8f)
+                }
+
+                // Optional ATR Volatility Bands
+                if (showAtrBands && indicators.upperAtrBand.size == bars.size) {
+                    val pUp = Path()
+                    val pLo = Path()
+                    bars.indices.forEach { i ->
+                        val x = i * stepX
+                        val yU = yFor(indicators.upperAtrBand[i])
+                        val yL = yFor(indicators.lowerAtrBand[i])
+                        if (i == 0) {
+                            pUp.moveTo(x, yU)
+                            pLo.moveTo(x, yL)
+                        } else {
+                            pUp.lineTo(x, yU)
+                            pLo.lineTo(x, yL)
+                        }
+                    }
+                    val bandDash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                    drawPath(pUp, AssetAtrBandColor.copy(alpha = 0.7f), style = Stroke(width = 1.8f, pathEffect = bandDash))
+                    drawPath(pLo, AssetAtrBandColor.copy(alpha = 0.7f), style = Stroke(width = 1.8f, pathEffect = bandDash))
+                }
+
+                // Price curve + candle wick backdrop
+                val path = Path()
+                bars.forEachIndexed { i, bar ->
+                    val x = i * stepX
+                    val yClose = yFor(bar.close)
+                    drawLine(
+                        color = if (bar.close >= bar.open) EmeraldPrimary.copy(alpha = 0.35f) else CrimsonBlocked.copy(alpha = 0.35f),
+                        start = Offset(x, yFor(bar.high)),
+                        end = Offset(x, yFor(bar.low)),
+                        strokeWidth = 3f
+                    )
+                    if (i == 0) path.moveTo(x, yClose) else path.lineTo(x, yClose)
+                }
+                drawPath(path = path, color = CyanLab, style = Stroke(width = 4.5f, cap = StrokeCap.Round))
+
+                // EMA 9, EMA 21, VWAP curves
+                if (showEmaVwap && indicators.ema9.size == bars.size) {
+                    fun drawLineSeries(vals: List<Double>, color: Color, width: Float, dashed: Boolean = false) {
+                        val p = Path()
+                        vals.forEachIndexed { i, v ->
+                            val x = i * stepX
+                            val y = yFor(v)
+                            if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                        }
+                        drawPath(
+                            p,
+                            color,
+                            style = Stroke(
+                                width = width,
+                                cap = StrokeCap.Round,
+                                pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 5f)) else null
+                            )
+                        )
+                    }
+                    drawLineSeries(indicators.ema9, EmeraldPrimary, 2.4f)
+                    drawLineSeries(indicators.ema21, AmberWarning, 2.4f)
+                    drawLineSeries(indicators.vwap, AssetVwapColor, 2.4f, dashed = true)
+                }
+
+                // Exact Pivot Trendlines
+                if (showTrendline) {
+                    indicators.supportTrendline?.let { tl ->
+                        drawLine(
+                            color = EmeraldPrimary,
+                            start = Offset(tl.startIndex * stepX, yFor(tl.startPrice)),
+                            end = Offset(bars.lastIndex * stepX, yFor(tl.projectedLastPrice)),
+                            strokeWidth = 3f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    indicators.resistanceTrendline?.let { tl ->
+                        drawLine(
+                            color = CrimsonBlocked,
+                            start = Offset(tl.startIndex * stepX, yFor(tl.startPrice)),
+                            end = Offset(bars.lastIndex * stepX, yFor(tl.projectedLastPrice)),
+                            strokeWidth = 3f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                // Live dot & touch crosshair
+                val lastX = bars.lastIndex * stepX
+                drawCircle(color = CyanLab, radius = 6.5f, center = Offset(lastX, yFor(bars.last().close)))
+                selectedIdx?.let { si ->
+                    val cx = si * stepX
+                    val cy = yFor(bars[si].close)
+                    drawLine(Color(0xFF475569).copy(alpha = 0.65f), Offset(cx, 0f), Offset(cx, h), strokeWidth = 1.6f)
+                    drawLine(Color(0xFF475569).copy(alpha = 0.50f), Offset(0f, cy), Offset(w, cy), strokeWidth = 1.6f)
+                    drawCircle(Color.White, radius = 8f, center = Offset(cx, cy))
+                    drawCircle(Color(0xFF6347F5), radius = 5.2f, center = Offset(cx, cy))
+                }
+            }
+
+            // Asset Name + Live Value Overlay directly ON the chart (top-left)
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.align(Alignment.TopStart)
+            ) {
+                Text(
+                    text = "$assetName · ${fmt(curBar.close)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                )
+            }
+
+            // Right-side Y-axis numeric labels
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(fmt(hi), style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+                Text(fmt(mid), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(fmt(lo), style = MaterialTheme.typography.labelSmall, color = CrimsonBlocked)
+            }
         }
-        drawPath(path = path, color = CyanLab, style = Stroke(width = 5f, cap = StrokeCap.Round))
-        drawCircle(color = CyanLab, radius = 7f, center = Offset((bars.size - 1) * stepX, yFor(bars.last().close)))
+
+        Text(
+            text = "Toca o desliza sobre la curva para ver el precio, EMA 9/21, VWAP y hora exacta (COT).",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

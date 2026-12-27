@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import com.example.data.SignalFolio
 import com.example.domain.InstrumentCatalog
 import com.example.domain.RiskGate
 import com.example.domain.SessionCalendar
+import com.example.domain.TechnicalIndicatorsEngine
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.CrimsonContainer
@@ -82,7 +84,12 @@ fun RadarMessageCard(
         )
     }
 
-    val viable = RiskGate.assessViableSpot(folio)
+    val viable = remember(folio.signalId, folio.outcomeLight, folio.rankLive) {
+        RiskGate.assessViableSpot(folio)
+    }
+    val simpleExplain = remember(folio.signalId, folio.bars.size, folio.outcomeDetail) {
+        TechnicalIndicatorsEngine.buildSimpleExplanationSpanish(folio)
+    }
     val passedChecks = viable.threeWayChecks.count { it.passed }
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
     val timeLabel = formatShortCot(folio)
@@ -185,10 +192,10 @@ fun RadarMessageCard(
                 )
 
                 Text(
-                    text = folio.outcomeDetail.ifBlank { "Toca para abrir las 3 gráficas y el checklist 3/3." },
+                    text = simpleExplain.whatHappened,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -222,6 +229,13 @@ fun RadarMessageCard(
                             text = badge,
                             containerColor = CyanContainer.copy(alpha = 0.65f),
                             contentColor = CyanOnContainer
+                        )
+                    }
+                    simpleExplain.indicatorsUsed.firstOrNull()?.let { primaryInd ->
+                        SemanticPill(
+                            text = primaryInd,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     }
                 }

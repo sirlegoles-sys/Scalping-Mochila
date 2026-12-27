@@ -558,4 +558,148 @@ class MarketFeedClient(
             )
         }
     }
+
+    /**
+     * Fetches real closed candles for ANY Temporalidad chart timeframe (M1, M5, M15, M20, M30, 1H, 4H, 1D).
+     * Uses Coinbase public granularity for Crypto and Yahoo Finance chart intervals for FX/Colombia,
+     * cleanly resampling exact buckets when an exchange lacks a native interval (e.g. M20, M30, 4H).
+     */
+    suspend fun fetchBarsForChartTimeframe(
+        symbol: String,
+        basket: BasketBlock,
+        chartTf: com.example.domain.ChartTimeframe,
+        limit: Int = 42,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<MarketBar> = withContext(Dispatchers.IO) {
+        try {
+            if (basket == BasketBlock.CRYPTO_10) {
+                val productId = symbol.replace("/", "-")
+                val (granularity, needsResample) = when (chartTf) {
+                    com.example.domain.ChartTimeframe.M1 -> 60 to false
+                    com.example.domain.ChartTimeframe.M5 -> 300 to false
+                    com.example.domain.ChartTimeframe.M15 -> 900 to false
+                    com.example.domain.ChartTimeframe.M20 -> 300 to true
+                    com.example.domain.ChartTimeframe.M30 -> 900 to true
+                    com.example.domain.ChartTimeframe.H1 -> 3600 to false
+                    com.example.domain.ChartTimeframe.H4 -> 3600 to true
+                    com.example.domain.ChartTimeframe.D1 -> 86400 to false
+                }
+                val durationMs = granularity * 1000L
+                val url = "https://api.exchange.coinbase.com/products/$productId/candles?granularity=$granularity"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "ScalpingMochilaAndroid/355")
+                    .get()
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext emptyList()
+                    val arr = JSONArray(response.body?.string().orEmpty())
+                    val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                    val fetchCap = if (needsResample) minOf(arr.length(), 180) else minOf(arr.length(), limit + 4)
+                    val parsed = ArrayList<MarketBar>(fetchCap)
+                    for (i in 0 until fetchCap) {
+                        val row = arr.getJSONArray(i)
+                        if (row.length() < 6) continue
+                        val openMs = row.getLong(0) * 1000L
+                        val closeMs = openMs + durationMs
+                        if (closeMs > nowMillis) continue
+                        parsed.add(
+                            MarketBar(
+                                symbol = symbol,
+                                basket = BasketBlock.CRYPTO_10,
+                                timeframe = Timeframe.M5,
+                                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                                closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
+                                open = row.getDouble(3),
+                                high = row.getDouble(2),
+                                low = row.getDouble(1),
+                                close = row.getDouble(4),
+                                volume = row.getDouble(5),
+                                isClosed = true,
+                                source = "COINBASE_${chartTf.label}",
+                                ingestedAtUtc = ingestedIso
+                            )
+                        )
+                    }
+                    val sorted = parsed.sortedBy { it.openTimeUtc }
+                    val finalBars = if (needsResample) {
+                        com.example.domain.TechnicalIndicatorsEngine.resampleBars(sorted, chartTf)
+                    } else sorted
+                    finalBars.takeLast(limit)
+                }
+            } else {
+                val yahooTicker = symbol.replace("/", "").uppercase() + "=X"
+                val (interval, range, barDurMs, needsResample) = when (chartTf) {
+                    com.example.domain.ChartTimeframe.M1 -> QuadTf("1m", "1d", 60_000L, false)
+                    com.example.domain.ChartTimeframe.M5 -> QuadTf("5m", "5d", 300_000L, false)
+                    com.example.domain.ChartTimeframe.M15 -> QuadTf("15m", "5d", 900_000L, false)
+                    com.example.domain.ChartTimeframe.M20 -> QuadTf("5m", "5d", 300_000L, true)
+                    com.example.domain.ChartTimeframe.M30 -> QuadTf("30m", "1mo", 1_800_000L, false)
+                    com.example.domain.ChartTimeframe.H1 -> QuadTf("60m", "1mo", 3_600_000L, false)
+                    com.example.domain.ChartTimeframe.H4 -> QuadTf("60m", "1mo", 3_600_000L, true)
+                    com.example.domain.ChartTimeframe.D1 -> QuadTf("1d", "3mo", 86_400_000L, false)
+                }
+                val url = "https://query1.finance.yahoo.com/v8/finance/chart/$yahooTicker?interval=$interval&range=$range"
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "Mozilla/5.0 ScalpingMochilaAndroid/355")
+                    .get()
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext emptyList()
+                    val root = JSONObject(response.body?.string().orEmpty())
+                    val first = root.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0)
+                    val timestamps = first?.optJSONArray("timestamp") ?: return@withContext emptyList()
+                    val quote = first.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
+                        ?: return@withContext emptyList()
+                    val opens = quote.optJSONArray("open")
+                    val highs = quote.optJSONArray("high")
+                    val lows = quote.optJSONArray("low")
+                    val closes = quote.optJSONArray("close")
+                    val volumes = quote.optJSONArray("volume")
+                    val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                    val bars = mutableListOf<MarketBar>()
+                    for (i in 0 until timestamps.length()) {
+                        val o = opens?.optDouble(i, Double.NaN) ?: Double.NaN
+                        val h = highs?.optDouble(i, Double.NaN) ?: Double.NaN
+                        val l = lows?.optDouble(i, Double.NaN) ?: Double.NaN
+                        val c = closes?.optDouble(i, Double.NaN) ?: Double.NaN
+                        if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) continue
+                        val openMs = timestamps.getLong(i) * 1000L
+                        val closeMs = openMs + barDurMs
+                        if (closeMs > nowMillis) continue
+                        val v = volumes?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0
+                        bars.add(
+                            MarketBar(
+                                symbol = symbol,
+                                basket = BasketBlock.TRAD_10,
+                                timeframe = Timeframe.M5,
+                                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                                closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
+                                open = o,
+                                high = h,
+                                low = l,
+                                close = c,
+                                volume = v,
+                                isClosed = true,
+                                source = "YAHOO_${chartTf.label}",
+                                ingestedAtUtc = ingestedIso
+                            )
+                        )
+                    }
+                    val sorted = bars.sortedBy { it.openTimeUtc }
+                    val finalBars = if (needsResample) {
+                        com.example.domain.TechnicalIndicatorsEngine.resampleBars(sorted, chartTf)
+                    } else sorted
+                    finalBars.takeLast(limit)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 }
+
+private data class QuadTf(val interval: String, val range: String, val durationMs: Long, val needsResample: Boolean)

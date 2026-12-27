@@ -1365,6 +1365,8 @@ object StrategyDetectors {
             closedM1 = closedM1
         )
 
+        val indicators = TechnicalIndicatorsEngine.compute(closedM5)
+
         val rawDetections = listOfNotNull(
             detectMotor5RangeVolatility(closedM5),
             detectLiquiditySweep11(closedM5),
@@ -1377,7 +1379,7 @@ object StrategyDetectors {
             detectMotor12AlmaEma(closedM5),
             detectMotor13TripleEma(closedM5),
             detectMacroShockExhaustion15(closedM5, macroLevel)
-        )
+        ) + InternetStrategiesEngine.detectAllInternetStrategies(closedM5, indicators)
         if (rawDetections.isEmpty()) return emptyList()
 
         // =========================================================================
@@ -1436,10 +1438,11 @@ object StrategyDetectors {
             val isRapidTrendOrBreakout = det.engineId == 8 ||
                 det.engineId == 12 ||
                 det.engineId == 13 ||
+                det.engineId in setOf(101, 102, 103, 104, 105, 107) ||
                 (det.engineId == 1 && det.familyId == 2) ||
                 (det.engineId == 3 && det.familyId == 3)
-            val isReversalTrend = det.engineId == 3 && det.familyId == 31
-            val isRangeOrSweep = det.engineId == 5 || (det.engineId == 1 && det.familyId == 11)
+            val isReversalTrend = (det.engineId == 3 && det.familyId == 31) || det.engineId == 106
+            val isRangeOrSweep = det.engineId == 5 || (det.engineId == 1 && det.familyId == 11) || det.engineId == 108
 
             when {
                 isLongTermStaircase -> {
@@ -1482,7 +1485,8 @@ object StrategyDetectors {
         if (detections.isEmpty()) return emptyList()
 
         val ladderShort = effectiveTrend?.openingLadderLabel?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-        val mtfAuditTag = "MTF M15=${m15Bias.label}/H1=${h1Bias.label} · Ap.${if (openPct >= 0.0) "+" else ""}${"%.2f".format(Locale.US, openPct)}%$ladderShort"
+        val indTag = "Ind: ${indicators.activeIndicatorTags.take(4).joinToString(" · ")}"
+        val mtfAuditTag = "MTF M15=${m15Bias.label}/H1=${h1Bias.label} · Ap.${if (openPct >= 0.0) "+" else ""}${"%.2f".format(Locale.US, openPct)}%$ladderShort · $indTag"
 
         val consistencyNote = if (closedM1.size >= 5) {
             verifyM5AgainstM1Consistency(lastM5, closedM1.takeLast(5)).detail

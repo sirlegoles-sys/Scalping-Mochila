@@ -60,6 +60,7 @@ import com.example.data.LiveRadarBus
 import com.example.data.ScanCutSummary
 import com.example.data.network.InvestmentBoardState
 import com.example.data.network.InvestmentMarketClient
+import com.example.domain.ChartTimeframe
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.EffectivenessSummaryBoard
 import com.example.domain.EffectivenessVerifierEngine
@@ -227,6 +228,14 @@ data class ScalpingUiState(
     val comparatorCanvases: List<ComparatorCanvasSlot> = defaultBlankCanvases(),
     val activeComparatorCanvasId: String = "canvas_1",
     val comparatorSymbols: List<String> = emptyList(),
+    val temporalidadSymbols: List<String> = emptyList(),
+    val temporalidadSlotTimeframes: List<ChartTimeframe> = listOf(
+        ChartTimeframe.M1,
+        ChartTimeframe.M5,
+        ChartTimeframe.H1
+    ),
+    val temporalidadBarsCache: Map<String, List<MarketBar>> = emptyMap(),
+    val isLoadingTemporalidad: Boolean = false,
     val selectedAssetSymbol: String? = null,
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
@@ -265,6 +274,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
     private var effectivenessJob: Job? = null
+    private var temporalidadJob: Job? = null
     private var lastAppliedSummaryTs: String? = null
 
     val clockPresets: List<ClockPreset> = listOf(
@@ -1131,9 +1141,78 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleTemporalidadSymbol(symbol: String) {
+        _uiState.update { state ->
+            val current = state.temporalidadSymbols
+            val updated = if (symbol in current) {
+                current.filterNot { it == symbol }
+            } else if (current.size < 3) {
+                current + symbol
+            } else {
+                // Max 3 assets cap for 3-timeframe Temporalidad comparator
+                current
+            }
+            state.copy(temporalidadSymbols = updated)
+        }
+        refreshTemporalidadData()
+    }
+
+    fun setTemporalidadSlotTimeframe(slotIndex: Int, chartTf: ChartTimeframe) {
+        if (slotIndex !in 0..2) return
+        _uiState.update { state ->
+            val current = state.temporalidadSlotTimeframes.toMutableList()
+            while (current.size < 3) {
+                current.add(ChartTimeframe.M5)
+            }
+            current[slotIndex] = chartTf
+            state.copy(temporalidadSlotTimeframes = current.take(3))
+        }
+        refreshTemporalidadData()
+    }
+
+    fun refreshTemporalidadData() {
+        val snapshot = _uiState.value
+        val symbols = snapshot.temporalidadSymbols.take(3)
+        if (symbols.isEmpty()) {
+            temporalidadJob?.cancel()
+            _uiState.update { it.copy(isLoadingTemporalidad = false) }
+            return
+        }
+        val tfs = snapshot.temporalidadSlotTimeframes.take(3).distinct()
+        val basketBySymbol = snapshot.assetPolicies.associate { it.symbol to it.basket }
+        temporalidadJob?.cancel()
+        temporalidadJob = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isLoadingTemporalidad = true) }
+            val fetched = mutableMapOf<String, List<MarketBar>>()
+            for (sym in symbols) {
+                val basket = basketBySymbol[sym] ?: BasketBlock.CRYPTO_10
+                for (tf in tfs) {
+                    val bars = runCatching {
+                        repository.fetchBarsForChartTimeframe(
+                            symbol = sym,
+                            basket = basket,
+                            chartTf = tf,
+                            limit = 42
+                        )
+                    }.getOrDefault(emptyList())
+                    if (bars.isNotEmpty()) {
+                        fetched["$sym|${tf.name}"] = bars
+                    }
+                }
+            }
+            _uiState.update { state ->
+                state.copy(
+                    temporalidadBarsCache = state.temporalidadBarsCache + fetched,
+                    isLoadingTemporalidad = false
+                )
+            }
+        }
+    }
+
     override fun onCleared() {
         autoScanJob?.cancel()
         effectivenessJob?.cancel()
+        temporalidadJob?.cancel()
         super.onCleared()
     }
 }

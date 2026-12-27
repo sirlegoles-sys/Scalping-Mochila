@@ -276,6 +276,7 @@ fun ScalpingApp(
                                 onSelectNineDaySymbol = viewModel::selectNineDaySymbol,
                                 onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
                                 onOpenAsset = viewModel::openAssetSheet,
+                                onOpenFolio = viewModel::openFolioScreen,
                                 onCompareGroup = { syms, subtitle ->
                                     viewModel.openAssetsInComparator(syms, subtitle = subtitle)
                                 },
@@ -365,6 +366,9 @@ fun ScalpingApp(
                                 onOpenAsset = viewModel::openAssetSheet,
                                 onOpenFolio = viewModel::openFolioScreen,
                                 onTriggerLiveScan = viewModel::triggerLiveScan,
+                                onToggleTemporalidadSymbol = viewModel::toggleTemporalidadSymbol,
+                                onSelectTemporalidadSlotTf = viewModel::setTemporalidadSlotTimeframe,
+                                onRefreshTemporalidad = viewModel::refreshTemporalidadData,
                                 modifier = contentModifier
                             )
                             AppScreen.EFECTIVIDAD -> EffectivenessScreen(
