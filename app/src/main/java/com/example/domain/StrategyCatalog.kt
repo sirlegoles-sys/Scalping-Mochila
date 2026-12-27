@@ -159,6 +159,16 @@ object StrategyCatalog {
             acceptanceRule = "Aplica #1–#15 en vivo sobre USDCOP + seguimiento macro (BanRep, TRM, reservas, acciones Colombia en pestaña Inversión).",
             forbiddenNote = "Cotización FX indicativa (verifica spread y horario en XTB).",
             scientificRef = "Banco de la República / BCE"
+        ),
+        StrategyFamilyEntry(
+            idCode = "#17",
+            title = "Tendencia % desde Apertura (Ritmo Histórico)",
+            mappingNote = "ACTIVA en paralelo: evalúa exclusivamente la evolución porcentual desde la apertura en tramos de 15, 30, 45 y 60 minutos comparada contra el ritmo histórico propio de cada instrumento.",
+            category = "ACTIVA",
+            horizon = "Mediana (45 min) · Confirmada (60 min)",
+            acceptanceRule = "Marca Tendencia Mediana a los 45 min cuando 3 tramos de 15 min avanzan parejos sobre el promedio histórico del activo (y confirma a los 60 min o con salto ≥15% respecto a apertura).",
+            forbiddenNote = "No dispara con una mecha aislada ni en mercados quietos sin avance constante.",
+            scientificRef = "Análisis porcentual de apertura y velocidad histórica de velas"
         )
     )
 

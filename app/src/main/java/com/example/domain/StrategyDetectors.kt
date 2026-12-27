@@ -1378,7 +1378,8 @@ object StrategyDetectors {
             detectRisingFloorGrindTrend4b(closedM5),
             detectMotor12AlmaEma(closedM5),
             detectMotor13TripleEma(closedM5),
-            detectMacroShockExhaustion15(closedM5, macroLevel)
+            detectMacroShockExhaustion15(closedM5, macroLevel),
+            OpeningPercentTrendEngine.detectEngine17(closedM5)
         ) + InternetStrategiesEngine.detectAllInternetStrategies(closedM5, indicators)
         if (rawDetections.isEmpty()) return emptyList()
 
@@ -1433,7 +1434,7 @@ object StrategyDetectors {
             if (!isShockEngine && burstInDir > avgBarPct * 4.0) return@filter false
 
             // 3) Multi-timeframe confrontation & Opening % discipline by strategy family
-            val isLongTermStaircase = det.engineId == 4 && det.familyId == 4
+            val isLongTermStaircase = (det.engineId == 4 && det.familyId == 4) || det.engineId == 17
             val isRisingFloorGrind = det.engineId == 4 && det.familyId == 41
             val isRapidTrendOrBreakout = det.engineId == 8 ||
                 det.engineId == 12 ||
@@ -1552,7 +1553,11 @@ object StrategyDetectors {
                 } else {
                     "Confluencia ${scoreReport.totalScore}% · Activo"
                 },
-                horizonLabel = if (detection.engineId == 4) "Largo plazo intradía (30m–12h)" else "Rápida (+30 min)",
+                horizonLabel = when (detection.engineId) {
+                    4 -> "Largo plazo intradía (30m–12h)"
+                    17 -> "Tendencia % Apertura (45–60 min)"
+                    else -> "Rápida (+30 min)"
+                },
                 rankLive = scoreReport.totalScore,
                 rankAtEmission = scoreReport.totalScore,
                 rankExclusionReason = if (episode.state == GovernanceState.BLOQUEA) episode.reasonCode else scoreReport.bandLabel,

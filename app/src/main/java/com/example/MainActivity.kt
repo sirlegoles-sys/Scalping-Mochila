@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.data.network.LocalNotifier
+import com.example.data.network.configureAppCheck
 import com.example.ui.ScalpingApp
 
 class MainActivity : ComponentActivity() {
@@ -16,6 +17,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         pendingSignalId = intent?.getStringExtra(LocalNotifier.EXTRA_SIGNAL_ID)
         setContent {

@@ -42,6 +42,7 @@ import com.example.domain.InstrumentCatalog
 import com.example.domain.RiskGate
 import com.example.domain.SessionCalendar
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.AlertAiConsultantCard
 import com.example.ui.components.DirectionBadge
 import com.example.ui.components.RiskGateSummaryCard
 import com.example.ui.components.SemanticPill
@@ -71,6 +72,8 @@ fun FichaScreen(
     onOpenAsset: (String) -> Unit = {},
     onCompareSymbol: (String) -> Unit = {},
     onCompareDivergenceGroup: (com.example.data.SignalFolio) -> Unit = {},
+    onAskAi: (com.example.data.SignalFolio, String) -> Unit = { _, _ -> },
+    onClearAiChat: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val folio = state.selectedFolio
@@ -234,9 +237,20 @@ fun FichaScreen(
             }
         }
 
-        // Crystal-clear plain-Spanish explanation of what happened + exact indicators behind the decision
+        // Crystal-clear plain-Spanish explanation of what happened + non-financier strategy & indicator guide
         item {
             SimpleAlertExplanationCard(folio = folio)
+        }
+
+        // In-App Gemini AI Consultant right beneath every alert (ratification + suggested questions + chat)
+        item {
+            AlertAiConsultantCard(
+                folio = folio,
+                aiState = state.alertAiPanel,
+                initiallyExpanded = true,
+                onAskQuestion = onAskAi,
+                onClearChat = onClearAiChat
+            )
         }
 
         // Explicit 3-way verification card ("CUMPLIÓ · CUMPLIÓ · CUMPLIÓ -> VERDE DEFINITIVO")

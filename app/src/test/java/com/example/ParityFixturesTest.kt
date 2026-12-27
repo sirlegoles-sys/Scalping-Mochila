@@ -1370,10 +1370,145 @@ class ParityFixturesTest {
         assertTrue(explanation.whatHappened.isNotBlank())
         assertFalse(explanation.indicatorsUsed.any { it.contains("RSI", ignoreCase = true) })
         assertFalse(explanation.whatHappened.contains("RSI", ignoreCase = true))
+        assertFalse(explanation.indicatorGlossary.any { it.name.contains("RSI", ignoreCase = true) })
+    }
+
+    @Test
+    fun openingPercentTrendEngine_detects45mMedium60mConfirmedAndRaw15PercentSurge() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 8, 0)
+        // 1) 12 quiet historical baseline candles + 13 stepped 60-min progression candles on SOL/USD
+        val baselineBars = (0 until 12).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + (i % 2) * 0.08
+            val c = 100.0 + ((i + 1) % 2) * 0.08
+            MarketBar(
+                symbol = "SOL/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = maxOf(o, c) + 0.05, low = minOf(o, c) - 0.05, close = c,
+                volume = 90.0, isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val rallyBars = (0 until 13).map { i ->
+            val openMs = startMs + (12 + i) * 300_000L
+            val prev = 100.08 + i * 0.25
+            val curr = prev + 0.25
+            MarketBar(
+                symbol = "SOL/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = prev, high = curr + 0.04, low = prev - 0.04, close = curr,
+                volume = 135.0, isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val steppedBars = baselineBars + rallyBars
+        val eval60 = com.example.domain.OpeningPercentTrendEngine.evaluate(steppedBars)
+        assertTrue("Evaluación #17 no debe ser nula", eval60 != null)
+        assertEquals(com.example.data.SignalDirection.LONG, eval60?.direction)
+        assertEquals(com.example.domain.OpeningTrendStage.CONFIRMADA_60M, eval60?.stage)
+        val det60 = com.example.domain.OpeningPercentTrendEngine.detectEngine17(steppedBars)
+        assertTrue("Detector #17 debe emitir señal activa en progresión 60m", det60 != null && det60.engineId == 17)
+
+        // 2) Explicit >= 15% opening shift rule on BTC/USD -> immediately CONFIRMADA_60M
+        val surgeBars = (0 until 10).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + i * 1.65
+            val c = o + 1.65
+            MarketBar(
+                symbol = "BTC/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o,
+                high = c + 0.15,
+                low = o - 0.10,
+                close = c,
+                volume = 150.0,
+                isClosed = true,
+                source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val evalSurge = com.example.domain.OpeningPercentTrendEngine.evaluate(surgeBars)
+        assertTrue("Salto >= 15% desde apertura debe confirmarse inmediatamente", evalSurge?.stage == com.example.domain.OpeningTrendStage.CONFIRMADA_60M)
+        assertTrue((evalSurge?.openChangePct ?: 0.0) >= 15.0)
+    }
+
+    @Test
+    fun marketNewsTrendEngine_mapsSpanishHeadlinesAndBuildsLiveFloorDropBulletins() {
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title>Bitcoin sube con fuerte impulso institucional esta semana</title>
+                <pubDate>Sat, 26 Dec 2026 15:00:00 GMT</pubDate>
+                <link>https://example.com/btc</link>
+              </item>
+              <item>
+                <title>El dólar en Colombia cae mientras el peso colombiano se fortalece ante BanRep</title>
+                <pubDate>Sat, 26 Dec 2026 16:00:00 GMT</pubDate>
+                <link>https://example.com/cop</link>
+              </item>
+              <item>
+                <title>El euro permanece estable en Europa antes de la próxima semana</title>
+                <pubDate>Sat, 26 Dec 2026 17:00:00 GMT</pubDate>
+                <link>https://example.com/eur</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Noticias ES", sampleXml, categoryTag = "Global")
+        val snapshot = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-26T17:30:00Z", 0)
+
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 9, 0)
+        fun makeSeries(sym: String, basket: BasketBlock, opens: List<Double>, closes: List<Double>): List<MarketBar> {
+            return opens.indices.map { i ->
+                val openMs = startMs + i * 300_000L
+                val o = opens[i]
+                val c = closes[i]
+                MarketBar(
+                    symbol = sym, basket = basket, timeframe = Timeframe.M5,
+                    openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                    closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                    open = o, high = maxOf(o, c) + 0.02, low = minOf(o, c) - 0.02, close = c,
+                    volume = 100.0, isClosed = true, source = "TEST_FEED",
+                    ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+                )
+            }
+        }
+        val liveMap = mapOf(
+            // Strong drop > 1.5% on ETH/USD
+            "ETH/USD" to makeSeries("ETH/USD", BasketBlock.CRYPTO_10, listOf(100.0, 99.5, 99.0, 98.5, 98.0, 97.6), listOf(99.5, 99.0, 98.5, 98.0, 97.6, 97.2)),
+            // Calm EUR/USD in middle of range
+            "EUR/USD" to makeSeries("EUR/USD", BasketBlock.TRAD_10, listOf(1.1000, 1.1010, 1.0990, 1.1005, 1.0995, 1.1000), listOf(1.1010, 1.0990, 1.1005, 1.0995, 1.1000, 1.1001))
+        )
+
+        val report = com.example.domain.MarketNewsTrendEngine.buildReport(snapshot, liveMap)
+        assertEquals(3, report.dedicatedNews.size)
+        assertTrue(report.dedicatedNews.any { it.impactedSymbol == "BTC/USD" && it.expectedBias == com.example.domain.NewsImpactBias.ALZA })
+        assertTrue(report.dedicatedNews.any { it.impactedSymbol == "USD/COP" })
+        assertTrue(report.dedicatedNews.any { it.impactedSymbol == "EUR/USD" })
+        assertTrue(report.nextWeekExpectationSpanish.isNotBlank())
+        assertTrue(report.liveAssetBulletins.any { it.symbol == "ETH/USD" && it.badge.startsWith("CAÍDA") })
+        assertTrue(report.liveAssetBulletins.any { it.symbol == "EUR/USD" && it.badge.startsWith("TRANQUILO") })
+    }
+
+    @Test
+    fun plainSpanishGuides_populateNonFinancierStrategyAndIndicatorGlossaryForEngine17() {
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "OPEN17-GUIDE",
+            engineId = 17,
+            strategyName = "Tendencia % Apertura (#17 · Confirmada 60m)"
+        )
+        val explanation = com.example.domain.TechnicalIndicatorsEngine.buildSimpleExplanationSpanish(base)
+        assertTrue("Debe explicar en español sencillo cómo funciona la estrategia #17", explanation.strategyPlainGuide.contains("apertura", ignoreCase = true))
+        assertTrue("Debe incluir glosario sencillo de los indicadores usados", explanation.indicatorGlossary.isNotEmpty())
+        assertTrue(explanation.indicatorGlossary.all { it.name.isNotBlank() && it.plainMeaning.isNotBlank() })
+        assertTrue("Catálogo debe incluir la estrategia #17 como ACTIVA", com.example.domain.StrategyCatalog.allFamilies.any { it.idCode == "#17" && it.category.contains("ACTIVA") })
     }
 }
-
-
-
-
-

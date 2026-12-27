@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -78,6 +79,18 @@ fun MasScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        item {
+            MenuLinkRow(
+                icon = Icons.Rounded.Newspaper,
+                iconBg = Color(0xFFFFE4E6),
+                iconTint = Color(0xFFB71C1C),
+                title = "Noticias y Tendencias",
+                subtitle = "Noticias por activo, pisos/techos y qué se espera esta y la próxima semana",
+                testTag = "mas_noticias"
+            ) {
+                onNavigate(AppScreen.NOTICIAS)
             }
         }
         item {
@@ -147,8 +160,8 @@ fun MasScreen(
                 icon = Icons.Rounded.AutoAwesome,
                 iconBg = Color(0xFFFCE6F2),
                 iconTint = Color(0xFFC23C7E),
-                title = "Estrategias (16/16 activas)",
-                subtitle = "Intradía, Volatilidad zigzag, Divergencia, Noticias y Colombia"
+                title = "Estrategias (17 + 8 Internet activas)",
+                subtitle = "Apertura % (#17), Intradía, Volatilidad zigzag, Divergencia, Noticias y Colombia"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }

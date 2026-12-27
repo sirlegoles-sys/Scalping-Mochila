@@ -239,6 +239,15 @@ fun RadarMessageCard(
                         )
                     }
                 }
+
+                Text(
+                    text = "✨ Toca para explicación sin tecnicismos y preguntar a la IA →",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
 
             Icon(

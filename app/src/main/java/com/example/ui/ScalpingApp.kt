@@ -71,6 +71,7 @@ import com.example.ui.screens.InicioScreen
 import com.example.ui.screens.InvestmentPlansScreen
 import com.example.ui.screens.MasScreen
 import com.example.ui.screens.MercadosScreen
+import com.example.ui.screens.NoticiasTendenciasScreen
 import com.example.ui.screens.ParityLabScreen
 import com.example.ui.screens.TendenciasScreen
 import com.example.ui.screens.VentanasScreen
@@ -262,6 +263,8 @@ fun ScalpingApp(
                                 onOpenAsset = viewModel::openAssetSheet,
                                 onCompareSymbol = viewModel::openAssetInComparator,
                                 onCompareDivergenceGroup = viewModel::openDivergenceAlertInComparator,
+                                onAskAi = viewModel::askAiAboutAlert,
+                                onClearAiChat = viewModel::clearAlertAiChat,
                                 modifier = contentModifier
                             )
                             AppScreen.ESTRATEGIAS -> EstrategiasScreen(
@@ -386,6 +389,13 @@ fun ScalpingApp(
                                 onCompareSymbol = viewModel::openAssetInComparator,
                                 onOpenFolio = viewModel::openFolioScreen,
                                 onTriggerLiveScan = viewModel::triggerLiveScan,
+                                modifier = contentModifier
+                            )
+                            AppScreen.NOTICIAS -> NoticiasTendenciasScreen(
+                                state = state,
+                                onBack = { viewModel.navigateBack() },
+                                onOpenAsset = viewModel::openAssetSheet,
+                                onRefreshNews = viewModel::refreshMacroNewsNow,
                                 modifier = contentModifier
                             )
                         }

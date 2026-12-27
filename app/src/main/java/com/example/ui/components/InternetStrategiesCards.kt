@@ -31,10 +31,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.MarketBar
+import com.example.data.SignalDirection
 import com.example.data.SignalFolio
 import com.example.domain.InstrumentCatalog
 import com.example.domain.InternetStrategiesEngine
 import com.example.domain.InternetStrategySpec
+import com.example.domain.OpeningPercentTrendEngine
+import com.example.domain.OpeningTrendStage
 import com.example.domain.TechnicalIndicatorsEngine
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -44,6 +48,8 @@ import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Dedicated "Estrategias Internet" pack view (INT-01 .. INT-08):
@@ -545,10 +551,34 @@ fun SimpleAlertExplanationCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Indicators that decided this viability
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Non-financier plain-Spanish explanation of HOW this strategy works
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "¿Cómo funciona esta estrategia? (sin tecnicismos)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = explanation.strategyPlainGuide,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            // Indicators that decided this viability + plain-Spanish glossary for each
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Indicadores que respaldan este aviso:",
+                    text = "Indicadores que respaldan este aviso y qué significa cada uno:",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -562,6 +592,33 @@ fun SimpleAlertExplanationCard(
                             containerColor = MaterialTheme.colorScheme.surface,
                             contentColor = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+                if (explanation.indicatorGlossary.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        explanation.indicatorGlossary.forEach { item ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = item.plainMeaning,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -581,3 +638,142 @@ fun SimpleAlertExplanationCard(
         }
     }
 }
+
+/**
+ * Live Monitor Card for Strategy #17 ("Tendencia % desde Apertura"):
+ * Shows opening percentage progression in 15m -> 30m -> 45m -> 60m steps vs each instrument's own
+ * historical pace so Juan can see Tendencia Mediana (45m) and Confirmada (60m) in real time.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun OpeningPercentLiveBoardCard(
+    liveM5BySymbol: Map<String, List<MarketBar>>,
+    onOpenAsset: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val evaluations = remember(liveM5BySymbol) {
+        liveM5BySymbol.values
+            .mapNotNull { bars -> OpeningPercentTrendEngine.evaluate(bars) }
+            .sortedWith(
+                compareBy<com.example.domain.OpeningPercentEvaluation> { it.stage.ordinal }
+                    .thenByDescending { abs(it.openChangePct) }
+            )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("opening_pct_strategy_hero"),
+            color = EmeraldContainer.copy(alpha = 0.45f),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, EmeraldOnContainer.copy(alpha = 0.35f))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "#17 · Tendencia % desde Apertura",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = EmeraldOnContainer
+                    )
+                    SemanticPill(
+                        text = "ACTIVA EN VIVO",
+                        containerColor = EmeraldContainer,
+                        contentColor = EmeraldOnContainer
+                    )
+                }
+                Text(
+                    text = "Mide únicamente la evolución porcentual desde el precio de apertura en pasos de 15, 30, 45 y 60 minutos comparada con el ritmo histórico propio de cada activo. A los 45 min define Tendencia Mediana y a los 60 min (o salto ≥15%) la confirma.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        if (evaluations.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(
+                    text = "Esperando el próximo corte en vivo (mínimo 10 velas cerradas por activo) para calcular la escalera porcentual 15m/30m/45m/60m.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        } else {
+            evaluations.take(12).forEach { ev ->
+                val isUp = ev.direction == SignalDirection.LONG
+                val (badgeBg, badgeFg) = when (ev.stage) {
+                    OpeningTrendStage.CONFIRMADA_60M ->
+                        if (isUp) EmeraldContainer to EmeraldOnContainer else CrimsonContainer to CrimsonOnContainer
+                    OpeningTrendStage.MEDIANA_45M -> AmberContainer to AmberOnContainer
+                    OpeningTrendStage.SEGUIMIENTO -> CyanContainer.copy(alpha = 0.7f) to CyanOnContainer
+                }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAsset(ev.symbol) },
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, badgeFg.copy(alpha = 0.25f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${InstrumentCatalog.shortFullName(ev.symbol)} (${if (ev.openChangePct >= 0) "+" else ""}${"%.2f".format(Locale.US, ev.openChangePct)}%)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            SemanticPill(
+                                text = "${ev.stage.label} · ${ev.direction.label}",
+                                containerColor = badgeBg,
+                                contentColor = badgeFg
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            fun f(v: Double) = "${if (v >= 0) "+" else ""}${"%.2f".format(Locale.US, v)}%"
+                            SemanticPill("15m: ${f(ev.step15mPct)}", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
+                            SemanticPill("30m: ${f(ev.step30mPct)}", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
+                            SemanticPill("45m: ${f(ev.step45mPct)}", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
+                            SemanticPill("60m: ${f(ev.step60mPct)}", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface)
+                            SemanticPill(
+                                "Hist. 15m: ±${"%.2f".format(Locale.US, ev.historicalAvg15mPct)}%",
+                                CyanContainer.copy(alpha = 0.5f),
+                                CyanOnContainer
+                            )
+                        }
+                        Text(
+                            text = ev.plainExplanation,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

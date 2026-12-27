@@ -93,10 +93,17 @@ data class MultiTimeframeComparisonReport(
     val indicatorsApplied: List<String>
 )
 
+data class IndicatorPlainGlossaryItem(
+    val name: String,
+    val plainMeaning: String
+)
+
 data class SimpleAlertExplanation(
     val headline: String,
     val whatHappened: String,
+    val strategyPlainGuide: String,
     val indicatorsUsed: List<String>,
+    val indicatorGlossary: List<IndicatorPlainGlossaryItem>,
     val actionZone: String
 )
 
@@ -314,6 +321,7 @@ object TechnicalIndicatorsEngine {
 
         val isMotor5 = folio.engineId == 5
         val isMotor6 = folio.engineId == 6
+        val isMotor17 = folio.engineId == 17
         val isInternet = folio.engineId >= 100 || folio.strategyName.contains("INT-", ignoreCase = true)
 
         val indicators = mutableListOf<String>()
@@ -327,6 +335,11 @@ object TechnicalIndicatorsEngine {
                 indicators.add("Curvas M15 base 100 sincronizadas (acción del precio)")
                 indicators.add("Brecha de divergencia líder vs rezagado")
                 indicators.add("Ángulo y concordancia geométrica")
+            }
+            isMotor17 -> {
+                indicators.add("Porcentaje acumulado desde apertura")
+                indicators.add("Pasos de 15, 30, 45 y 60 min")
+                indicators.add("Ritmo histórico propio del activo")
             }
             else -> {
                 if (bundle != null) {
@@ -346,6 +359,10 @@ object TechnicalIndicatorsEngine {
         }
 
         val whatHappened = when {
+            isMotor17 -> {
+                val baseExplain = folio.annotation.ruleSummary.substringBefore(" (MTF").trim()
+                "La estrategia de porcentaje desde apertura detectó avance constante hacia $dirWord en $asset: $baseExplain"
+            }
             isInternet -> {
                 val baseExplain = folio.annotation.ruleSummary.substringBefore(" |").trim()
                 "La estrategia de Internet (${folio.strategyName}) detectó señal clara de $dirWord en $asset: $baseExplain"
@@ -362,6 +379,9 @@ object TechnicalIndicatorsEngine {
             else -> "$asset rompió su nivel clave con velas cerradas firmes (sin mecha trampa), apuntando a $dirWord."
         }
 
+        val strategyPlainGuide = buildStrategyPlainGuide(folio)
+        val glossary = buildPlainGlossaryForIndicators(indicators)
+
         val dec = if (folio.symbol.contains("JPY") || folio.symbol.contains("COP")) 2
         else if (folio.symbol.endsWith("/USD") && (folio.annotation.entryRefPrice >= 100.0)) 2
         else 4
@@ -377,9 +397,105 @@ object TechnicalIndicatorsEngine {
         return SimpleAlertExplanation(
             headline = headline,
             whatHappened = whatHappened,
+            strategyPlainGuide = strategyPlainGuide,
             indicatorsUsed = indicators,
+            indicatorGlossary = glossary,
             actionZone = actionZone
         )
+    }
+
+    /**
+     * Explains HOW the strategy works in simple, visual, non-financier Spanish
+     * (e.g. which line crosses which, what two candles must do, and why we enter or wait).
+     */
+    fun buildStrategyPlainGuide(folio: SignalFolio): String {
+        val internetSpec = InternetStrategiesEngine.specByEngineId(folio.engineId)
+        if (internetSpec != null) {
+            return "${internetSpec.plainSpanishGuide} Además exigimos que la vela cierre completa (no una mecha rápida) para reducir entradas engañosas."
+        }
+        return when (folio.engineId) {
+            1, 2 -> "Qué busca esta estrategia: primero congela un techo (arriba) y un piso (abajo) donde el precio rebotó varias veces. Cuando una vela cierra entera rompiendo ese muro —sin devolverse en mecha— significa que los compradores o vendedores ganaron la pelea."
+            3 -> "Qué busca esta estrategia: espera una vela fuerte de impulso con más volumen del normal y revisa que las siguientes 3 velas pequeñas sigan empujando en la misma dirección, confirmando que el movimiento tiene fuerza real."
+            4 -> "Qué busca esta estrategia: sigue movimientos pacientes que avanzan escalón por escalón desde la apertura durante varias horas. Buscamos pisos cada vez más altos (alza) o techos cada vez más bajos (baja) sin apurarnos por un solo brinco."
+            5 -> "Qué busca esta estrategia: detecta activos que rebotan como pelota entre el mismo piso y el mismo techo al menos dos veces. Apenas gira cerca del extremo con dos velas cerradas firmes hacia el centro del canal, marca la oportunidad."
+            6 -> "Qué busca esta estrategia: pone la curva del activo líder (por ejemplo Bitcoin o Euro) junto a otros activos en la misma escala de 100. Cuando el líder arranca y el acompañante todavía está rezagado pero con el mismo ángulo, avisa la oportunidad de convergencia."
+            8 -> "Qué busca esta estrategia: encierra en una caja el precio máximo y mínimo de los primeros minutos de la sesión. Cuando el precio sale de esa caja con una vela cerrada limpia y las siguientes 3 velas de 1 minuto confirman fuera, avisa la salida."
+            11 -> "Qué busca esta estrategia: busca la famosa 'trampa de barrido', cuando el precio rompe por un instante un piso o techo para sacar a los nerviosos y de inmediato cierra de vuelta adentro con una vela contraria fuerte."
+            12 -> "Qué busca esta estrategia: cruza dos líneas promedio suaves (ALMA rápida y EMA media). Buscamos el punto exacto donde la línea rápida intercepta y pasa por encima (alza) o por debajo (baja) de la línea media con cuerpo firme."
+            13 -> "Qué busca esta estrategia: alinea tres líneas de velocidad (rápida, media y lenta) en abanico perfecto. Cuando las tres apuntan al mismo lado recién ordenadas y el precio cierra a favor, confirma arranque limpio."
+            15 -> "Qué busca esta estrategia: detecta cuando una noticia fuerte o pánico estira el precio demasiado rápido fuera de lo normal y aparece una vela cerrada de freno mostrando que el susto se agotó."
+            17 -> "Qué busca esta estrategia: mide únicamente cuánto % ha cambiado el activo desde que abrió la jornada y revisa pasos cada 15 minutos (15m, 30m, 45m y 60m). Si el precio suma porcentaje constante en la misma dirección superando su ritmo histórico normal (o da un salto marcado desde apertura), define tendencia mediana a los 45 min y la confirma a los 60 min."
+            else -> "Qué busca esta estrategia: combina la dirección de las velas cerradas con líneas guía de tendencia para avisar solo cuando el precio rompe con cuerpo real y deja espacio suficiente hacia la meta."
+        }
+    }
+
+    /**
+     * Plain-Spanish glossary explaining every indicator badge shown on an alert
+     * so non-financiers understand what each line/number means before deciding.
+     */
+    fun buildPlainGlossaryForIndicators(indicators: List<String>): List<IndicatorPlainGlossaryItem> {
+        val out = mutableListOf<IndicatorPlainGlossaryItem>()
+        val seen = mutableSetOf<String>()
+        fun addOnce(key: String, title: String, meaning: String) {
+            if (seen.add(key)) out.add(IndicatorPlainGlossaryItem(title, meaning))
+        }
+
+        indicators.forEach { raw ->
+            val u = raw.uppercase()
+            when {
+                u.contains("EMA") -> addOnce(
+                    "EMA",
+                    "Líneas EMA (9, 21 y 50)",
+                    "Son líneas de precio promedio recientes. Si la rápida (EMA 9) cruza arriba de la lenta (EMA 21), los compradores mandan; si cruza debajo, mandan los vendedores."
+                )
+                u.contains("VWAP") -> addOnce(
+                    "VWAP",
+                    "Línea VWAP (precio justo del día)",
+                    "Muestra el precio promedio donde más dinero real se ha movido hoy. Estar arriba del VWAP favorece subidas; estar abajo favorece bajadas."
+                )
+                u.contains("ADX") -> addOnce(
+                    "ADX(14) (fuerza del movimiento)",
+                    "ADX(14) (medidor de gasolina)",
+                    "No dice si sube o baja, sino cuánta fuerza tiene: menos de 20 significa mercado llano/quieto; más de 25 significa tendencia con fuerza real."
+                )
+                u.contains("MACD") -> addOnce(
+                    "MACD",
+                    "MACD (acelerador del impulso)",
+                    "Indica si el empuje está acelerando o frenando. Positivo respalda impulso alcista; negativo respalda impulso bajista."
+                )
+                u.contains("ATR") -> addOnce(
+                    "ATR",
+                    "ATR (tamaño normal de las velas)",
+                    "Mide cuánto suele moverse el activo en cada vela para saber si el movimiento es real y dónde ubicar la zona de protección."
+                )
+                u.contains("TENDENCIA") -> addOnce(
+                    "TRENDLINE",
+                    "Línea de tendencia exacta",
+                    "Línea inclinada que une pisos o techos reales del gráfico. Cuando el precio la respeta confirma el rumbo; cuando la rompe avisa cambio."
+                )
+                u.contains("CANAL") || u.contains("REBOTE") -> addOnce(
+                    "CANAL",
+                    "Canal Piso / Techo congelado",
+                    "Son las paredes donde el precio ha rebotado varias veces sin poder pasar. Sirven para ver si el precio rebota dentro del corredor."
+                )
+                u.contains("CURVAS M15") || u.contains("DIVERGENCIA") || u.contains("ÁNGULO") -> addOnce(
+                    "DIV",
+                    "Curvas base 100 y brecha",
+                    "Pone dos activos arrancando en el mismo punto (100) para ver a simple vista cuál se adelantó y cuál se quedó rezagado."
+                )
+                u.contains("APERTURA") || u.contains("PASOS") || u.contains("HISTÓRICO") -> addOnce(
+                    "OPEN_PCT",
+                    "Evolución % desde Apertura",
+                    "Compara el precio actual contra el precio con el que arrancó el activo, revisando cada 15 minutos si mantiene un avance constante frente a su velocidad histórica normal."
+                )
+                u.contains("CUERPO") || u.contains("VELA") || u.contains("VOLUMEN") -> addOnce(
+                    "BODY",
+                    "Cuerpo limpio de vela cerrada",
+                    "Asegura que la vela terminó firme y llena (no solo una punta o mecha que se devolvió rápido)."
+                )
+            }
+        }
+        return out
     }
 
     /**

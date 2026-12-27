@@ -165,6 +165,14 @@ fun InicioScreen(
             onClick = { onNavigate(AppScreen.AVISOS) }
         ),
         QuickBubbleItem(
+            label = "Noticias",
+            icon = Icons.Rounded.Newspaper,
+            tint = Color(0xFFB71C1C),
+            bg = Color(0xFFFFE4E6),
+            tag = "bubble_noticias",
+            onClick = { onNavigate(AppScreen.NOTICIAS) }
+        ),
+        QuickBubbleItem(
             label = "Colombia",
             icon = Icons.Rounded.Savings,
             tint = Color(0xFF0E8F6B),

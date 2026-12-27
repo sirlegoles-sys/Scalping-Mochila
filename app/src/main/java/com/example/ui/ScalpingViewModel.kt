@@ -55,16 +55,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 import android.content.Context
-
+import android.util.Log
 import com.example.data.LiveRadarBus
 import com.example.data.ScanCutSummary
+import com.example.data.network.AlertAiConsultantClient
+import com.example.data.network.AlertAiMessage
 import com.example.data.network.InvestmentBoardState
 import com.example.data.network.InvestmentMarketClient
 import com.example.domain.ChartTimeframe
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.EffectivenessSummaryBoard
 import com.example.domain.EffectivenessVerifierEngine
+import com.example.ui.components.AlertAiPanelState
 import com.example.ui.theme.AppThemeStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 
 enum class AppTab(val label: String) {
     RADAR("Radar"),
@@ -94,7 +99,8 @@ enum class AppScreen(val label: String) {
     PARIDAD("Paridad y Pruebas"),
     COMPARADOR("Comparador de gráficas"),
     EFECTIVIDAD("Verificador de efectividad"),
-    ACTIVO("Ficha de instrumento")
+    ACTIVO("Ficha de instrumento"),
+    NOTICIAS("Noticias y Tendencias")
 }
 
 enum class AvisosSubTab(val label: String) {
@@ -239,7 +245,8 @@ data class ScalpingUiState(
     val selectedAssetSymbol: String? = null,
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
-    val themeStyle: AppThemeStyle = AppThemeStyle.PASTEL_DIA
+    val themeStyle: AppThemeStyle = AppThemeStyle.PASTEL_DIA,
+    val alertAiPanel: AlertAiPanelState = AlertAiPanelState()
 ) {
     val activeComparatorCanvas: ComparatorCanvasSlot
         get() = comparatorCanvases.firstOrNull { it.id == activeComparatorCanvasId }
@@ -271,10 +278,12 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val notifier = LocalNotifier(application)
     private val updateChecker = AppUpdateChecker(application)
     private val investmentClient = InvestmentMarketClient()
+    private val alertAiClient = AlertAiConsultantClient()
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
     private var effectivenessJob: Job? = null
     private var temporalidadJob: Job? = null
+    private var alertAiJob: Job? = null
     private var lastAppliedSummaryTs: String? = null
 
     val clockPresets: List<ClockPreset> = listOf(
@@ -693,6 +702,9 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         if ((screen == AppScreen.ACTIVIDAD || screen == AppScreen.MERCADOS) && _uiState.value.instrumentReports.isEmpty()) {
             refreshInstrumentReports()
+        }
+        if (screen == AppScreen.NOTICIAS && _uiState.value.macroSnapshot == null) {
+            refreshMacroNewsNow()
         }
     }
 
@@ -1209,10 +1221,121 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun askAiAboutAlert(folio: SignalFolio, question: String) {
+        val cleanQuestion = question.trim()
+        if (cleanQuestion.isEmpty()) return
+
+        alertAiJob?.cancel()
+        val currentPanel = _uiState.value.alertAiPanel
+        val existingHistory = if (currentPanel.signalId == folio.signalId) currentPanel.messages else emptyList()
+        val userMsg = AlertAiMessage(
+            id = "u_${System.currentTimeMillis()}",
+            isUser = true,
+            text = cleanQuestion
+        )
+        val updatedWithUser = existingHistory + userMsg
+
+        _uiState.update {
+            it.copy(
+                alertAiPanel = AlertAiPanelState(
+                    signalId = folio.signalId,
+                    messages = updatedWithUser,
+                    isLoading = true,
+                    streamingText = null,
+                    errorMessage = null
+                )
+            )
+        }
+
+        alertAiJob = viewModelScope.launch {
+            try {
+                val reply = alertAiClient.streamRatificationReply(
+                    folio = folio,
+                    macroSnapshot = _uiState.value.macroSnapshot,
+                    priorMessages = existingHistory,
+                    userQuestion = cleanQuestion,
+                    onChunkUpdate = { partial ->
+                        _uiState.update { state ->
+                            if (state.alertAiPanel.signalId != folio.signalId) state
+                            else state.copy(
+                                alertAiPanel = state.alertAiPanel.copy(
+                                    isLoading = false,
+                                    streamingText = partial
+                                )
+                            )
+                        }
+                    }
+                )
+                if (reply.isNotBlank()) {
+                    val botMsg = AlertAiMessage(
+                        id = "m_${System.currentTimeMillis()}",
+                        isUser = false,
+                        text = reply.trim()
+                    )
+                    _uiState.update { state ->
+                        if (state.alertAiPanel.signalId != folio.signalId) state
+                        else state.copy(
+                            alertAiPanel = state.alertAiPanel.copy(
+                                messages = updatedWithUser + botMsg,
+                                isLoading = false,
+                                streamingText = null,
+                                errorMessage = null
+                            )
+                        )
+                    }
+                } else {
+                    _uiState.update { state ->
+                        state.copy(
+                            alertAiPanel = state.alertAiPanel.copy(
+                                isLoading = false,
+                                streamingText = null,
+                                errorMessage = "La IA devolvió una respuesta vacía. Intenta de nuevo."
+                            )
+                        )
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("ScalpingViewModel", "Alert AI consultation timed out", e)
+                _uiState.update { state ->
+                    state.copy(
+                        alertAiPanel = state.alertAiPanel.copy(
+                            isLoading = false,
+                            streamingText = null,
+                            errorMessage = "La consulta a la IA tardó demasiado. Intenta nuevamente en unos segundos."
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ScalpingViewModel", "Alert AI consultation failed", e)
+                _uiState.update { state ->
+                    state.copy(
+                        alertAiPanel = state.alertAiPanel.copy(
+                            isLoading = false,
+                            streamingText = null,
+                            errorMessage = e.localizedMessage ?: "No se pudo consultar la IA en este momento."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAlertAiChat(signalId: String) {
+        alertAiJob?.cancel()
+        _uiState.update { state ->
+            if (state.alertAiPanel.signalId == signalId) {
+                state.copy(alertAiPanel = AlertAiPanelState(signalId = signalId))
+            } else state
+        }
+    }
+
     override fun onCleared() {
         autoScanJob?.cancel()
         effectivenessJob?.cancel()
         temporalidadJob?.cancel()
+        alertAiJob?.cancel()
         super.onCleared()
     }
 }
