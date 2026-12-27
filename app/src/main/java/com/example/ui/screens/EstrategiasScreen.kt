@@ -65,6 +65,7 @@ fun EstrategiasScreen(
     onSelectNineDaySymbol: (String) -> Unit = {},
     onRunNineDayDiagnostics: () -> Unit = {},
     onOpenAsset: (String) -> Unit = {},
+    onCompareGroup: (List<String>, String) -> Unit = { _, _ -> },
     onRefreshMacro: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -178,7 +179,8 @@ fun EstrategiasScreen(
                         item {
                             BasketDivergenceMatrixCard(
                                 rows = state.basketDivergence,
-                                onOpenAsset = onOpenAsset
+                                onOpenAsset = onOpenAsset,
+                                onCompareGroup = onCompareGroup
                             )
                         }
                         item {
@@ -201,7 +203,8 @@ fun EstrategiasScreen(
                         item {
                             BasketDivergenceMatrixCard(
                                 rows = state.basketDivergence,
-                                onOpenAsset = onOpenAsset
+                                onOpenAsset = onOpenAsset,
+                                onCompareGroup = onCompareGroup
                             )
                         }
                     }

@@ -292,6 +292,7 @@ fun Motor5RangeDiagnosticCard(
 fun BasketDivergenceMatrixCard(
     rows: List<BasketDivergenceRow>,
     onOpenAsset: (String) -> Unit = {},
+    onCompareGroup: (List<String>, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -332,6 +333,24 @@ fun BasketDivergenceMatrixCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
+                val topRow = rows.maxByOrNull { kotlin.math.abs(it.spreadPp) }
+                if (topRow != null) {
+                    val groupPeers = rows
+                        .filter { it.anchorSymbol == topRow.anchorSymbol }
+                        .sortedByDescending { kotlin.math.abs(it.spreadPp) }
+                        .map { it.symbol }
+                        .distinct()
+                    val groupSyms = (listOf(topRow.anchorSymbol, topRow.symbol) + groupPeers).distinct().take(4)
+                    val lead = if (topRow.spreadPp >= 0.0) topRow.symbol else topRow.anchorSymbol
+                    val followNames = groupSyms.filter { it != lead }.joinToString(", ") { InstrumentCatalog.shortFullName(it) }
+                    val roleDesc = "Adelante: ${InstrumentCatalog.shortFullName(lead)} · Lo llevan: $followNames"
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { onCompareGroup(groupSyms, roleDesc) },
+                        modifier = Modifier.fillMaxWidth().testTag("btn_compare_divergence_matrix_group")
+                    ) {
+                        Text("Comparar estas ${groupSyms.size} curvas en lienzo en vivo")
+                    }
+                }
                 rows.take(14).forEachIndexed { idx, row ->
                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     val (bg, fg) = when {

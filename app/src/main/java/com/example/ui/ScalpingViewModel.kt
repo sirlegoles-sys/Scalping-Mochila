@@ -42,14 +42,17 @@ import com.example.domain.ScalpingSeedData
 import com.example.domain.SessionCalendar
 import com.example.domain.SixEngineResult
 import com.example.domain.StrategyDetectors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 import android.content.Context
 
@@ -140,6 +143,20 @@ data class ClockPreset(
     val epochMillis: Long
 )
 
+data class ComparatorCanvasSlot(
+    val id: String,
+    val title: String,
+    val symbols: List<String> = emptyList(),
+    val linkedSignalId: String? = null,
+    val subtitle: String? = null
+)
+
+private fun defaultBlankCanvases(): List<ComparatorCanvasSlot> = listOf(
+    ComparatorCanvasSlot(id = "canvas_1", title = "Lienzo 1"),
+    ComparatorCanvasSlot(id = "canvas_2", title = "Lienzo 2"),
+    ComparatorCanvasSlot(id = "canvas_3", title = "Lienzo 3")
+)
+
 data class ScalpingUiState(
     val currentTab: AppTab = AppTab.RADAR,
     val currentScreen: AppScreen = AppScreen.INICIO,
@@ -207,12 +224,18 @@ data class ScalpingUiState(
     val dailyVolatility: List<DailyVolatilityItem> = emptyList(),
     val investmentBoard: InvestmentBoardState = InvestmentBoardState(),
     val liveM5BySymbol: Map<String, List<MarketBar>> = emptyMap(),
+    val comparatorCanvases: List<ComparatorCanvasSlot> = defaultBlankCanvases(),
+    val activeComparatorCanvasId: String = "canvas_1",
     val comparatorSymbols: List<String> = emptyList(),
     val selectedAssetSymbol: String? = null,
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
     val themeStyle: AppThemeStyle = AppThemeStyle.PASTEL_DIA
 ) {
+    val activeComparatorCanvas: ComparatorCanvasSlot
+        get() = comparatorCanvases.firstOrNull { it.id == activeComparatorCanvasId }
+            ?: comparatorCanvases.first()
+
     val selectedFolio: SignalFolio
         get() = folios.firstOrNull { it.signalId == selectedFolioId } ?: folios.first()
 
@@ -241,6 +264,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val investmentClient = InvestmentMarketClient()
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
+    private var effectivenessJob: Job? = null
+    private var lastAppliedSummaryTs: String? = null
 
     val clockPresets: List<ClockPreset> = listOf(
         ClockPreset("LIVE_NOW", "Reloj real (ahora)", System.currentTimeMillis()),
@@ -271,18 +296,16 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 repository.ensureInitialized()
                 val storedBars = repository.loadAllStoredM5BySymbol()
-                if (storedBars.isNotEmpty()) {
+                val storedSyms = repository.getStoredM5Symbols()
+                if (storedBars.isNotEmpty() || storedSyms.isNotEmpty()) {
                     _uiState.update { state ->
                         val merged = state.liveM5BySymbol + storedBars
                         state.copy(
                             liveM5BySymbol = merged,
-                            effectivenessBoard = EffectivenessVerifierEngine.evaluateBoard(
-                                folios = state.folios,
-                                liveFolioIds = state.liveFolioIds,
-                                barsBySymbol = merged
-                            )
+                            storedM5Symbols = storedSyms
                         )
                     }
+                    scheduleEffectivenessRecompute(delayMs = 50L)
                 }
             }
         }
@@ -290,24 +313,45 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         if (_uiState.value.autoScanEnabled) {
             startAutoScanLoop()
         }
-        // Delay FGS startup until the Activity has finished resuming so Android 14/15/16+ / HyperOS never throws ForegroundServiceStartNotAllowedException
+        // Stagger secondary startup tasks so the first seconds are 100% smooth for touch & navigation
         viewModelScope.launch {
-            delay(1500L)
+            delay(2000L)
             if (prefs.getBoolean("bg_service_enabled", true) && notifier.hasNotificationPermission()) {
                 val started = ScalpingForegroundService.start(getApplication())
                 if (!started) {
                     _uiState.update { it.copy(backgroundServiceEnabled = false) }
                 }
             }
+            delay(800L)
+            refreshMacroNewsNow()
+            checkForAppUpdate()
         }
-        checkForAppUpdate()
-        refreshInvestmentBoard()
-        refreshMacroNewsNow()
+    }
+
+    private fun scheduleEffectivenessRecompute(delayMs: Long = 300L) {
+        effectivenessJob?.cancel()
+        effectivenessJob = viewModelScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            val snapshot = _uiState.value
+            val board = withContext(Dispatchers.Default) {
+                runCatching {
+                    EffectivenessVerifierEngine.evaluateBoard(
+                        folios = snapshot.folios,
+                        liveFolioIds = snapshot.liveFolioIds,
+                        barsBySymbol = snapshot.liveM5BySymbol
+                    )
+                }.getOrNull()
+            }
+            if (board != null) {
+                _uiState.update { it.copy(effectivenessBoard = board) }
+            }
+        }
     }
 
     private fun observeLocalDatabase() {
         viewModelScope.launch {
             repository.policiesFlow
+                .conflate()
                 .catch { /* keep safe default policies */ }
                 .collect { policies ->
                     if (policies.isNotEmpty()) {
@@ -317,11 +361,15 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.foliosFlow
+                .conflate()
                 .catch { /* keep safe seed folios */ }
                 .collect { pairs ->
                     if (pairs.isNotEmpty()) {
-                        val folios = pairs.map { it.first }
-                        val liveIds = pairs.filter { it.second }.map { it.first.signalId }.toSet()
+                        val (folios, liveIds) = withContext(Dispatchers.Default) {
+                            val f = pairs.map { it.first }
+                            val ids = pairs.filter { it.second }.map { it.first.signalId }.toSet()
+                            f to ids
+                        }
                         _uiState.update { state ->
                             val nextSelected = if (folios.any { it.signalId == state.selectedFolioId }) {
                                 state.selectedFolioId
@@ -331,16 +379,10 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                             state.copy(
                                 folios = folios,
                                 liveFolioIds = liveIds,
-                                selectedFolioId = nextSelected,
-                                effectivenessBoard = runCatching {
-                                    EffectivenessVerifierEngine.evaluateBoard(
-                                        folios = folios,
-                                        liveFolioIds = liveIds,
-                                        barsBySymbol = state.liveM5BySymbol
-                                    )
-                                }.getOrDefault(state.effectivenessBoard)
+                                selectedFolioId = nextSelected
                             )
                         }
+                        scheduleEffectivenessRecompute(delayMs = 350L)
                     }
                 }
         }
@@ -355,6 +397,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.tracesFlow
+                .conflate()
                 .catch { }
                 .collect { traces ->
                     _uiState.update { it.copy(captureTraces = traces) }
@@ -362,6 +405,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.outboxFlow
+                .conflate()
                 .catch { }
                 .collect { outbox ->
                     _uiState.update { it.copy(outboxEntries = outbox) }
@@ -369,6 +413,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.fxRatesFlow
+                .conflate()
                 .catch { }
                 .collect { fx ->
                     _uiState.update { it.copy(fxReferenceRates = fx) }
@@ -376,23 +421,16 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.totalBarsCountFlow
+                .conflate()
                 .catch { }
                 .collect { count ->
-                    runCatching {
-                        val symbols = if (count > 0) repository.getStoredM5Symbols() else emptyList()
-                        val evals = repository.evaluateAllInstruments()
-                        _uiState.update {
-                            it.copy(
-                                totalStoredBars = count,
-                                storedM5Symbols = symbols,
-                                instrumentReports = evals
-                            )
-                        }
-                    }
+                    // Lightweight counter update ONLY — never run heavy 23-symbol evaluation on every single bar insert!
+                    _uiState.update { it.copy(totalStoredBars = count) }
                 }
         }
         viewModelScope.launch {
             repository.journalEntriesFlow
+                .conflate()
                 .catch { }
                 .collect { entries ->
                     _uiState.update { it.copy(journalEntries = entries) }
@@ -400,6 +438,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             repository.nineDayStudiesFlow
+                .conflate()
                 .catch { }
                 .collect { studies ->
                     _uiState.update { it.copy(nineDayStudies = studies) }
@@ -408,6 +447,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun applyScanSummary(summary: ScanCutSummary) {
+        if (lastAppliedSummaryTs == summary.timestampUtc) {
+            _uiState.update { it.copy(isScanning = false, scanProgressText = null) }
+            return
+        }
+        lastAppliedSummaryTs = summary.timestampUtc
         _uiState.update { state ->
             val updatedSix = summary.liveSixEnginesBySymbol[state.sixEngineSymbol] ?: state.sixEngineResults
             val mergedM5 = if (summary.liveM5BySymbol.isNotEmpty()) {
@@ -415,11 +459,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             } else {
                 state.liveM5BySymbol
             }
-            val effBoard = EffectivenessVerifierEngine.evaluateBoard(
-                folios = state.folios,
-                liveFolioIds = state.liveFolioIds,
-                barsBySymbol = mergedM5
-            )
+            val nextStoredSymbols = if (mergedM5.isNotEmpty()) {
+                mergedM5.keys.sorted()
+            } else {
+                state.storedM5Symbols
+            }
             state.copy(
                 isScanning = false,
                 scanProgressText = null,
@@ -433,12 +477,13 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 dailyVolatility = if (summary.dailyVolatility.isNotEmpty()) summary.dailyVolatility else state.dailyVolatility,
                 sixEngineResults = updatedSix,
                 liveM5BySymbol = mergedM5,
-                effectivenessBoard = effBoard,
+                storedM5Symbols = nextStoredSymbols,
                 sessionEvaluation = if (state.selectedClockPresetId == "LIVE_NOW") {
                     SessionCalendar.evaluateAt(System.currentTimeMillis())
                 } else state.sessionEvaluation
             )
         }
+        scheduleEffectivenessRecompute(delayMs = 250L)
     }
 
     fun openAssetSheet(symbol: String) {
@@ -451,30 +496,143 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun updateActiveCanvas(
+        state: ScalpingUiState,
+        transform: (ComparatorCanvasSlot) -> ComparatorCanvasSlot
+    ): ScalpingUiState {
+        val activeId = state.activeComparatorCanvas.id
+        val updated = state.comparatorCanvases.map { slot ->
+            if (slot.id == activeId) transform(slot) else slot
+        }
+        val activeSymbols = updated.firstOrNull { it.id == activeId }?.symbols.orEmpty()
+        return state.copy(
+            comparatorCanvases = updated,
+            comparatorSymbols = activeSymbols
+        )
+    }
+
+    fun selectComparatorCanvas(canvasId: String) {
+        _uiState.update { state ->
+            val target = state.comparatorCanvases.firstOrNull { it.id == canvasId } ?: return@update state
+            state.copy(
+                activeComparatorCanvasId = target.id,
+                comparatorSymbols = target.symbols
+            )
+        }
+    }
+
+    fun addBlankComparatorCanvas() {
+        _uiState.update { state ->
+            if (state.comparatorCanvases.size >= 8) return@update state
+            val nextNum = state.comparatorCanvases.size + 1
+            val newId = "canvas_${System.currentTimeMillis()}_$nextNum"
+            val newSlot = ComparatorCanvasSlot(id = newId, title = "Lienzo $nextNum")
+            state.copy(
+                comparatorCanvases = state.comparatorCanvases + newSlot,
+                activeComparatorCanvasId = newId,
+                comparatorSymbols = emptyList()
+            )
+        }
+    }
+
+    fun removeComparatorCanvas(canvasId: String) {
+        _uiState.update { state ->
+            // Always preserve at least 3 clean blank canvases
+            if (state.comparatorCanvases.size <= 3) return@update state
+            val remaining = state.comparatorCanvases.filterNot { it.id == canvasId }
+            val nextActive = if (state.activeComparatorCanvasId == canvasId) {
+                remaining.first()
+            } else {
+                remaining.firstOrNull { it.id == state.activeComparatorCanvasId } ?: remaining.first()
+            }
+            state.copy(
+                comparatorCanvases = remaining,
+                activeComparatorCanvasId = nextActive.id,
+                comparatorSymbols = nextActive.symbols
+            )
+        }
+    }
+
+    fun unlinkActiveCanvasAlert() {
+        _uiState.update { state ->
+            updateActiveCanvas(state) { it.copy(linkedSignalId = null, subtitle = null) }
+        }
+    }
+
     fun toggleComparatorSymbol(symbol: String) {
         _uiState.update { state ->
-            val next = if (symbol in state.comparatorSymbols) {
-                state.comparatorSymbols - symbol
-            } else {
-                state.comparatorSymbols + symbol
+            updateActiveCanvas(state) { slot ->
+                val next = if (symbol in slot.symbols) slot.symbols - symbol else slot.symbols + symbol
+                slot.copy(symbols = next)
             }
-            state.copy(comparatorSymbols = next)
         }
     }
 
     fun clearComparatorSymbols() {
-        _uiState.update { it.copy(comparatorSymbols = emptyList()) }
+        _uiState.update { state ->
+            updateActiveCanvas(state) { slot ->
+                slot.copy(symbols = emptyList(), linkedSignalId = null, subtitle = null)
+            }
+        }
     }
 
     fun openAssetInComparator(symbol: String) {
         _uiState.update { state ->
-            val next = if (symbol in state.comparatorSymbols) state.comparatorSymbols else state.comparatorSymbols + symbol
-            state.copy(
-                comparatorSymbols = next,
+            val updated = updateActiveCanvas(state) { slot ->
+                val next = if (symbol in slot.symbols) slot.symbols else slot.symbols + symbol
+                slot.copy(symbols = next)
+            }
+            updated.copy(
                 backStack = if (state.currentScreen == AppScreen.COMPARADOR) state.backStack else state.backStack + state.currentScreen,
                 currentScreen = AppScreen.COMPARADOR
             )
         }
+    }
+
+    fun openAssetsInComparator(
+        symbols: List<String>,
+        linkedSignalId: String? = null,
+        subtitle: String? = null
+    ) {
+        val clean = symbols.distinct().take(6)
+        if (clean.isEmpty()) return
+        _uiState.update { state ->
+            // Prefer an empty blank canvas if available when loading a divergence alert, or reuse existing linked canvas
+            val existingLinked = linkedSignalId?.let { id ->
+                state.comparatorCanvases.firstOrNull { it.linkedSignalId == id }
+            }
+            val targetId = existingLinked?.id ?: state.activeComparatorCanvas.id
+            val updatedCanvases = state.comparatorCanvases.map { slot ->
+                if (slot.id == targetId) {
+                    slot.copy(
+                        symbols = clean,
+                        linkedSignalId = linkedSignalId,
+                        subtitle = subtitle
+                    )
+                } else slot
+            }
+            state.copy(
+                comparatorCanvases = updatedCanvases,
+                activeComparatorCanvasId = targetId,
+                comparatorSymbols = clean,
+                backStack = if (state.currentScreen == AppScreen.COMPARADOR) state.backStack else state.backStack + state.currentScreen,
+                currentScreen = AppScreen.COMPARADOR
+            )
+        }
+    }
+
+    fun openDivergenceAlertInComparator(folio: SignalFolio) {
+        val state = _uiState.value
+        val ctx = com.example.domain.CurveComparatorEngine.resolveDivergenceGroupForFolio(
+            folio = folio,
+            basketDivergence = state.basketDivergence,
+            availableSymbols = state.assetPolicies.map { it.symbol }
+        )
+        openAssetsInComparator(
+            symbols = ctx.symbols,
+            linkedSignalId = folio.signalId,
+            subtitle = ctx.rolesSummarySpanish
+        )
     }
 
     fun refreshMacroNewsNow() {
@@ -522,6 +680,9 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
         if (screen == AppScreen.INVERSION && _uiState.value.investmentBoard.globalInstruments.isEmpty()) {
             refreshInvestmentBoard()
+        }
+        if ((screen == AppScreen.ACTIVIDAD || screen == AppScreen.MERCADOS) && _uiState.value.instrumentReports.isEmpty()) {
+            refreshInstrumentReports()
         }
     }
 
@@ -775,27 +936,19 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private fun startAutoScanLoop() {
         autoScanJob?.cancel()
         autoScanJob = viewModelScope.launch {
+            // Brief initial grace window so app open & first screen taps are instantaneous
+            delay(2500L)
             while (true) {
-                val totalSec = _uiState.value.scanIntervalSeconds.coerceIn(10, 300)
+                if (!_uiState.value.autoScanEnabled) break
+                val totalSec = _uiState.value.scanIntervalSeconds.coerceIn(15, 300)
                 val lastCompleted = LiveRadarBus.lastScanCompletedMs.value
                 val staleMs = System.currentTimeMillis() - lastCompleted
-                // Watchdog: ALWAYS scan if background service isn't running OR hasn't delivered a fresh cut!
-                if (!ScalpingForegroundService.isRunning || lastCompleted == 0L || staleMs >= (totalSec + 8) * 1000L) {
-                    if (_uiState.value.backgroundServiceEnabled && notifier.hasNotificationPermission() && !ScalpingForegroundService.isRunning) {
-                        runCatching { ScalpingForegroundService.start(getApplication()) }
-                    }
+                // Watchdog: scan if background service isn't running OR hasn't delivered a fresh cut!
+                if (!ScalpingForegroundService.isRunning || lastCompleted == 0L || staleMs >= (totalSec + 10) * 1000L) {
                     executeLiveScanSuspend()
                 }
-                for (remaining in totalSec downTo 1) {
-                    if (!_uiState.value.autoScanEnabled) break
-                    _uiState.update {
-                        it.copy(
-                            nextScanCountdownSec = remaining,
-                            backgroundServiceEnabled = ScalpingForegroundService.isRunning || it.backgroundServiceEnabled
-                        )
-                    }
-                    delay(1000L)
-                }
+                // Wait cleanly without emitting per-second UI state mutations (eliminates 1Hz Compose recomposition storms!)
+                delay(totalSec * 1000L)
             }
         }
     }
@@ -980,6 +1133,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         autoScanJob?.cancel()
+        effectivenessJob?.cancel()
         super.onCleared()
     }
 }

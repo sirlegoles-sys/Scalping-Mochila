@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,20 +13,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,38 +44,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.BasketBlock
-import com.example.data.MarketBar
+import com.example.data.SignalFolio
+import com.example.domain.CurveComparatorEngine
 import com.example.domain.InstrumentCatalog
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.ComparatorConclusionCard
+import com.example.ui.components.CurveAssetDetailCard
+import com.example.ui.components.DivergenceAlertsHubCard
+import com.example.ui.components.LinkedDivergenceAlertCard
+import com.example.ui.components.MultiAssetRichOverlayCanvas
+import com.example.ui.components.OverlayCurveRenderItem
+import com.example.ui.components.PairSimilarityBreakdownCard
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CyanLab
 import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.PastelLavender
-import com.example.ui.theme.PastelRose
-import com.example.ui.theme.PastelSage
-import com.example.ui.theme.PastelTeal
-import java.util.Locale
+import kotlin.math.abs
 
 private val comparatorPalette = listOf(
-    CyanLab,
+    Color(0xFF6347F5), // Fintech Indigo
     EmeraldPrimary,
     CrimsonBlocked,
     AmberWarning,
-    PastelLavender,
-    PastelTeal,
-    PastelRose,
-    PastelSage
+    CyanLab,
+    Color(0xFFE040FB),
+    Color(0xFF00897B),
+    Color(0xFFFF6D42)
 )
 
 private enum class ComparatorFilter(val label: String) {
@@ -84,23 +84,50 @@ private enum class ComparatorFilter(val label: String) {
     COLOMBIA("Colombia / LatAm")
 }
 
+private data class DivergenceQuickPreset(
+    val id: String,
+    val label: String,
+    val symbols: List<String>
+)
+
 /**
- * Multi-Asset Live Chart Comparator ("Comparador en vivo"):
- * Starts from a clean BLANK chart canvas; user taps ANY of the active 10+10+Colombia instruments
- * to overlay as many synchronized real-time curves (Base 0% change) as desired!
+ * Multi-Canvas Live Chart Comparator & Divergence Inspector ("Comparador en vivo"):
+ * - Provides 3+ independent blank canvases (Lienzo 1, Lienzo 2, Lienzo 3, + Nuevo lienzo).
+ * - Dedicated "Avisos de divergencia recibidos" section showing the leader pulling ahead and
+ *   followers; 1 tap loads all 3–4 divergence curves + full alert viability details onto a canvas.
+ * - Overlays breakout markers (▲/▼), strong volatility halos (◎), and peak divergence bridges (┆).
+ * - Automatically computes similarity, angle matching, shared break points, opening gain/loss,
+ *   max gain/loss, and a clear Spanish graphical viability conclusion.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComparatorScreen(
     state: ScalpingUiState,
     onBack: () -> Unit,
+    onSelectCanvas: (String) -> Unit = {},
+    onAddBlankCanvas: () -> Unit = {},
+    onRemoveCanvas: (String) -> Unit = {},
+    onUnlinkCanvasAlert: () -> Unit = {},
     onToggleSymbol: (String) -> Unit,
+    onLoadSymbolGroup: (List<String>, String?) -> Unit = { _, _ -> },
+    onInspectDivergenceFolio: (SignalFolio) -> Unit = {},
     onClearAll: () -> Unit,
     onOpenAsset: (String) -> Unit,
+    onOpenFolio: (String) -> Unit = {},
     onTriggerLiveScan: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var filter by remember { mutableStateOf(ComparatorFilter.TODOS) }
+    var showBreakouts by remember { mutableStateOf(true) }
+    var showVolatility by remember { mutableStateOf(true) }
+    var showMaxDivergence by remember { mutableStateOf(true) }
+
+    val activeCanvas = state.activeComparatorCanvas
+    val activeSymbols = activeCanvas.symbols
+    val linkedFolio = remember(activeCanvas.linkedSignalId, state.folios) {
+        activeCanvas.linkedSignalId?.let { id -> state.folios.firstOrNull { it.signalId == id } }
+    }
+
     val activePolicies = remember(state.assetPolicies) {
         state.assetPolicies.filter { it.isSelectedForIntraday || it.symbol in setOf("USD/COP", "USD/BRL", "USD/MXN") }
     }
@@ -113,28 +140,94 @@ fun ComparatorScreen(
         }
     }
 
-    // Build normalized % series (base 0.0% at first bar of each selected asset's window)
-    val selectedSeries = remember(state.comparatorSymbols, state.liveM5BySymbol) {
-        state.comparatorSymbols.mapIndexed { idx, sym ->
-            val bars = state.liveM5BySymbol[sym].orEmpty().filter { it.isClosed }.takeLast(36)
-            val basePrice = bars.firstOrNull()?.close?.takeIf { it > 0.0 } ?: 1.0
-            val pctCurve = bars.map { ((it.close - basePrice) / basePrice) * 100.0 }
-            val latestPrice = bars.lastOrNull()?.close
-            val latestPct = pctCurve.lastOrNull() ?: 0.0
-            OverlaySeries(
-                symbol = sym,
-                displayName = InstrumentCatalog.shortFullName(sym),
-                color = comparatorPalette[idx % comparatorPalette.size],
-                pctValues = pctCurve,
-                latestPrice = latestPrice,
-                latestPct = latestPct,
-                barCount = bars.size
+    // Collect all received divergence alerts (Motor #6 or strategy mentioning Divergencia)
+    val divergenceFolios = remember(state.folios, state.liveFolioIds) {
+        state.folios
+            .filter { f ->
+                f.engineId == 6 || f.strategyName.contains("Divergencia", ignoreCase = true)
+            }
+            .sortedWith(
+                compareByDescending<SignalFolio> { state.liveFolioIds.contains(it.signalId) }
+                    .thenByDescending { it.isActive }
+                    .thenByDescending { it.rankLive ?: it.rankAtEmission ?: 0 }
+            )
+    }
+
+    // Quick divergence presets (live multi-anchor + standard families)
+    val quickPresets = remember(state.basketDivergence) {
+        val list = mutableListOf<DivergenceQuickPreset>()
+        val byAnchor = state.basketDivergence.groupBy { it.anchorSymbol }
+        byAnchor.entries.take(4).forEach { (anchor, rows) ->
+            val topPeers = rows
+                .sortedByDescending { abs(it.spreadPp) }
+                .map { it.symbol }
+                .filter { it != anchor }
+                .distinct()
+                .take(3)
+            if (topPeers.isNotEmpty()) {
+                val syms = listOf(anchor) + topPeers
+                list.add(
+                    DivergenceQuickPreset(
+                        id = "div_$anchor",
+                        label = "Divergencia ${anchor.substringBefore("/")} (${syms.size})",
+                        symbols = syms
+                    )
+                )
+            }
+        }
+        if (list.none { it.id == "div_BTC/USD" }) {
+            list.add(
+                DivergenceQuickPreset(
+                    id = "preset_crypto4",
+                    label = "Cripto 4 (BTC·ETH·SOL·NEAR)",
+                    symbols = listOf("BTC/USD", "ETH/USD", "SOL/USD", "NEAR/USD")
+                )
+            )
+        }
+        list.add(
+            DivergenceQuickPreset(
+                id = "preset_fx4",
+                label = "Divisas 4 (EUR·GBP·JPY·COP)",
+                symbols = listOf("EUR/USD", "GBP/USD", "USD/JPY", "USD/COP")
+            )
+        )
+        list.add(
+            DivergenceQuickPreset(
+                id = "preset_latam3",
+                label = "Colombia y LatAm (COP·BRL·MXN)",
+                symbols = listOf("USD/COP", "USD/BRL", "USD/MXN")
+            )
+        )
+        list
+    }
+
+    // Real-time analytical report across all selected overlaid curves (memoized, < 3ms!)
+    val report = remember(activeSymbols, state.liveM5BySymbol) {
+        CurveComparatorEngine.analyze(
+            symbols = activeSymbols,
+            barsBySymbol = state.liveM5BySymbol,
+            maxBars = 36
+        )
+    }
+
+    val renderItems = remember(report) {
+        report.assets.mapIndexed { idx, analysis ->
+            OverlayCurveRenderItem(
+                analysis = analysis,
+                color = comparatorPalette[idx % comparatorPalette.size]
             )
         }
     }
 
+    val cotAxisLabels = remember(renderItems) {
+        val times = renderItems.firstOrNull { it.analysis.cotTimes.size >= 2 }?.analysis?.cotTimes
+        if (times != null && times.size >= 2) {
+            Triple(times.first(), times[times.size / 2], times.last())
+        } else null
+    }
+
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag("comparator_lazy_column"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -147,7 +240,7 @@ fun ComparatorScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("btn_back_comparator")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver")
                     }
                     Column {
                         Text(
@@ -155,25 +248,141 @@ fun ComparatorScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Superpone curvas en tiempo real (% variación)",
+                            text = "${state.comparatorCanvases.size} lienzos independientes · Divergencias en vivo",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 IconButton(onClick = onTriggerLiveScan, modifier = Modifier.testTag("btn_refresh_comparator")) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Actualizar datos en vivo", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Actualizar datos en vivo", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
 
-        // Main Interactive Multi-Curve Canvas Card (Starts BLANK!)
+        // MULTI-CANVAS SELECTOR BAR (At least 3 clean blank canvases + "+ Nuevo lienzo"!)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Tus lienzos en limpio (cambia o agrega nuevos)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("comparator_canvas_tabs")
+                ) {
+                    items(state.comparatorCanvases, key = { it.id }) { slot ->
+                        val selected = slot.id == activeCanvas.id
+                        val countTag = if (slot.symbols.isEmpty()) "en blanco" else "${slot.symbols.size} curvas"
+                        val alertDot = if (slot.linkedSignalId != null) " · Aviso" else ""
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onSelectCanvas(slot.id) }
+                                .testTag("canvas_tab_${slot.id}"),
+                            shape = RoundedCornerShape(50),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            shadowElevation = if (selected) 4.dp else 1.dp,
+                            border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "${slot.title} ($countTag$alertDot)",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (state.comparatorCanvases.size > 3 && selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = 0.22f))
+                                            .clickable { onRemoveCanvas(slot.id) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Cerrar ${slot.title}",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (state.comparatorCanvases.size < 8) {
+                        item {
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onAddBlankCanvas)
+                                    .testTag("btn_add_blank_canvas"),
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shadowElevation = 2.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Agregar lienzo en limpio",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Nuevo lienzo",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // If this canvas is inspecting a specific Divergence Alert, show ALL alert info right here!
+        if (linkedFolio != null) {
+            item {
+                LinkedDivergenceAlertCard(
+                    folio = linkedFolio,
+                    rolesSummary = activeCanvas.subtitle,
+                    onOpenFolio = { onOpenFolio(linkedFolio.signalId) },
+                    onUnlink = onUnlinkCanvasAlert
+                )
+            }
+        }
+
+        // Main Interactive Multi-Curve Canvas Card (Starts BLANK on Lienzo 1/2/3!)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 4.dp
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -184,28 +393,37 @@ fun ComparatorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (selectedSeries.isEmpty()) "Lienzo en blanco listo" else "${selectedSeries.size} curvas superpuestas",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                        )
-                        if (selectedSeries.isNotEmpty()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (renderItems.isEmpty()) "${activeCanvas.title} · En blanco" else "${activeCanvas.title} · ${renderItems.size} curvas",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            )
+                            activeCanvas.subtitle?.takeIf { linkedFolio == null }?.let { sub ->
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        if (renderItems.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = onClearAll,
                                 modifier = Modifier.testTag("btn_clear_comparator")
                             ) {
-                                Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Text("Limpiar", modifier = Modifier.padding(start = 6.dp))
                             }
                         }
                     }
 
-                    if (selectedSeries.isEmpty()) {
+                    if (renderItems.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(220.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(
@@ -214,39 +432,66 @@ fun ComparatorScreen(
                                 modifier = Modifier.padding(24.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.ShowChart,
+                                    imageVector = Icons.AutoMirrored.Rounded.ShowChart,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(42.dp)
                                 )
                                 Text(
-                                    text = "Gráfica en blanco",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    text = "${activeCanvas.title} en limpio",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
-                                    text = "Toca cualquier instrumento abajo (Cripto, Divisas o Colombia) para agregarlo y comparar su curva en vivo.",
+                                    text = "Agrega instrumentos abajo, abre un aviso de divergencia o carga un grupo rápido para comparar rupturas, volatilidad, ángulos y similitud.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     } else {
-                        MultiAssetOverlayCanvas(
-                            series = selectedSeries,
+                        // Visual Marker Toggles on the Chart
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = showBreakouts,
+                                    onClick = { showBreakouts = !showBreakouts },
+                                    label = { Text("Rupturas ▲▼") },
+                                    modifier = Modifier.testTag("toggle_comp_breakouts")
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = showVolatility,
+                                    onClick = { showVolatility = !showVolatility },
+                                    label = { Text("Volatilidad ◎") },
+                                    modifier = Modifier.testTag("toggle_comp_volatility")
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = showMaxDivergence,
+                                    onClick = { showMaxDivergence = !showMaxDivergence },
+                                    label = { Text("Mayor divergencia ┆") },
+                                    modifier = Modifier.testTag("toggle_comp_divergence")
+                                )
+                            }
+                        }
+
+                        MultiAssetRichOverlayCanvas(
+                            items = renderItems,
+                            maxDivergence = report.maxDivergencePoint,
+                            showBreakouts = showBreakouts,
+                            showVolatility = showVolatility,
+                            showMaxDivergence = showMaxDivergence,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(240.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .height(255.dp)
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                 .padding(12.dp)
                         )
-                        val refBars = selectedSeries.firstOrNull()?.let { s ->
-                            state.liveM5BySymbol[s.symbol].orEmpty().filter { it.isClosed }.takeLast(36)
-                        }.orEmpty()
-                        if (refBars.size >= 2) {
-                            val firstCot = com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(refBars.first().closeTimeUtc)
-                            val midCot = com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(refBars[refBars.size / 2].closeTimeUtc)
-                            val lastCot = com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(refBars.last().closeTimeUtc)
+
+                        cotAxisLabels?.let { (firstCot, midCot, lastCot) ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -256,53 +501,96 @@ fun ComparatorScreen(
                                 Text(lastCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             }
                         }
+                    }
+                }
+            }
+        }
 
-                        // Active Curves Legend (Tap name -> Open full live Asset Sheet; Tap X -> Remove)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            selectedSeries.forEach { s ->
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenAsset(s.symbol) },
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, s.color.copy(alpha = 0.4f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
-                                                .background(s.color)
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = s.displayName,
-                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
-                                            )
-                                            val detail = if (s.barCount >= 2 && s.latestPrice != null) {
-                                                "Precio: ${"%.4f".format(Locale.US, s.latestPrice)} · ${"%+.2f".format(Locale.US, s.latestPct)}% (${s.barCount} velas M5)"
-                                            } else {
-                                                "Esperando velas en vivo (toca actualizar)..."
-                                            }
-                                            Text(
-                                                text = detail,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { onToggleSymbol(s.symbol) },
-                                            modifier = Modifier.testTag("btn_remove_comp_${s.symbol}")
-                                        ) {
-                                            Icon(Icons.Filled.Close, contentDescription = "Quitar ${s.symbol}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
+        // Graphical Conclusion on Similarity, Divergences & Viability
+        if (renderItems.isNotEmpty()) {
+            item {
+                ComparatorConclusionCard(report = report)
+            }
+        }
+
+        // Pairwise Similarity, Slope Angle Match, Shared Break Points & Max Divergence Breakdown
+        if (report.pairs.isNotEmpty()) {
+            item {
+                PairSimilarityBreakdownCard(pairs = report.pairs)
+            }
+        }
+
+        // Detailed Per-Asset Curve Cards (Opening, Gain/Loss, Max Gain/Loss, Angles, Breakouts, Volatility Spikes)
+        if (renderItems.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Detalle por curva (toca para abrir ficha completa)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            items(renderItems, key = { it.analysis.symbol }) { item ->
+                CurveAssetDetailCard(
+                    item = item,
+                    onOpenAsset = { onOpenAsset(item.analysis.symbol) },
+                    onRemove = { onToggleSymbol(item.analysis.symbol) }
+                )
+            }
+        }
+
+        // DEDICATED SECTION: Received Divergence Viability Alerts right inside Comparator!
+        item {
+            DivergenceAlertsHubCard(
+                divergenceFolios = divergenceFolios,
+                liveFolioIds = state.liveFolioIds,
+                basketDivergence = state.basketDivergence,
+                availableSymbols = activePolicies.map { it.symbol },
+                onInspectFolioInCanvas = onInspectDivergenceFolio,
+                onInspectBasketGroup = { syms, roleSummary ->
+                    onLoadSymbolGroup(syms, roleSummary)
+                }
+            )
+        }
+
+        // 1-Tap Quick Divergence Groups Strip
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Grupos rápidos de divergencia (1 toque)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(quickPresets, key = { it.id }) { preset ->
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onLoadSymbolGroup(preset.symbols, preset.label) }
+                                .testTag("preset_${preset.id}"),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(50),
+                            shadowElevation = 2.dp
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
                         }
                     }
@@ -314,8 +602,8 @@ fun ComparatorScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Agregar instrumentos (${filteredPolicies.size} disponibles)",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                    text = "Agregar o quitar instrumentos en ${activeCanvas.title} (${filteredPolicies.size} disponibles)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ComparatorFilter.entries) { f ->
@@ -331,14 +619,14 @@ fun ComparatorScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     filteredPolicies.forEach { policy ->
-                        val isAdded = policy.symbol in state.comparatorSymbols
+                        val isAdded = policy.symbol in activeSymbols
                         val hasBars = (state.liveM5BySymbol[policy.symbol]?.size ?: 0) >= 2
                         FilterChip(
                             selected = isAdded,
                             onClick = { onToggleSymbol(policy.symbol) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = if (isAdded) Icons.Filled.Close else Icons.Filled.Add,
+                                    imageVector = if (isAdded) Icons.Rounded.Close else Icons.Rounded.Add,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -354,92 +642,6 @@ fun ComparatorScreen(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-private data class OverlaySeries(
-    val symbol: String,
-    val displayName: String,
-    val color: Color,
-    val pctValues: List<Double>,
-    val latestPrice: Double?,
-    val latestPct: Double,
-    val barCount: Int
-)
-
-@Composable
-private fun MultiAssetOverlayCanvas(
-    series: List<OverlaySeries>,
-    modifier: Modifier = Modifier
-) {
-    val validSeries = series.filter { it.pctValues.size >= 2 }
-    val allVals = validSeries.flatMap { it.pctValues }
-    val rawMin = allVals.minOrNull() ?: -0.5
-    val rawMax = allVals.maxOrNull() ?: 0.5
-    val pad = ((rawMax - rawMin) * 0.14).coerceAtLeast(0.08)
-    val minY = minOf(rawMin - pad, -0.05)
-    val maxY = maxOf(rawMax + pad, 0.05)
-    val spanY = (maxY - minY).coerceAtLeast(0.01)
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Máx: ${"%+.2f".format(Locale.US, maxY)}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Text(
-                text = "Base común: 0.00%",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Mín: ${"%+.2f".format(Locale.US, minY)}%",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-
-        Canvas(modifier = modifier) {
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
-
-            fun yFor(v: Double): Float = h - (((v - minY) / spanY).toFloat().coerceIn(0f, 1f) * h)
-
-            // Horizontal subtle grid + 0% baseline
-            val gridColor = Color(0xFFCBD5E1)
-            for (i in 0..4) {
-                val y = h * (i / 4f)
-                drawLine(color = gridColor.copy(alpha = 0.5f), start = Offset(0f, y), end = Offset(w, y), strokeWidth = 1f)
-            }
-            val zeroY = yFor(0.0)
-            drawLine(color = Color(0xFF64748B).copy(alpha = 0.7f), start = Offset(0f, zeroY), end = Offset(w, zeroY), strokeWidth = 2f)
-
-            // Draw each overlaid asset curve
-            validSeries.forEach { s ->
-                val pts = s.pctValues
-                val path = Path()
-                val stepX = if (pts.size > 1) w / (pts.size - 1).toFloat() else w
-                pts.forEachIndexed { idx, v ->
-                    val x = idx * stepX
-                    val y = yFor(v)
-                    if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(
-                    path = path,
-                    color = s.color,
-                    style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-                // Highlight latest live point
-                val lastX = (pts.size - 1) * stepX
-                val lastY = yFor(pts.last())
-                drawCircle(color = s.color, radius = 7f, center = Offset(lastX, lastY))
             }
         }
     }

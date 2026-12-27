@@ -208,9 +208,13 @@ fun AssetDetailScreen(
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                 .padding(10.dp)
                         )
-                        val firstCot = com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.first().closeTimeUtc)
-                        val midCot = com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[bars.size / 2].closeTimeUtc)
-                        val lastCot = com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.last().closeTimeUtc)
+                        val (firstCot, midCot, lastCot) = remember(bars) {
+                            Triple(
+                                com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.first().closeTimeUtc),
+                                com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[bars.size / 2].closeTimeUtc),
+                                com.example.domain.SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.last().closeTimeUtc)
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween

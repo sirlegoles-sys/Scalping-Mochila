@@ -361,8 +361,7 @@ fun InicioScreen(
                                     text = when {
                                         !state.autoScanEnabled -> "Activa el interruptor para reanudar"
                                         state.isScanning -> state.scanProgressText ?: "Leyendo velas en vivo..."
-                                        state.nextScanCountdownSec != null -> "Próximo corte en ${state.nextScanCountdownSec}s · Avisos ≥ 80%"
-                                        else -> "Datos 24/7 · Notifica solo ≥ 80%"
+                                        else -> "Activo cada ${state.scanIntervalSeconds}s · Avisos ≥ 80%"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White.copy(alpha = 0.85f),

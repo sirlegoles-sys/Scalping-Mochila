@@ -69,6 +69,7 @@ fun FichaScreen(
     onBack: () -> Unit,
     onOpenAsset: (String) -> Unit = {},
     onCompareSymbol: (String) -> Unit = {},
+    onCompareDivergenceGroup: (com.example.data.SignalFolio) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val folio = state.selectedFolio
@@ -141,6 +142,21 @@ fun FichaScreen(
                     Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Comparar", maxLines = 1)
+                }
+            }
+        }
+
+        if (folio.engineId == 6 || folio.strategyName.contains("Divergencia", ignoreCase = true)) {
+            item {
+                Button(
+                    onClick = { onCompareDivergenceGroup(folio) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("btn_ficha_compare_divergence_group")
+                ) {
+                    Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Comparar grupo de divergencia en lienzo (3–4 curvas)")
                 }
             }
         }

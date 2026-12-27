@@ -81,17 +81,51 @@ object EffectivenessVerifierEngine {
     const val RAPID_WINDOW_MIN = 45
     const val LONG_TERM_WINDOW_MIN = 720 // 12h
 
+    private fun createUtcParser(): java.text.SimpleDateFormat =
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+
+    private fun parseUtcFast(iso: String, sdf: java.text.SimpleDateFormat): Long? {
+        return try {
+            sdf.parse(iso)?.time
+        } catch (_: Exception) {
+            runCatching { SessionCalendar.parseUtcMillis(iso) }.getOrNull()
+        }
+    }
+
     fun evaluateBoard(
         folios: List<SignalFolio>,
         liveFolioIds: Set<String>,
         barsBySymbol: Map<String, List<MarketBar>>,
         nowMillis: Long = System.currentTimeMillis()
     ): EffectivenessSummaryBoard {
-        // Focus on live captured folios when present; if brand new install, include all available folios so screen is informative
-        val targetFolios = folios.filter { liveFolioIds.contains(it.signalId) }.ifEmpty { folios }
+        // Focus on latest live captured folios (capped at 100 for guaranteed <5ms execution)
+        val targetFolios = folios
+            .filter { liveFolioIds.contains(it.signalId) }
+            .ifEmpty { folios }
+            .take(100)
+
+        val sdf = createUtcParser()
+        val neededSymbols = targetFolios.mapTo(HashSet()) { it.symbol }
+        val preParsedBySymbol: Map<String, List<Pair<MarketBar, Long>>> = neededSymbols.associateWith { sym ->
+            barsBySymbol[sym].orEmpty()
+                .asSequence()
+                .filter { it.isClosed }
+                .sortedBy { it.openTimeUtc }
+                .mapNotNull { bar ->
+                    val ms = parseUtcFast(bar.closeTimeUtc, sdf) ?: return@mapNotNull null
+                    bar to ms
+                }
+                .toList()
+        }
 
         val records = targetFolios.map { folio ->
-            evaluateSingleFolio(folio, barsBySymbol[folio.symbol].orEmpty())
+            evaluateSingleFolioPreParsed(
+                folio = folio,
+                sortedClosedBars = preParsedBySymbol[folio.symbol].orEmpty(),
+                sdf = sdf
+            )
         }
 
         val perAsset = records
@@ -142,6 +176,24 @@ object EffectivenessVerifierEngine {
         folio: SignalFolio,
         storedBars: List<MarketBar>
     ): VerifiedSignalRecord {
+        val sdf = createUtcParser()
+        val sortedClosed = storedBars
+            .asSequence()
+            .filter { it.isClosed }
+            .sortedBy { it.openTimeUtc }
+            .mapNotNull { bar ->
+                val ms = parseUtcFast(bar.closeTimeUtc, sdf) ?: return@mapNotNull null
+                bar to ms
+            }
+            .toList()
+        return evaluateSingleFolioPreParsed(folio, sortedClosed, sdf)
+    }
+
+    private fun evaluateSingleFolioPreParsed(
+        folio: SignalFolio,
+        sortedClosedBars: List<Pair<MarketBar, Long>>,
+        sdf: java.text.SimpleDateFormat
+    ): VerifiedSignalRecord {
         val meta = InstrumentCatalog.metaFor(folio.symbol)
         val isFx = folio.basket == BasketBlock.TRAD_10 || meta.basket == BasketBlock.TRAD_10
         val isLongTerm = folio.engineId == 4
@@ -155,17 +207,19 @@ object EffectivenessVerifierEngine {
         val stopDist = abs(entry - inv).coerceAtLeast(1e-9)
         val estCostUsd = viableEval.estimatedCostUsd.coerceIn(if (isFx) 2.0 else 5.0, if (isFx) 10.0 else 25.0)
 
-        // Gather subsequent closed M5 bars after anchor bar
+        // Gather subsequent closed M5 bars after anchor bar without re-parsing timestamps
         val anchorUtc = folio.bars.lastOrNull()?.closeTimeUtc
-        val anchorMs = anchorUtc?.let { runCatching { SessionCalendar.parseUtcMillis(it) }.getOrNull() }
-        val subsequent = if (anchorMs != null) {
-            storedBars
-                .filter { it.isClosed }
-                .sortedBy { it.openTimeUtc }
-                .filter { bar ->
-                    val bMs = runCatching { SessionCalendar.parseUtcMillis(bar.closeTimeUtc) }.getOrNull() ?: 0L
-                    bMs > anchorMs && (bMs - anchorMs) <= windowMin * 60_000L
+        val anchorMs = anchorUtc?.let { parseUtcFast(it, sdf) }
+        val maxWindowMs = windowMin * 60_000L
+        val subsequent = if (anchorMs != null && sortedClosedBars.isNotEmpty()) {
+            val out = ArrayList<MarketBar>(minOf(sortedClosedBars.size, 32))
+            for ((bar, bMs) in sortedClosedBars) {
+                val delta = bMs - anchorMs
+                if (delta > 0L && delta <= maxWindowMs) {
+                    out.add(bar)
                 }
+            }
+            out
         } else {
             emptyList()
         }

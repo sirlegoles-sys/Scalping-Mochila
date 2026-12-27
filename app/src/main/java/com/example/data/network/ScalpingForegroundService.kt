@@ -128,12 +128,13 @@ class ScalpingForegroundService : Service() {
 
         if (loopJob?.isActive != true) {
             loopJob = scope.launch {
+                delay(3000L)
                 runCatching { repo.ensureInitialized() }
                 val prefs = getSharedPreferences("scalping_mochila_prefs", Context.MODE_PRIVATE)
                 while (isActive) {
                     val paused = prefs.getBoolean("alerts_paused", false)
                     val viableOnly = prefs.getBoolean("viable_only_notifications", true)
-                    val intervalSec = prefs.getInt("scan_interval_seconds", 15).coerceIn(10, 300)
+                    val intervalSec = prefs.getInt("scan_interval_seconds", 20).coerceIn(20, 300)
                     val savedWinIds = prefs.getStringSet("enabled_market_windows", null)
                     val enabledWindows = MarketWindow.fromIds(savedWinIds)
 

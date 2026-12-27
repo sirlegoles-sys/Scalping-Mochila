@@ -39,7 +39,9 @@ import com.example.domain.InstrumentCatalog
 import com.example.domain.VolatilityAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -70,6 +72,8 @@ data class ScanCutSummary(
  * so background scans immediately refresh UI charts, trends, volatility, and effectiveness without stalling.
  */
 object LiveRadarBus {
+    val scanMutex = Mutex()
+
     private val _latestSummary = kotlinx.coroutines.flow.MutableStateFlow<ScanCutSummary?>(null)
     val latestSummary: kotlinx.coroutines.flow.StateFlow<ScanCutSummary?> = _latestSummary
 
@@ -94,11 +98,11 @@ class ScalpingRepository(
 
     val policiesFlow: Flow<List<AssetPolicy>> = dao.observePolicies().map { list ->
         list.mapNotNull { runCatching { it.toDomain() }.getOrNull() }
-    }
+    }.flowOn(Dispatchers.Default)
 
     val foliosFlow: Flow<List<Pair<SignalFolio, Boolean>>> = dao.observeAllFolios().map { list ->
         list.mapNotNull { runCatching { it.toDomain() to it.isLiveCaptured }.getOrNull() }
-    }
+    }.flowOn(Dispatchers.Default)
 
     val tracesFlow: Flow<List<CaptureTraceEntity>> = dao.observeCaptureTraces()
 
@@ -160,6 +164,12 @@ class ScalpingRepository(
                 }
             }
         }
+        // Keep local SQLite lean on long-running installs (prevents query lag & ANRs)
+        runCatching {
+            dao.trimOldBars()
+            dao.trimOldLiveFolios()
+            dao.trimOldTraces()
+        }
     }
 
     suspend fun savePolicy(policy: AssetPolicy) = withContext(Dispatchers.IO) {
@@ -213,6 +223,23 @@ class ScalpingRepository(
         enabledWindows: Set<MarketWindow> = MarketWindow.defaultEnabled,
         onProgress: (String) -> Unit = {}
     ): ScanCutSummary = withContext(Dispatchers.IO) {
+        if (!LiveRadarBus.scanMutex.tryLock()) {
+            val existing = LiveRadarBus.latestSummary.value
+            if (existing != null) return@withContext existing
+            val nowMsSkip = System.currentTimeMillis()
+            return@withContext ScanCutSummary(
+                timestampUtc = SessionCalendar.formatUtcIso(nowMsSkip),
+                cotDisplay = SessionCalendar.formatCotDisplay(nowMsSkip),
+                cryptoOk = 0,
+                cryptoErrors = 0,
+                fxRefCount = lastFxCount,
+                newLiveFolios = 0,
+                newAlertsAccepted = 0,
+                alertsShown = 0,
+                message = "Escaneo en curso en segundo plano..."
+            )
+        }
+        try {
         val nowMs = System.currentTimeMillis()
         val nowIso = SessionCalendar.formatUtcIso(nowMs)
         val cotDisplay = SessionCalendar.formatCotDisplay(nowMs)
@@ -889,6 +916,10 @@ class ScalpingRepository(
         // 4. Auto-verify live folios against new closed M5 bars (+30m / session) every 60s
         if (lastAutoVerifyMs == 0L || (nowMs - lastAutoVerifyMs) >= 60_000L) {
             reEvaluateLiveFolios()
+            runCatching {
+                dao.trimOldBars()
+                dao.trimOldLiveFolios()
+            }
             lastAutoVerifyMs = nowMs
         }
 
@@ -922,6 +953,9 @@ class ScalpingRepository(
         )
         LiveRadarBus.publish(summary)
         summary
+        } finally {
+            LiveRadarBus.scanMutex.unlock()
+        }
     }
 
     suspend fun sendDiagnosticTestNotification(): String = withContext(Dispatchers.IO) {
@@ -978,10 +1012,14 @@ class ScalpingRepository(
      */
     suspend fun reEvaluateLiveFolios(): Int = withContext(Dispatchers.IO) {
         val liveEntities = dao.getLiveFolios()
+        if (liveEntities.isEmpty()) return@withContext 0
+        val barsCache = HashMap<String, List<MarketBar>>()
         var updated = 0
         liveEntities.forEach { entity ->
-            val folio = entity.toDomain()
-            val allBars = dao.getClosedM5Asc(folio.symbol).map { it.toDomain() }
+            val folio = runCatching { entity.toDomain() }.getOrNull() ?: return@forEach
+            val allBars = barsCache.getOrPut(folio.symbol) {
+                dao.getClosedM5Asc(folio.symbol).map { it.toDomain() }
+            }
             val eval = com.example.domain.HorizonVerifier.evaluateFolioAgainstSubsequentBars(folio, allBars)
             val validity = when (eval.outcomeLight) {
                 com.example.data.OutcomeTrafficLight.BLANCO -> when {
@@ -991,15 +1029,25 @@ class ScalpingRepository(
                 }
                 else -> "Reloj +${eval.totalFollowUpMinutes}m · Verificado"
             }
-            dao.updateLiveFolioOutcome(
-                signalId = folio.signalId,
-                light = eval.outcomeLight.name,
-                detail = eval.detail,
-                lateNote = eval.lateRecoveryNote ?: folio.lateRecoveryNote,
-                validity = validity,
-                isNoEval = eval.outcomeLight == com.example.data.OutcomeTrafficLight.BLANCO
-            )
-            updated++
+            val nextLateNote = eval.lateRecoveryNote ?: folio.lateRecoveryNote
+            val nextNoEval = eval.outcomeLight == com.example.data.OutcomeTrafficLight.BLANCO
+            // Write ONLY if outcome actually changed — prevents Room emission storms on the UI thread!
+            val changed = eval.outcomeLight.name != entity.outcomeLight ||
+                eval.detail != entity.outcomeDetail ||
+                validity != entity.validityLabel ||
+                nextLateNote != entity.lateRecoveryNote ||
+                nextNoEval != entity.isNonViableOrNoEval
+            if (changed) {
+                dao.updateLiveFolioOutcome(
+                    signalId = folio.signalId,
+                    light = eval.outcomeLight.name,
+                    detail = eval.detail,
+                    lateNote = nextLateNote,
+                    validity = validity,
+                    isNoEval = nextNoEval
+                )
+                updated++
+            }
         }
         updated
     }

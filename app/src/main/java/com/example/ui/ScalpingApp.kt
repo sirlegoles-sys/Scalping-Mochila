@@ -261,6 +261,7 @@ fun ScalpingApp(
                                 onBack = { viewModel.navigateBack() },
                                 onOpenAsset = viewModel::openAssetSheet,
                                 onCompareSymbol = viewModel::openAssetInComparator,
+                                onCompareDivergenceGroup = viewModel::openDivergenceAlertInComparator,
                                 modifier = contentModifier
                             )
                             AppScreen.ESTRATEGIAS -> EstrategiasScreen(
@@ -275,6 +276,9 @@ fun ScalpingApp(
                                 onSelectNineDaySymbol = viewModel::selectNineDaySymbol,
                                 onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
                                 onOpenAsset = viewModel::openAssetSheet,
+                                onCompareGroup = { syms, subtitle ->
+                                    viewModel.openAssetsInComparator(syms, subtitle = subtitle)
+                                },
                                 onRefreshMacro = viewModel::refreshMacroNewsNow,
                                 modifier = contentModifier
                             )
@@ -348,9 +352,18 @@ fun ScalpingApp(
                             AppScreen.COMPARADOR -> ComparatorScreen(
                                 state = state,
                                 onBack = { viewModel.navigateBack() },
+                                onSelectCanvas = viewModel::selectComparatorCanvas,
+                                onAddBlankCanvas = viewModel::addBlankComparatorCanvas,
+                                onRemoveCanvas = viewModel::removeComparatorCanvas,
+                                onUnlinkCanvasAlert = viewModel::unlinkActiveCanvasAlert,
                                 onToggleSymbol = viewModel::toggleComparatorSymbol,
+                                onLoadSymbolGroup = { syms, subtitle ->
+                                    viewModel.openAssetsInComparator(syms, subtitle = subtitle)
+                                },
+                                onInspectDivergenceFolio = viewModel::openDivergenceAlertInComparator,
                                 onClearAll = viewModel::clearComparatorSymbols,
                                 onOpenAsset = viewModel::openAssetSheet,
+                                onOpenFolio = viewModel::openFolioScreen,
                                 onTriggerLiveScan = viewModel::triggerLiveScan,
                                 modifier = contentModifier
                             )

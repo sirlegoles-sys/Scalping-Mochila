@@ -1132,6 +1132,137 @@ class ParityFixturesTest {
         }
         assertEquals(com.example.ui.theme.AppThemeStyle.PASTEL_DIA, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
     }
+
+    @Test
+    fun effectivenessVerifier_handles150FoliosAnd160BarsFastWithoutAnr() {
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first()
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 6, 0)
+        val symbols = listOf("BTC/USD", "ETH/USD", "SOL/USD", "NEAR/USD", "EUR/USD", "USD/COP")
+        val barsBySymbol = symbols.associateWith { sym ->
+            (0 until 160).map { i ->
+                val openMs = startMs + i * 300_000L
+                val p = 100.0 + (i % 12) * 0.25
+                MarketBar(
+                    symbol = sym,
+                    basket = if (sym.contains("EUR") || sym.contains("COP")) BasketBlock.TRAD_10 else BasketBlock.CRYPTO_10,
+                    timeframe = Timeframe.M5,
+                    openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                    closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                    open = p,
+                    high = p + 0.4,
+                    low = p - 0.3,
+                    close = p + 0.15,
+                    volume = 100.0,
+                    isClosed = true,
+                    source = "COINBASE_SPOT",
+                    ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+                )
+            }
+        }
+        val manyFolios = (0 until 150).map { idx ->
+            val sym = symbols[idx % symbols.size]
+            val barSlice = barsBySymbol[sym]!!.subList(10, 22)
+            base.copy(
+                signalId = "STRESS-$idx",
+                symbol = sym,
+                bars = barSlice,
+                annotation = base.annotation.copy(
+                    entryRefPrice = barSlice.last().close,
+                    invalidationPrice = barSlice.last().close - 0.5
+                )
+            )
+        }
+        val liveIds = manyFolios.map { it.signalId }.toSet()
+
+        val t0 = System.nanoTime()
+        val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
+            folios = manyFolios,
+            liveFolioIds = liveIds,
+            barsBySymbol = barsBySymbol
+        )
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+        assertTrue("evaluateBoard debe producir resumen global", board.global.totalSignals in 1..100)
+        assertTrue("evaluateBoard con 150 folios x 160 velas debe tardar < 500ms (tardó ${elapsedMs}ms)", elapsedMs < 500L)
+    }
+
+    @Test
+    fun curveComparatorEngine_detectsBreakoutsVolatilitySimilarityAnglesAndViableDivergence() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 9, 0)
+        // Two correlated curves with identical turning points & angles, where BTC pulls ahead (+2.2%)
+        // and ETH follows the exact same shape with a clear divergence spread (~+0.9pp), plus a volatility spike & breakout!
+        val basePattern = listOf(
+            0.00, 0.15, 0.30, 0.20, 0.10, 0.25, 0.45, 0.65, 0.55, 0.40,
+            0.60, 0.85, 1.15, 1.40, 1.25, 1.10, 1.35, 1.75, 2.05, 2.25
+        )
+        fun makeCurve(sym: String, mult: Double, spikeIdx: Int): List<MarketBar> {
+            val basePrice = 100.0
+            return basePattern.mapIndexed { i, pct ->
+                val openMs = startMs + i * 300_000L
+                val prevPct = if (i == 0) 0.0 else basePattern[i - 1]
+                val o = basePrice * (1.0 + (prevPct * mult) / 100.0)
+                val c = basePrice * (1.0 + (pct * mult) / 100.0)
+                val extraWick = if (i == spikeIdx) 0.85 else 0.05
+                MarketBar(
+                    symbol = sym,
+                    basket = BasketBlock.CRYPTO_10,
+                    timeframe = Timeframe.M5,
+                    openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                    closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                    open = o,
+                    high = maxOf(o, c) + extraWick,
+                    low = minOf(o, c) - extraWick,
+                    close = c,
+                    volume = 100.0,
+                    isClosed = true,
+                    source = "COINBASE_SPOT",
+                    ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+                )
+            }
+        }
+
+        val barsMap = mapOf(
+            "BTC/USD" to makeCurve("BTC/USD", 1.0, spikeIdx = 12),
+            "ETH/USD" to makeCurve("ETH/USD", 0.55, spikeIdx = 17)
+        )
+
+        val report = com.example.domain.CurveComparatorEngine.analyze(
+            symbols = listOf("BTC/USD", "ETH/USD"),
+            barsBySymbol = barsMap
+        )
+
+        assertEquals(2, report.assets.size)
+        val btc = report.assets.first { it.symbol == "BTC/USD" }
+        assertTrue("BTC debe reportar ganancia positiva desde apertura", btc.dayChangePct > 1.5)
+        assertTrue("BTC debe detectar rupturas alcistas", btc.breakouts.any { it.isUpward })
+        assertTrue("BTC debe detectar el pico fuerte de volatilidad en vela 12", btc.volatilitySpikes.any { it.barIndex == 12 })
+
+        assertEquals(1, report.pairs.size)
+        val pair = report.pairs.first()
+        assertTrue("Similitud entre curvas gemelas debe ser >= 85% (obtuvo ${pair.shapeSimilarityPct}%)", pair.shapeSimilarityPct >= 85)
+        assertTrue("Coincidencia de ángulos debe ser >= 80% (obtuvo ${pair.angleMatchPct}%)", pair.angleMatchPct >= 80)
+        assertTrue("Deben detectarse puntos de quiebre sincronizados", pair.sharedBreakPointsCount >= 1)
+        assertTrue("Debe marcar la divergencia como viable", report.isDivergenceViable)
+        assertEquals("BTC/USD", report.maxDivergencePoint?.leaderSymbol)
+        assertEquals("ETH/USD", report.maxDivergencePoint?.laggardSymbol)
+
+        // Verify resolveDivergenceGroupForFolio returns 3-4 instruments with explicit leader & followers
+        val divFolio = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "DIV-TEST-1",
+            symbol = "NEAR/USD",
+            basket = BasketBlock.CRYPTO_10,
+            engineId = 6,
+            strategyName = "Divergencia Multi-Ancla (#6) vs BTC/USD · pares ETH/USD, SOL/USD"
+        )
+        val group = com.example.domain.CurveComparatorEngine.resolveDivergenceGroupForFolio(
+            folio = divFolio,
+            basketDivergence = emptyList()
+        )
+        assertEquals(4, group.symbols.size)
+        assertTrue(group.symbols.contains("NEAR/USD"))
+        assertTrue(group.symbols.contains("BTC/USD"))
+        assertTrue(group.rolesSummarySpanish.contains("Adelante"))
+        assertTrue(group.rolesSummarySpanish.contains("Lo llevan"))
+    }
 }
 
 
