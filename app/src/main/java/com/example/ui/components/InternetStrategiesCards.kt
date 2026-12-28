@@ -118,7 +118,7 @@ fun InternetStrategiesPackSection(
                 }
 
                 Text(
-                    text = "Analizamos tus ${InternetStrategiesEngine.totalCatalogedVideos} videos de YouTube, confrontamos cada técnica contra nuestras estrategias #1–#16 y creamos 8 detectores numerados (INT-01 a INT-08) que ya están ACTIVOS escaneando en vivo y midiendo su efectividad.",
+                    text = "Analizamos tus ${InternetStrategiesEngine.totalCatalogedVideos} videos de YouTube, confrontamos cada técnica contra nuestras estrategias #1–#17 y creamos ${InternetStrategiesEngine.allStrategies.size} detectores numerados (INT-01 a ${InternetStrategiesEngine.allStrategies.last().code}) que ya están ACTIVOS escaneando en vivo y midiendo su efectividad.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -522,21 +522,34 @@ fun SimpleAlertExplanationCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val (dirPillText, dirPillBg, dirPillFg) = when (folio.direction) {
+                com.example.data.SignalDirection.LONG -> Triple("ENTRADA AL ALZA ↑", EmeraldContainer, EmeraldOnContainer)
+                com.example.data.SignalDirection.SHORT -> Triple("ENTRADA A LA BAJA ↓", CrimsonContainer, CrimsonOnContainer)
+                com.example.data.SignalDirection.NEUTRAL -> Triple("EN OBSERVACIÓN ↔", AmberContainer, AmberOnContainer)
+            }
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "Explicación clara (qué pasó e indicadores)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Explicación clara del aviso",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                SemanticPill(dirPillText, dirPillBg, dirPillFg)
             }
 
             Text(

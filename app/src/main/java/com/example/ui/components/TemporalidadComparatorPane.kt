@@ -510,8 +510,17 @@ private fun SingleAssetTimeframeInteractiveCanvas(
 ) {
     val indicators = remember(bars) { TechnicalIndicatorsEngine.compute(bars) }
     var selectedIdx by remember(bars) { mutableStateOf<Int?>(null) }
+    var showEma920 by remember { mutableStateOf(true) }
+    var showEma50 by remember { mutableStateOf(true) }
+    var showVwap by remember { mutableStateOf(true) }
+    var showPivots by remember { mutableStateOf(false) }
+    var showCrossovers by remember { mutableStateOf(true) }
 
-    val allY = bars.flatMap { listOf(it.high, it.low) }
+    val ema50Color = Color(0xFFEC4899)
+    val pivotGold = Color(0xFFD97706)
+
+    val allY = bars.flatMap { listOf(it.high, it.low) } +
+        (if (showPivots) indicators.pivots?.let { listOf(it.s1, it.pp, it.r1) }.orEmpty() else emptyList())
     val minY = allY.minOrNull() ?: 0.0
     val maxY = allY.maxOrNull() ?: 1.0
     val pad = ((maxY - minY) * 0.12).coerceAtLeast(1e-6)
@@ -526,8 +535,41 @@ private fun SingleAssetTimeframeInteractiveCanvas(
     val open0 = bars.first().open.takeIf { it > 0.0 } ?: curBar.close
     val curPct = if (open0 > 0.0) (curBar.close - open0) / open0 * 100.0 else 0.0
     val assetLabel = InstrumentCatalog.shortFullName(symbol)
+    val lastCross = indicators.crossovers.lastOrNull()
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        // Compact indicator chips per timeframe canvas
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            FilterChip(
+                selected = showEma920,
+                onClick = { showEma920 = !showEma920 },
+                label = { Text("EMA 9/20", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showEma50,
+                onClick = { showEma50 = !showEma50 },
+                label = { Text("EMA 50", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showVwap,
+                onClick = { showVwap = !showVwap },
+                label = { Text("VWAP", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showPivots,
+                onClick = { showPivots = !showPivots },
+                label = { Text("Pivotes", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showCrossovers,
+                onClick = { showCrossovers = !showCrossovers },
+                label = { Text("Cruces ✕", style = MaterialTheme.typography.labelSmall) }
+            )
+        }
+
         // Exact touch/current value strip
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -538,13 +580,28 @@ private fun SingleAssetTimeframeInteractiveCanvas(
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = if (curPct >= 0.0) EmeraldPrimary else CrimsonBlocked
             )
-            indicators.ema9.getOrNull(idx)?.let {
-                Text("EMA9 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = CyanLab)
+            if (showEma920) {
+                indicators.ema9.getOrNull(idx)?.let {
+                    Text("EMA9 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = CyanLab)
+                }
+                indicators.ema20.getOrNull(idx)?.let {
+                    Text("EMA20 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = AmberWarning)
+                }
             }
-            indicators.vwap.getOrNull(idx)?.let {
+            if (showEma50) indicators.ema50.getOrNull(idx)?.let {
+                Text("EMA50 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = ema50Color)
+            }
+            if (showVwap) indicators.vwap.getOrNull(idx)?.let {
                 Text("VWAP ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = TfVwapColor)
             }
             Text("ADX ${"%.0f".format(Locale.US, indicators.adx14)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            if (showCrossovers && lastCross != null) {
+                Text(
+                    text = "✕ ${lastCross.label} ${if (lastCross.isBullish) "ALZA ↑" else "BAJA ↓"} (${lastCross.cotTime})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (lastCross.isBullish) EmeraldPrimary else CrimsonBlocked
+                )
+            }
         }
 
         Box(
@@ -585,6 +642,16 @@ private fun SingleAssetTimeframeInteractiveCanvas(
                     drawLine(Color(0xFFCBD5E1).copy(alpha = 0.45f), Offset(0f, gy), Offset(w, gy), 1f)
                 }
 
+                // Pivot Points PP/R1/S1 when enabled
+                if (showPivots) {
+                    indicators.pivots?.let { pv ->
+                        val pvDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
+                        drawLine(pivotGold.copy(alpha = 0.85f), Offset(0f, yFor(pv.pp)), Offset(w, yFor(pv.pp)), 1.8f, pathEffect = pvDash)
+                        drawLine(CrimsonBlocked.copy(alpha = 0.5f), Offset(0f, yFor(pv.r1)), Offset(w, yFor(pv.r1)), 1.3f, pathEffect = pvDash)
+                        drawLine(EmeraldPrimary.copy(alpha = 0.5f), Offset(0f, yFor(pv.s1)), Offset(w, yFor(pv.s1)), 1.3f, pathEffect = pvDash)
+                    }
+                }
+
                 // Price + wick line
                 val path = Path()
                 bars.forEachIndexed { i, b ->
@@ -600,7 +667,7 @@ private fun SingleAssetTimeframeInteractiveCanvas(
                 }
                 drawPath(path, Color(0xFF6347F5), style = Stroke(width = 4f, cap = StrokeCap.Round))
 
-                // EMA 9, EMA 21, VWAP
+                // EMA 9, EMA 20, EMA 50, VWAP
                 fun drawCurve(vals: List<Double>, color: Color, dashed: Boolean = false) {
                     if (vals.size != bars.size) return
                     val p = Path()
@@ -618,9 +685,12 @@ private fun SingleAssetTimeframeInteractiveCanvas(
                         )
                     )
                 }
-                drawCurve(indicators.ema9, CyanLab)
-                drawCurve(indicators.ema21, AmberWarning)
-                drawCurve(indicators.vwap, TfVwapColor, dashed = true)
+                if (showEma920) {
+                    drawCurve(indicators.ema9, CyanLab)
+                    drawCurve(indicators.ema20, AmberWarning)
+                }
+                if (showEma50) drawCurve(indicators.ema50, ema50Color)
+                if (showVwap) drawCurve(indicators.vwap, TfVwapColor, dashed = true)
 
                 // Exact trendline
                 indicators.supportTrendline?.let { tl ->
@@ -638,6 +708,23 @@ private fun SingleAssetTimeframeInteractiveCanvas(
                         Offset(bars.lastIndex * stepX, yFor(tl.projectedLastPrice)),
                         strokeWidth = 2.6f
                     )
+                }
+
+                // Exact Indicator Intersection / Crossover Markers (glowing circle + ✕)
+                if (showCrossovers) {
+                    indicators.crossovers.forEach { cross ->
+                        if (cross.barIndex in bars.indices) {
+                            val cx = cross.barIndex * stepX
+                            val cy = yFor(cross.price)
+                            val cColor = if (cross.isBullish) EmeraldPrimary else CrimsonBlocked
+                            drawCircle(cColor.copy(alpha = 0.25f), 10.5f, Offset(cx, cy))
+                            drawCircle(Color.White, 6.5f, Offset(cx, cy))
+                            drawCircle(cColor, 6.5f, Offset(cx, cy), style = Stroke(width = 2f))
+                            val arm = 3.6f
+                            drawLine(cColor, Offset(cx - arm, cy - arm), Offset(cx + arm, cy + arm), strokeWidth = 2f, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(cx - arm, cy + arm), Offset(cx + arm, cy - arm), strokeWidth = 2f, cap = StrokeCap.Round)
+                        }
+                    }
                 }
 
                 // Crosshair
@@ -677,7 +764,7 @@ private fun SingleAssetTimeframeInteractiveCanvas(
         }
 
         Text(
-            text = "${indicators.regime.label} · EMA9 cian · EMA21 ámbar · VWAP violeta · Tendencia exacta",
+            text = "${indicators.regime.label} · EMA9 cian · EMA20 ámbar · EMA50 fucsia · VWAP violeta · ✕ Cruces exactos",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

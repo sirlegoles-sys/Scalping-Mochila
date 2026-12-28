@@ -67,19 +67,19 @@ fun RadarMessageCard(
         SignalDirection.LONG -> Quad(
             EmeraldContainer.copy(alpha = 0.85f),
             EmeraldOnContainer,
-            "ALZA",
+            "ENTRADA AL ALZA ↑",
             Icons.Filled.ArrowUpward
         )
         SignalDirection.SHORT -> Quad(
             CrimsonContainer.copy(alpha = 0.85f),
             CrimsonOnContainer,
-            "BAJA",
+            "ENTRADA A LA BAJA ↓",
             Icons.Filled.ArrowDownward
         )
         SignalDirection.NEUTRAL -> Quad(
             MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurfaceVariant,
-            "OBS",
+            "EN OBSERVACIÓN ↔",
             Icons.Filled.Remove
         )
     }
@@ -149,32 +149,21 @@ fun RadarMessageCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Text(
-                            text = dirLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = avatarFg
-                        )
-                    }
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     Text(
                         text = timeLabel,
                         style = MaterialTheme.typography.labelSmall,
@@ -182,6 +171,13 @@ fun RadarMessageCard(
                         modifier = Modifier.padding(start = 6.dp)
                     )
                 }
+
+                // Prominent unmistakable ALZA / BAJA outcome banner on EVERY alert
+                SemanticPill(
+                    text = dirLabel,
+                    containerColor = avatarBg,
+                    contentColor = avatarFg
+                )
 
                 Text(
                     text = folio.strategyName,

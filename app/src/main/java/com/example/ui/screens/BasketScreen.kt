@@ -88,12 +88,12 @@ fun BasketScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Canasta estricta 10+10 + Colombia",
+                    text = "Canasta 10+10+10 (Cripto + Divisas + Acciones CFD)",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Cripto USD (${state.activeCryptoCount}/10) + Divisas (${state.activeTradCount}/10) activos intradía. Circuitos HTTP 400 abiertos: ${state.openCircuitCount}. Desactivar un activo es reversible y no borra historial.",
+                    text = "Cripto USD (${state.activeCryptoCount}/10) · Divisas (${state.activeTradCount}/10) · Acciones CFD XTB (${state.activeStocksCount}/10) activas. Circuitos HTTP 400: ${state.openCircuitCount}. Desactivar un activo es reversible y no borra historial.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -104,7 +104,7 @@ fun BasketScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                label = { Text("Buscar símbolo o fuente (ej. BTC, JPY, COP)") },
+                label = { Text("Buscar símbolo o fuente (ej. NVDA, TSLA, BTC, COP)") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()

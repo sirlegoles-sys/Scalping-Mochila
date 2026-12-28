@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -23,12 +25,15 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,9 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.example.data.SignalDirection
 import com.example.data.SignalFolio
 import com.example.data.network.AlertAiConsultantClient
 import com.example.data.network.AlertAiMessage
@@ -56,15 +64,17 @@ data class AlertAiPanelState(
     val messages: List<AlertAiMessage> = emptyList(),
     val isLoading: Boolean = false,
     val streamingText: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val lastFailedQuestion: String? = null
 )
 
 /**
  * Interactive In-App Gemini AI Alert Ratification Card shown directly beneath every alert:
  * - 1-tap suggested ratification questions tailored to this exact alert & asset
- * - Free-text question bar so Juan can ask follow-up questions about the trend/indicators
+ * - Free-text question bar (with IME Send + filled Send button) for ANY custom question
+ * - 1-tap follow-up chips specifically asking about the AI's previous response
  * - Live streaming response from Firebase AI Logic (gemini-4-hydrogen + flash-lite failover)
- * - Transparent error display (never mock fallbacks).
+ * - Transparent Spanish error display + 1-tap Retry (never mock fallbacks).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -76,17 +86,37 @@ fun AlertAiConsultantCard(
     onClearChat: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
     var expanded by remember(folio.signalId, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     var customInput by remember(folio.signalId) { mutableStateOf("") }
     val suggested = remember(folio.signalId) {
         AlertAiConsultantClient.suggestedQuestionsFor(folio)
     }
+    val followUps = remember(folio.signalId) {
+        AlertAiConsultantClient.followUpQuestionsAfterReply(folio)
+    }
     val assetShort = InstrumentCatalog.shortFullName(folio.symbol)
+    val dirLabel = when (folio.direction) {
+        SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+        SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+        SignalDirection.NEUTRAL -> "OBSERVACIÓN"
+    }
     val isSameSignal = aiState.signalId == folio.signalId
     val messages = if (isSameSignal) aiState.messages else emptyList()
     val isLoading = isSameSignal && aiState.isLoading
     val streaming = if (isSameSignal) aiState.streamingText else null
     val errorMsg = if (isSameSignal) aiState.errorMessage else null
+    val failedQuestion = if (isSameSignal) aiState.lastFailedQuestion else null
+    val hasAiReply = messages.any { !it.isUser }
+
+    fun submitCustomQuestion() {
+        val trimmed = customInput.trim()
+        if (trimmed.isNotEmpty() && !isLoading) {
+            customInput = ""
+            keyboardController?.hide()
+            onAskQuestion(folio, trimmed)
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -128,7 +158,7 @@ fun AlertAiConsultantCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Ratifica la tendencia en $assetShort en palabras sencillas",
+                            text = "Consulta libre o sobre respuestas anteriores ($assetShort · $dirLabel)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -245,6 +275,42 @@ fun AlertAiConsultantCard(
                         }
                     }
 
+                    // Follow-up chips specifically asking about the AI's previous response
+                    if (hasAiReply && !isLoading && streaming == null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Preguntar sobre la respuesta anterior de la IA:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = EmeraldOnContainer
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                followUps.forEachIndexed { idx, followUp ->
+                                    Surface(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clickable(enabled = !isLoading) {
+                                                onAskQuestion(folio, followUp)
+                                            }
+                                            .testTag("ai_followup_q_$idx"),
+                                        color = EmeraldContainer.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(0.8.dp, EmeraldOnContainer.copy(alpha = 0.3f))
+                                    ) {
+                                        Text(
+                                            text = followUp,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldOnContainer,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (streaming != null) {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -291,27 +357,47 @@ fun AlertAiConsultantCard(
                             color = CrimsonContainer.copy(alpha = 0.5f),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = CrimsonOnContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = errorMsg,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = CrimsonOnContainer
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = CrimsonOnContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = errorMsg,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CrimsonOnContainer
+                                    )
+                                }
+                                if (!failedQuestion.isNullOrBlank() && !isLoading) {
+                                    OutlinedButton(
+                                        onClick = { onAskQuestion(folio, failedQuestion) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_ai_retry")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Reintentar pregunta")
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Free-text follow-up bar
+                    // Free-text custom question / follow-up bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -322,31 +408,29 @@ fun AlertAiConsultantCard(
                             onValueChange = { customInput = it },
                             placeholder = {
                                 Text(
-                                    "Escribe tu pregunta sobre este aviso...",
+                                    if (hasAiReply) "Pregunta algo más o sobre la respuesta anterior..."
+                                    else "Escribe cualquier pregunta distinta sobre este aviso...",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             },
                             singleLine = true,
                             enabled = !isLoading,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitCustomQuestion() }),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("input_ai_question")
                         )
-                        IconButton(
-                            onClick = {
-                                val trimmed = customInput.trim()
-                                if (trimmed.isNotEmpty() && !isLoading) {
-                                    customInput = ""
-                                    onAskQuestion(folio, trimmed)
-                                }
-                            },
+                        FilledIconButton(
+                            onClick = { submitCustomQuestion() },
                             enabled = !isLoading && customInput.isNotBlank(),
-                            modifier = Modifier.testTag("btn_send_ai_question")
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_send_ai_question")
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Enviar pregunta a la IA",
-                                tint = MaterialTheme.colorScheme.primary
+                                contentDescription = "Enviar pregunta a la IA"
                             )
                         }
                     }

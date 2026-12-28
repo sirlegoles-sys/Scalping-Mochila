@@ -1079,11 +1079,13 @@ class ParityFixturesTest {
               </item>
             </channel></rss>
         """.trimIndent()
-        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Prueba ES", sampleXml, categoryTag = "Colombia")
+        val refNowMs = SessionCalendar.parseUtcMillis("2026-12-23T12:00:00Z")
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Prueba ES", sampleXml, categoryTag = "Colombia", nowMillis = refNowMs)
         assertEquals(2, parsed.size)
-        assertTrue(parsed.first().title.contains("Reserva Federal"))
-        assertTrue(parsed.first().title.contains("Inflación"))
-        assertFalse(parsed.first().title.contains("Federal Reserve"))
+        val fedHeadline = parsed.firstOrNull { it.title.contains("Reserva Federal") }
+        org.junit.Assert.assertNotNull("Debe traducir Federal Reserve a Reserva Federal", fedHeadline)
+        assertTrue(fedHeadline!!.title.contains("Inflación"))
+        assertTrue(parsed.none { it.title.contains("Federal Reserve") })
 
         val snapshot = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-22T14:00:00Z", 0)
         assertEquals(com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD, snapshot.level)
@@ -1114,7 +1116,8 @@ class ParityFixturesTest {
               </item>
             </channel></rss>
         """.trimIndent()
-        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Prueba COL", sampleXml, categoryTag = "Colombia")
+        val refNowMs = SessionCalendar.parseUtcMillis("2026-12-27T12:00:00Z")
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Prueba COL", sampleXml, categoryTag = "Colombia", nowMillis = refNowMs)
         assertEquals(1, parsed.size)
         val pub = parsed.first().publishedRaw
         assertTrue("La noticia RSS GMT 20:00 debe convertirse a 03:00 PM COT (obtuvo: $pub)", pub.contains("03:00 PM COT"))
@@ -1354,11 +1357,12 @@ class ParityFixturesTest {
     }
 
     @Test
-    fun internetStrategiesPack_catalogs8ActiveStrategiesAndRespectsMotor5NoRsi() {
+    fun internetStrategiesPack_catalogs9ActiveStrategiesIncludingInt09AndRespectsMotor5NoRsi() {
         val specs = com.example.domain.InternetStrategiesEngine.allStrategies
-        assertEquals(8, specs.size)
-        assertEquals(39, com.example.domain.InternetStrategiesEngine.totalCatalogedVideos)
-        assertTrue(specs.all { it.status.contains("ACTIVA") && it.engineId in 101..108 && it.sourceVideoIds.isNotEmpty() })
+        assertEquals(9, specs.size)
+        assertEquals(40, com.example.domain.InternetStrategiesEngine.totalCatalogedVideos)
+        assertTrue(specs.all { it.status.contains("ACTIVA") && it.engineId in 101..109 && it.sourceVideoIds.isNotEmpty() })
+        assertTrue("INT-09 debe incluir el video _VOopnj2HlE", specs.any { it.code == "INT-09" && "_VOopnj2HlE" in it.sourceVideoIds })
 
         val motor5Folio = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
             signalId = "M5-CHECK",
@@ -1462,7 +1466,8 @@ class ParityFixturesTest {
               </item>
             </channel></rss>
         """.trimIndent()
-        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Noticias ES", sampleXml, categoryTag = "Global")
+        val refNowMs = SessionCalendar.parseUtcMillis("2026-12-27T12:00:00Z")
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("Noticias ES", sampleXml, categoryTag = "Global", nowMillis = refNowMs)
         val snapshot = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-26T17:30:00Z", 0)
 
         val startMs = SessionCalendar.cotMillis(2026, 12, 26, 9, 0)
@@ -1510,5 +1515,246 @@ class ParityFixturesTest {
         assertTrue("Debe incluir glosario sencillo de los indicadores usados", explanation.indicatorGlossary.isNotEmpty())
         assertTrue(explanation.indicatorGlossary.all { it.name.isNotBlank() && it.plainMeaning.isNotBlank() })
         assertTrue("Catálogo debe incluir la estrategia #17 como ACTIVA", com.example.domain.StrategyCatalog.allFamilies.any { it.idCode == "#17" && it.category.contains("ACTIVA") })
+    }
+
+    @Test
+    fun aiConsultantHistory_sanitizesOrphanedRetriesIntoStrictAlternatingUserModelPairs() {
+        val messyHistory = listOf(
+            com.example.data.network.AlertAiMessage("u1", isUser = true, text = "Primera pregunta fallida"),
+            com.example.data.network.AlertAiMessage("u2", isUser = true, text = "¿Por qué es entrada al alza?"),
+            com.example.data.network.AlertAiMessage("m1", isUser = false, text = "Porque EMA 9 cruzó arriba de EMA 21."),
+            com.example.data.network.AlertAiMessage("m2", isUser = false, text = "Mensaje huérfano del modelo"),
+            com.example.data.network.AlertAiMessage("u3", isUser = true, text = "Sobre tu respuesta anterior, ¿cuál es el riesgo?"),
+            com.example.data.network.AlertAiMessage("m3", isUser = false, text = "El riesgo está si pierde el piso."),
+            com.example.data.network.AlertAiMessage("u4", isUser = true, text = "Pregunta sin respuesta todavía")
+        )
+        val clean = com.example.data.network.AlertAiConsultantClient.buildAlternatingHistoryPairs(messyHistory)
+        assertEquals("Debe conservar exactamente 2 pares completos user->model (4 mensajes)", 4, clean.size)
+        assertTrue(clean[0].isUser && clean[0].text.contains("entrada al alza"))
+        assertFalse(clean[1].isUser)
+        assertTrue(clean[2].isUser && clean[2].text.contains("respuesta anterior"))
+        assertFalse(clean[3].isUser)
+    }
+
+    @Test
+    fun comparatorReport_explicitlyDeclaresAlzaOrBajaResultDirection() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 26, 9, 0)
+        val rising = listOf(0.0, 0.2, 0.4, 0.7, 1.0, 1.3, 1.7, 2.1, 2.5, 2.9)
+        fun barsFor(sym: String, mult: Double): List<MarketBar> = rising.mapIndexed { i, pct ->
+            val openMs = startMs + i * 300_000L
+            val close = 100.0 * (1.0 + (pct * mult) / 100.0)
+            MarketBar(
+                symbol = sym, basket = BasketBlock.CRYPTO_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = close - 0.05, high = close + 0.1, low = close - 0.1, close = close,
+                volume = 100.0, isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val upReport = com.example.domain.CurveComparatorEngine.analyze(
+            symbols = listOf("BTC/USD", "ETH/USD"),
+            barsBySymbol = mapOf("BTC/USD" to barsFor("BTC/USD", 1.2), "ETH/USD" to barsFor("ETH/USD", 0.6))
+        )
+        assertTrue(
+            "El resultado del comparativo debe indicar explícitamente ALZA (obtuvo: ${upReport.resultDirectionLabel})",
+            upReport.resultDirectionLabel.contains("ALZA")
+        )
+
+        val downReport = com.example.domain.CurveComparatorEngine.analyze(
+            symbols = listOf("BTC/USD", "ETH/USD"),
+            barsBySymbol = mapOf("BTC/USD" to barsFor("BTC/USD", -1.2), "ETH/USD" to barsFor("ETH/USD", -0.6))
+        )
+        assertTrue(
+            "El resultado del comparativo bajista debe indicar explícitamente BAJA (obtuvo: ${downReport.resultDirectionLabel})",
+            downReport.resultDirectionLabel.contains("BAJA")
+        )
+    }
+
+    @Test
+    fun sessionWindowBreakdown_separatesSoundingNowArmedWaitingDisabledAndOpenMarkets() {
+        // Wednesday 8:30 PM COT (UTC-5) => Thursday 10:30 AM Tokyo (TOKIO OPEN, FX_OPEN OPEN, CRYPTO OPEN; NY & LONDRES CLOSED)
+        val wedEveningCotMs = SessionCalendar.cotMillis(2026, 12, 23, 20, 30)
+        val enabled = setOf(
+            com.example.domain.MarketWindow.TOKIO,
+            com.example.domain.MarketWindow.NY,
+            com.example.domain.MarketWindow.CRYPTO_24_7
+        ) // LONDRES, FX_OPEN, CLOSES disabled
+
+        val activeBreakdown = com.example.domain.SessionWindowEvaluator.notificationStatusBreakdown(
+            epochMillis = wedEveningCotMs,
+            enabled = enabled,
+            alertsPaused = false
+        )
+        assertTrue("Tokio debe estar notificando ahora", "Tokio" in activeBreakdown.soundingNowLabels)
+        assertTrue("Cripto 24/7 debe estar notificando ahora", "Cripto 24/7" in activeBreakdown.soundingNowLabels)
+        assertTrue("NY debe aparecer como activa esperando apertura", "NY" in activeBreakdown.armedWaitingLabels)
+        assertTrue("Londres debe aparecer en apagadas", "Londres" in activeBreakdown.disabledLabels)
+        assertTrue("Apertura FX está abierta aunque apagada por el usuario", "Apertura FX" in activeBreakdown.openMarketsNowLabels)
+        assertFalse("Apertura FX no debe sonar si el usuario la apagó", "Apertura FX" in activeBreakdown.soundingNowLabels)
+
+        val pausedBreakdown = com.example.domain.SessionWindowEvaluator.notificationStatusBreakdown(
+            epochMillis = wedEveningCotMs,
+            enabled = enabled,
+            alertsPaused = true
+        )
+        assertTrue("Con pausa global ninguna sesión debe notificar", pausedBreakdown.soundingNowLabels.isEmpty())
+        assertTrue("Aun con pausa global se sigue mostrando qué mercados están abiertos", "Tokio" in pausedBreakdown.openMarketsNowLabels)
+    }
+
+    @Test
+    fun macroEventEngine_rejectsNewsOlderThan7DaysAndKeepsOnlyFreshForwardNews() {
+        val refNowMs = SessionCalendar.parseUtcMillis("2026-12-28T18:00:00Z")
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title>Nvidia proyecta fuerte demanda de chips para la próxima semana en Wall Street</title>
+                <pubDate>Sat, 26 Dec 2026 15:00:00 GMT</pubDate>
+                <link>https://example.com/fresh-nvda</link>
+              </item>
+              <item>
+                <title>Noticia vieja de hace meses sobre el dólar en Colombia</title>
+                <pubDate>Thu, 15 Oct 2026 12:00:00 GMT</pubDate>
+                <link>https://example.com/old-news</link>
+              </item>
+              <item>
+                <title>Foto curiosa de oficina sin relación financiera ni contexto</title>
+                <pubDate>Sun, 27 Dec 2026 12:00:00 GMT</pubDate>
+                <link>https://example.com/irrelevant</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml(
+            source = "Filtro 7d",
+            xml = sampleXml,
+            categoryTag = "Acciones CFD",
+            nowMillis = refNowMs,
+            strictLast7Days = true
+        )
+        assertEquals("Solo debe conservar la noticia reciente (<= 7 días) con proyección", 1, parsed.size)
+        assertTrue(parsed.first().title.contains("Nvidia"))
+        assertTrue(parsed.first().hasForwardOutlook)
+    }
+
+    @Test
+    fun stockCfdsAndNewsProjections_includeTop10XtbStocksAndWeeklyProjection() {
+        assertEquals(10, com.example.domain.InstrumentCatalog.topStockCfdSymbols.size)
+        val seededStocks = ScalpingSeedData.defaultAssetBasket().filter { it.basket == BasketBlock.STOCKS_10 }
+        assertEquals("La canasta por defecto debe activar las 10 acciones CFD XTB", 10, seededStocks.size)
+        assertTrue(seededStocks.all { it.isSelectedForIntraday })
+        assertTrue(com.example.domain.InstrumentCatalog.isStockCfd("NVDA"))
+        assertTrue(com.example.domain.InstrumentCatalog.isStockCfd("TSLA"))
+
+        val refNowMs = SessionCalendar.parseUtcMillis("2026-12-28T18:00:00Z")
+        val sampleXml = """
+            <rss><channel>
+              <item>
+                <title>El peso colombiano y el dólar en Colombia muestran presión alcista esperada para la próxima semana</title>
+                <pubDate>Sun, 27 Dec 2026 14:00:00 GMT</pubDate>
+                <link>https://example.com/cop-week</link>
+              </item>
+              <item>
+                <title>Nvidia impulsa al Nasdaq y analistas prevén continuidad alcista esta semana</title>
+                <pubDate>Sun, 27 Dec 2026 16:00:00 GMT</pubDate>
+                <link>https://example.com/nvda-week</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml(
+            source = "ES",
+            xml = sampleXml,
+            categoryTag = "Global",
+            nowMillis = refNowMs
+        )
+        val snapshot = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-28T18:00:00Z", 0)
+
+        val startMs = SessionCalendar.cotMillis(2026, 12, 28, 9, 0)
+        fun makeBars(sym: String, basket: BasketBlock, vals: List<Double>): List<MarketBar> = vals.mapIndexed { i, c ->
+            val openMs = startMs + i * 300_000L
+            MarketBar(
+                symbol = sym, basket = basket, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = c - 0.1, high = c + 0.2, low = c - 0.2, close = c,
+                volume = 150.0, isClosed = true, source = "TEST",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val liveMap = mapOf(
+            "USD/COP" to makeBars("USD/COP", BasketBlock.TRAD_10, listOf(4200.0, 4215.0, 4230.0, 4245.0, 4260.0, 4275.0)),
+            "NVDA" to makeBars("NVDA", BasketBlock.STOCKS_10, listOf(130.0, 131.5, 133.0, 134.5, 136.0, 137.5))
+        )
+        val report = com.example.domain.MarketNewsTrendEngine.buildReport(snapshot, liveMap)
+        assertTrue(report.stocksSummary.isNotBlank())
+        val copBulletin = report.liveAssetBulletins.firstOrNull { it.symbol == "USD/COP" }
+        val nvdaBulletin = report.liveAssetBulletins.firstOrNull { it.symbol == "NVDA" }
+        org.junit.Assert.assertNotNull("Debe generar boletín de USD/COP", copBulletin)
+        org.junit.Assert.assertNotNull("Debe generar boletín de NVDA (Acción CFD)", nvdaBulletin)
+        assertTrue("Boletín USD/COP debe incluir proyección semanal con base en noticias", copBulletin!!.weeklyNewsProjectionSpanish.contains("semana", ignoreCase = true))
+        assertTrue("Boletín NVDA debe incluir proyección semanal con base en noticias", nvdaBulletin!!.weeklyNewsProjectionSpanish.contains("semana", ignoreCase = true))
+    }
+
+    @Test
+    fun technicalIndicators_computesEma20PivotsAndDetectsExactCrossoverIntersections() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 28, 9, 0)
+        // Downward phase then sharp upward reversal forces a real EMA 9 x EMA 20 bullish crossover!
+        val prices = listOf(
+            110.0, 109.2, 108.5, 107.8, 107.0, 106.2, 105.5, 104.8, 104.2, 103.8,
+            104.5, 105.8, 107.5, 109.4, 111.5, 113.8, 115.6, 117.2, 118.9, 120.4
+        )
+        val bars = prices.mapIndexed { i, close ->
+            val openMs = startMs + i * 300_000L
+            val open = if (i == 0) close + 0.3 else prices[i - 1]
+            MarketBar(
+                symbol = "NVDA", basket = BasketBlock.STOCKS_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = open, high = maxOf(open, close) + 0.4, low = minOf(open, close) - 0.4, close = close,
+                volume = 500.0, isClosed = true, source = "YAHOO_STOCK_CFD_REF",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val bundle = com.example.domain.TechnicalIndicatorsEngine.compute(bars)
+        assertEquals(bars.size, bundle.ema20.size)
+        val pivots = bundle.pivots
+        org.junit.Assert.assertNotNull("Debe calcular Puntos de Pivote Estándar (PP, R1, S1)", pivots)
+        assertTrue(pivots != null && pivots.r1 > pivots.pp && pivots.pp > pivots.s1)
+        assertTrue(
+            "Debe detectar el cruce exacto alcista entre EMA 9 y EMA 20",
+            bundle.crossovers.any { it.isBullish && it.label.contains("EMA 9") }
+        )
+        assertTrue(bundle.crossovers.all { it.cotTime.contains("COT") })
+    }
+
+    @Test
+    fun internetStrategyInt09_movingAveragesAndPivotPointsActiveAndFiltersCongestion() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 28, 9, 30)
+        // First half defines prior session range [100..104] -> PP ~ 102.0, R1 ~ 104.0, S1 ~ 100.0
+        // Second half rallies cleanly with EMA 20 > EMA 50, dips to touch PP/EMA20, and closes up with room to R1
+        val candles = listOf(
+            100.2 to 100.6, 100.6 to 101.2, 101.2 to 101.8, 101.8 to 102.2,
+            102.2 to 102.8, 102.8 to 103.4, 103.4 to 103.9, 103.9 to 102.5,
+            102.5 to 102.3, 102.3 to 102.6, 102.6 to 103.0, 103.0 to 103.3,
+            103.3 to 103.5, 103.5 to 103.2, 103.2 to 102.9, 102.9 to 103.1,
+            // Prev dips to touch PP/EMA20 (102.1), last bounces strongly with clean body and room to R1 (~105+)
+            103.1 to 102.3, 102.3 to 103.4
+        )
+        val bars = candles.mapIndexed { i, (o, c) ->
+            val openMs = startMs + i * 300_000L
+            MarketBar(
+                symbol = "AAPL", basket = BasketBlock.STOCKS_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = maxOf(o, c) + 0.15, low = minOf(o, c) - 0.15, close = c,
+                volume = 400.0, isClosed = true, source = "YAHOO_STOCK_CFD_REF",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val bundle = com.example.domain.TechnicalIndicatorsEngine.compute(bars)
+        val det = com.example.domain.InternetStrategiesEngine.detectInt09MovingAvgPivotPoints(bars, bundle)
+        org.junit.Assert.assertNotNull("INT-09 debe detectar señal alcista limpia sobre EMA 20/50 + Pivote sin congestión", det)
+        assertEquals(109, det!!.engineId)
+        assertEquals(com.example.data.SignalDirection.LONG, det.direction)
+        assertTrue(det.strategyName.contains("INT-09"))
     }
 }

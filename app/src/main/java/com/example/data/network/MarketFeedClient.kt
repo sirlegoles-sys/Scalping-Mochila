@@ -560,8 +560,125 @@ class MarketFeedClient(
     }
 
     /**
+     * Fetches real intraday closed M5 candles for US Stock CFDs (e.g. NVDA, TSLA, AMD, META, AAPL...)
+     * via Yahoo Finance public chart API using the bare ticker (no =X suffix).
+     * Strictly filters out any still-open candle (closeMs <= nowMillis).
+     */
+    suspend fun fetchYahooStockCandles(
+        symbol: String,
+        limit: Int = 48,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CandleFetchResult = withContext(Dispatchers.IO) {
+        val startNs = System.nanoTime()
+        val yahooTicker = symbol.substringBefore(".").uppercase()
+        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$yahooTicker?interval=5m&range=5d"
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Mozilla/5.0 ScalpingMochilaAndroid/355")
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                val code = response.code
+                if (!response.isSuccessful) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = Timeframe.M5,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "STOCK_HTTP_$code",
+                        detail = "Feed Acciones CFD devolvió HTTP $code para $yahooTicker."
+                    )
+                }
+                val root = JSONObject(response.body?.string().orEmpty())
+                val first = root.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0)
+                val timestamps = first?.optJSONArray("timestamp")
+                val quote = first?.optJSONObject("indicators")
+                    ?.optJSONArray("quote")
+                    ?.optJSONObject(0)
+                if (timestamps == null || quote == null || timestamps.length() == 0) {
+                    return@withContext CandleFetchResult(
+                        symbol = symbol,
+                        timeframe = Timeframe.M5,
+                        httpCode = code,
+                        latencyMs = latencyMs,
+                        bars = emptyList(),
+                        closedCount = 0,
+                        reasonCode = "STOCK_MERCADO_CERRADO",
+                        detail = "Sin velas M5 activas para $symbol (mercado NY fuera de horario)."
+                    )
+                }
+                val opens = quote.optJSONArray("open")
+                val highs = quote.optJSONArray("high")
+                val lows = quote.optJSONArray("low")
+                val closes = quote.optJSONArray("close")
+                val volumes = quote.optJSONArray("volume")
+                val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                val durationMs = 300_000L
+                val bars = mutableListOf<MarketBar>()
+
+                for (i in 0 until timestamps.length()) {
+                    val o = opens?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val h = highs?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val l = lows?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val c = closes?.optDouble(i, Double.NaN) ?: Double.NaN
+                    if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) continue
+                    val openMs = timestamps.getLong(i) * 1000L
+                    val closeMs = openMs + durationMs
+                    if (closeMs > nowMillis) continue
+                    val v = volumes?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0
+                    bars.add(
+                        MarketBar(
+                            symbol = symbol,
+                            basket = BasketBlock.STOCKS_10,
+                            timeframe = Timeframe.M5,
+                            openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                            closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
+                            open = o,
+                            high = h,
+                            low = l,
+                            close = c,
+                            volume = v,
+                            isClosed = true,
+                            source = "YAHOO_STOCK_CFD_REF",
+                            ingestedAtUtc = ingestedIso
+                        )
+                    )
+                }
+                val trimmed = bars.sortedBy { it.openTimeUtc }.takeLast(limit)
+                CandleFetchResult(
+                    symbol = symbol,
+                    timeframe = Timeframe.M5,
+                    httpCode = code,
+                    latencyMs = latencyMs,
+                    bars = trimmed,
+                    closedCount = trimmed.size,
+                    reasonCode = if (trimmed.isNotEmpty()) "OK_STOCK_M5_CLOSED" else "STOCK_MERCADO_CERRADO",
+                    detail = "Acción CFD M5 ($yahooTicker): ${trimmed.size} velas cerradas (${latencyMs} ms · ref. XTB)."
+                )
+            }
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            CandleFetchResult(
+                symbol = symbol,
+                timeframe = Timeframe.M5,
+                httpCode = null,
+                latencyMs = latencyMs,
+                bars = emptyList(),
+                closedCount = 0,
+                reasonCode = "STOCK_NETWORK_ERROR",
+                detail = "Error Acción CFD M5 (${e.javaClass.simpleName}): ${e.message?.take(60) ?: "sin conexión"}"
+            )
+        }
+    }
+
+    /**
      * Fetches real closed candles for ANY Temporalidad chart timeframe (M1, M5, M15, M20, M30, 1H, 4H, 1D).
-     * Uses Coinbase public granularity for Crypto and Yahoo Finance chart intervals for FX/Colombia,
+     * Uses Coinbase public granularity for Crypto and Yahoo Finance chart intervals for FX/Colombia & Stock CFDs,
      * cleanly resampling exact buckets when an exchange lacks a native interval (e.g. M20, M30, 4H).
      */
     suspend fun fetchBarsForChartTimeframe(
@@ -629,7 +746,12 @@ class MarketFeedClient(
                     finalBars.takeLast(limit)
                 }
             } else {
-                val yahooTicker = symbol.replace("/", "").uppercase() + "=X"
+                val isStockCfd = basket == BasketBlock.STOCKS_10 || com.example.domain.InstrumentCatalog.isStockCfd(symbol)
+                val yahooTicker = if (isStockCfd) {
+                    symbol.substringBefore(".").uppercase()
+                } else {
+                    symbol.replace("/", "").uppercase() + "=X"
+                }
                 val (interval, range, barDurMs, needsResample) = when (chartTf) {
                     com.example.domain.ChartTimeframe.M1 -> QuadTf("1m", "1d", 60_000L, false)
                     com.example.domain.ChartTimeframe.M5 -> QuadTf("5m", "5d", 300_000L, false)
@@ -674,7 +796,7 @@ class MarketFeedClient(
                         bars.add(
                             MarketBar(
                                 symbol = symbol,
-                                basket = BasketBlock.TRAD_10,
+                                basket = if (isStockCfd) BasketBlock.STOCKS_10 else BasketBlock.TRAD_10,
                                 timeframe = Timeframe.M5,
                                 openTimeUtc = SessionCalendar.formatUtcIso(openMs),
                                 closeTimeUtc = SessionCalendar.formatUtcIso(closeMs),
@@ -684,7 +806,7 @@ class MarketFeedClient(
                                 close = c,
                                 volume = v,
                                 isClosed = true,
-                                source = "YAHOO_${chartTf.label}",
+                                source = if (isStockCfd) "YAHOO_STOCK_${chartTf.label}" else "YAHOO_${chartTf.label}",
                                 ingestedAtUtc = ingestedIso
                             )
                         )

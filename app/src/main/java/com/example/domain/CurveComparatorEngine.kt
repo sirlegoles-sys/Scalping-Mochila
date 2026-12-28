@@ -93,7 +93,8 @@ data class ComparatorAnalysisReport(
     val viabilityBadge: String,
     val isDivergenceViable: Boolean,
     val conclusionTitle: String,
-    val conclusionDetail: String
+    val conclusionDetail: String,
+    val resultDirectionLabel: String = "RESULTADO: ESPERAR — SIN ENTRADA CLARA"
 )
 
 /**
@@ -156,7 +157,7 @@ object CurveComparatorEngine {
             "${bestVolAsset.displayName} a las ${sp.cotTime}: vela de ${"%.2f".format(Locale.US, sp.rangePct)}% (${"%.1f".format(Locale.US, sp.multiplierVsAvg)}× su promedio)"
         }
 
-        val (badge, isViable, title, detail) = buildGroupConclusion(
+        val (badge, isViable, title, detail, resultDir) = buildGroupConclusion(
             validAssets = validAssets,
             pairs = sortedPairs,
             mostSimilar = mostSimilar,
@@ -173,7 +174,8 @@ object CurveComparatorEngine {
             viabilityBadge = badge,
             isDivergenceViable = isViable,
             conclusionTitle = title,
-            conclusionDetail = detail
+            conclusionDetail = detail,
+            resultDirectionLabel = resultDir
         )
     }
 
@@ -452,16 +454,23 @@ object CurveComparatorEngine {
                 badge = "SIN CURVAS",
                 isViable = false,
                 title = "Agrega instrumentos para analizar",
-                detail = "Selecciona 2 o más activos (o carga un grupo de divergencia) para comparar similitud, ángulos, rupturas y volatilidad."
+                detail = "Selecciona 2 o más activos (o carga un grupo de divergencia) para comparar similitud, ángulos, rupturas y volatilidad.",
+                resultDirectionLabel = "RESULTADO: SELECCIONA ACTIVOS PARA DEFINIR ALZA O BAJA"
             )
         }
         if (validAssets.size == 1) {
             val only = validAssets.first()
+            val singleDir = when {
+                only.dayChangePct >= 0.05 -> "RESULTADO: TENDENCIA AL ALZA ↑ (${only.displayName})"
+                only.dayChangePct <= -0.05 -> "RESULTADO: TENDENCIA A LA BAJA ↓ (${only.displayName})"
+                else -> "RESULTADO: LATERAL — SIN ENTRADA CLARA"
+            }
             return QuadResult(
                 badge = "1 CURVA ACTIVA",
                 isViable = false,
                 title = "${only.displayName}: agrega 1 o más curvas para cruzar similitud",
-                detail = "Hoy ${"%+.2f".format(Locale.US, only.dayChangePct)}% desde apertura (máx ${"%+.2f".format(Locale.US, only.maxGainPct)}% / mín ${"%+.2f".format(Locale.US, only.maxLossPct)}%) · ${only.breakouts.size} rupturas y ${only.volatilitySpikes.size} picos fuertes de volatilidad."
+                detail = "Hoy ${"%+.2f".format(Locale.US, only.dayChangePct)}% desde apertura (máx ${"%+.2f".format(Locale.US, only.maxGainPct)}% / mín ${"%+.2f".format(Locale.US, only.maxLossPct)}%) · ${only.breakouts.size} rupturas y ${only.volatilitySpikes.size} picos fuertes de volatilidad.",
+                resultDirectionLabel = singleDir
             )
         }
 
@@ -471,45 +480,76 @@ object CurveComparatorEngine {
         val avgSim = pairs.map { it.shapeSimilarityPct }.average().toInt()
         val avgAngle = pairs.map { it.angleMatchPct }.average().toInt()
         val totalSharedBreaks = pairs.maxOfOrNull { it.sharedBreakPointsCount } ?: 0
+        val avgGroupDayPct = validAssets.map { it.dayChangePct }.average()
 
         return when {
             strongSimilarPairs.isNotEmpty() && maxGap >= 0.25 -> {
                 val top = strongSimilarPairs.first()
-                val leadName = InstrumentCatalog.shortFullName(maxDivPoint?.leaderSymbol ?: top.leaderSymbol)
-                val lagName = InstrumentCatalog.shortFullName(maxDivPoint?.laggardSymbol ?: top.laggardSymbol)
+                val leaderSym = maxDivPoint?.leaderSymbol ?: top.leaderSymbol
+                val laggardSym = maxDivPoint?.laggardSymbol ?: top.laggardSymbol
+                val leaderAsset = validAssets.firstOrNull { it.symbol == leaderSym }
+                val leadName = InstrumentCatalog.shortFullName(leaderSym)
+                val lagName = InstrumentCatalog.shortFullName(laggardSym)
+                val leaderMovesUp = (leaderAsset?.dayChangePct ?: avgGroupDayPct) >= 0.0
+                val explicitDir = if (leaderMovesUp) {
+                    "RESULTADO: ENTRADA AL ALZA ↑ en rezagado $lagName (sigue a $leadName)"
+                } else {
+                    "RESULTADO: ENTRADA A LA BAJA ↓ en rezagado $lagName (sigue a $leadName)"
+                }
+                val dirWord = if (leaderMovesUp) "ALZA ↑" else "BAJA ↓"
                 QuadResult(
-                    badge = "DIVERGENCIA VIABLE ✓",
+                    badge = "DIVERGENCIA VIABLE · $dirWord",
                     isViable = true,
-                    title = "Similitud confirmada ($avgSim%) con brecha aprovechable",
+                    title = "Similitud confirmada ($avgSim%) · $dirWord aprovechable",
                     detail = "${top.displayA} y ${top.displayB} muestran el mismo trazo (${top.shapeSimilarityPct}% similitud · ${top.angleMatchPct}% ángulos iguales" +
                         (if (totalSharedBreaks > 0) " · $totalSharedBreaks quiebres sincronizados" else "") +
-                        "). Mayor divergencia a las ${maxDivPoint?.cotTime ?: top.maxDivergenceCot} (${"%.2f".format(Locale.US, maxGap)} pp): $leadName jalonea y $lagName va rezagado."
+                        "). Mayor divergencia a las ${maxDivPoint?.cotTime ?: top.maxDivergenceCot} (${"%.2f".format(Locale.US, maxGap)} pp): $leadName jalonea al $dirWord y $lagName va rezagado.",
+                    resultDirectionLabel = explicitDir
                 )
             }
             strongSimilarPairs.isNotEmpty() -> {
                 val top = strongSimilarPairs.first()
+                val trendDir = when {
+                    avgGroupDayPct >= 0.05 -> "RESULTADO: TENDENCIA AL ALZA ↑ (curvas alineadas)"
+                    avgGroupDayPct <= -0.05 -> "RESULTADO: TENDENCIA A LA BAJA ↓ (curvas alineadas)"
+                    else -> "RESULTADO: LATERAL — SIN BRECHA AÚN"
+                }
                 QuadResult(
                     badge = "CURVAS GEMELAS · ALINEADAS",
                     isViable = false,
                     title = "Alta similitud ($avgSim%), pero todavía sin brecha fuerte",
-                    detail = "${top.displayA} y ${top.displayB} avanzan con ángulos muy parecidos (${top.angleMatchPct}%) y quiebres sincronizados. La brecha máxima es pequeña (${"%.2f".format(Locale.US, maxGap)} pp); esperar a que una jalonee más antes de operar divergencia."
+                    detail = "${top.displayA} y ${top.displayB} avanzan con ángulos muy parecidos (${top.angleMatchPct}%) y quiebres sincronizados. La brecha máxima es pequeña (${"%.2f".format(Locale.US, maxGap)} pp); esperar a que una jalonee más antes de operar divergencia.",
+                    resultDirectionLabel = trendDir
                 )
             }
             inversePairs.isNotEmpty() -> {
                 val inv = inversePairs.first()
+                val assetA = validAssets.firstOrNull { it.symbol == inv.symbolA }
+                val invDir = if ((assetA?.dayChangePct ?: 0.0) >= 0.0) {
+                    "RESULTADO: ${inv.displayA} AL ALZA ↑ mientras ${inv.displayB} A LA BAJA ↓"
+                } else {
+                    "RESULTADO: ${inv.displayA} A LA BAJA ↓ mientras ${inv.displayB} AL ALZA ↑"
+                }
                 QuadResult(
                     badge = "EFECTO ESPEJO (INVERSAS)",
                     isViable = false,
                     title = "${inv.displayA} y ${inv.displayB} se mueven en espejo",
-                    detail = "Cuando una sube la otra baja (similitud directa ${inv.shapeSimilarityPct}%). Sirven como contraste de dirección, pero no para buscar convergencia en el mismo sentido."
+                    detail = "Cuando una sube la otra baja (similitud directa ${inv.shapeSimilarityPct}%). Sirven como contraste de dirección, pero no para buscar convergencia en el mismo sentido.",
+                    resultDirectionLabel = invDir
                 )
             }
             else -> {
+                val cautionDir = when {
+                    avgGroupDayPct >= 0.15 -> "RESULTADO: SESGO AL ALZA ↑ (cautela · baja similitud)"
+                    avgGroupDayPct <= -0.15 -> "RESULTADO: SESGO A LA BAJA ↓ (cautela · baja similitud)"
+                    else -> "RESULTADO: ESPERAR — SIN ENTRADA CLARA"
+                }
                 QuadResult(
                     badge = "BAJA SIMILITUD · CAUTELA",
                     isViable = false,
                     title = "Las curvas aún no confirman el mismo patrón ($avgSim%)",
-                    detail = "Coincidencia promedio de ángulos $avgAngle%. ${mostSimilar?.summarySpanish ?: "Prueba agregar pares de la misma familia (p. ej. BTC/ETH/SOL o EUR/GBP/AUD)."} "
+                    detail = "Coincidencia promedio de ángulos $avgAngle%. ${mostSimilar?.summarySpanish ?: "Prueba agregar pares de la misma familia (p. ej. BTC/ETH/SOL o EUR/GBP/AUD)."} ",
+                    resultDirectionLabel = cautionDir
                 )
             }
         }
@@ -551,7 +591,8 @@ object CurveComparatorEngine {
         val badge: String,
         val isViable: Boolean,
         val title: String,
-        val detail: String
+        val detail: String,
+        val resultDirectionLabel: String
     )
 
     data class DivergenceGroupContext(
@@ -578,7 +619,7 @@ object CurveComparatorEngine {
                     "BTC/USD", "ETH/USD", "SOL/USD", "NEAR/USD", "XRP/USD", "ADA/USD", "AVAX/USD", "LINK/USD", "DOGE/USD", "DOT/USD",
                     "EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY",
                     "USD/COP", "USD/BRL", "USD/MXN"
-                )
+                ) + InstrumentCatalog.topStockCfdSymbols
             ).distinct()
 
         val textBlob = "${folio.strategyName} ${folio.outcomeDetail} ${folio.annotation.ruleSummary} ${folio.annotation.levelsExplanation}"
@@ -590,18 +631,22 @@ object CurveComparatorEngine {
         // Look up live BasketDivergence rows matching this symbol or its anchor
         val directRow = basketDivergence.firstOrNull { it.symbol == folio.symbol }
         val anchorSym = directRow?.anchorSymbol
-            ?: mentioned.firstOrNull { it in setOf("BTC/USD", "ETH/USD", "EUR/USD", "USD/JPY", "GBP/USD") }
-            ?: if (folio.basket == BasketBlock.TRAD_10) "EUR/USD" else "BTC/USD"
+            ?: mentioned.firstOrNull { it in setOf("BTC/USD", "ETH/USD", "EUR/USD", "USD/JPY", "GBP/USD", "NVDA", "TSLA") }
+            ?: when (folio.basket) {
+                BasketBlock.TRAD_10 -> "EUR/USD"
+                BasketBlock.STOCKS_10 -> "NVDA"
+                else -> "BTC/USD"
+            }
 
         val sameAnchorPeers = basketDivergence
             .filter { it.anchorSymbol == anchorSym }
             .sortedByDescending { abs(it.spreadPp) }
             .map { it.symbol }
 
-        val fallbackPeers = if (folio.basket == BasketBlock.TRAD_10) {
-            listOf("EUR/USD", "GBP/USD", "USD/JPY", "USD/COP", "AUD/USD")
-        } else {
-            listOf("BTC/USD", "ETH/USD", "SOL/USD", "NEAR/USD", "XRP/USD")
+        val fallbackPeers = when (folio.basket) {
+            BasketBlock.TRAD_10 -> listOf("EUR/USD", "GBP/USD", "USD/JPY", "USD/COP", "AUD/USD")
+            BasketBlock.STOCKS_10 -> listOf("NVDA", "TSLA", "AMD", "META", "AAPL")
+            else -> listOf("BTC/USD", "ETH/USD", "SOL/USD", "NEAR/USD", "XRP/USD")
         }
 
         val ordered = LinkedHashSet<String>()

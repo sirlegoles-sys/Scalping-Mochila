@@ -40,6 +40,22 @@ data class ExactTrendline(
     val label: String
 )
 
+data class IndicatorCrossoverPoint(
+    val barIndex: Int,
+    val price: Double,
+    val isBullish: Boolean,
+    val label: String,
+    val cotTime: String
+)
+
+data class StandardPivotPoints(
+    val pp: Double,
+    val r1: Double,
+    val s1: Double,
+    val r2: Double,
+    val s2: Double
+)
+
 data class IndicatorBundle(
     val ema9: List<Double>,
     val ema21: List<Double>,
@@ -61,7 +77,10 @@ data class IndicatorBundle(
     val regressionRSquared: Double,
     val regime: MarketRegime,
     val activeIndicatorTags: List<String>,
-    val summarySpanish: String
+    val summarySpanish: String,
+    val ema20: List<Double> = ema21,
+    val crossovers: List<IndicatorCrossoverPoint> = emptyList(),
+    val pivots: StandardPivotPoints? = null
 )
 
 data class IndicatorAuditEntry(
@@ -156,6 +175,12 @@ object TechnicalIndicatorsEngine {
             plainReason = "El histograma confirma si el impulso se acelera o pierde fuerza, pero solo es confiable cuando acompaña al precio y al volumen."
         ),
         IndicatorAuditEntry(
+            name = "Puntos de Pivote Estándar (PP, R1, S1, R2, S2)",
+            verdict = "SI_SIRVE",
+            bestFor = "Filtro de congestión y metas exactas (INT-09)",
+            plainReason = "Calculan automáticamente pisos y techos objetivos de la sesión previa. Evitan entrar al alza justo contra R1/R2 o a la baja justo sobre S1/S2: se gana más por lo que se evita perder."
+        ),
+        IndicatorAuditEntry(
             name = "Estructura de Valle / Soportes y Resistencias congelados",
             verdict = "SI_SIRVE",
             bestFor = "LLANOS / Zigzag (#5)",
@@ -216,10 +241,13 @@ object TechnicalIndicatorsEngine {
 
         val closes = bars.map { it.close }
         val ema9 = computeEma(closes, 9)
+        val ema20 = computeEma(closes, 20)
         val ema21 = computeEma(closes, 21)
         val ema50 = computeEma(closes, 50)
         val vwap = computeSessionVwap(bars)
         val atr14 = computeAtr(bars, 14)
+        val crossovers = detectIndicatorCrossovers(bars, ema9, ema20, vwap)
+        val pivots = computeStandardPivotPoints(bars)
 
         val upperBand = bars.indices.map { i -> ema21[i] + atr14[i] * 1.5 }
         val lowerBand = bars.indices.map { i -> ema21[i] - atr14[i] * 1.5 }
@@ -259,26 +287,31 @@ object TechnicalIndicatorsEngine {
         }
 
         val tags = mutableListOf<String>()
-        tags.add("EMA 9/21/50")
+        tags.add("EMA 9/20/50")
         tags.add("VWAP")
+        if (pivots != null) tags.add("Pivotes PP/R1/S1")
         tags.add("ADX ${"%.0f".format(Locale.US, adx14)}")
         tags.add("ATR ${"%.2f".format(Locale.US, atrPct)}%")
         if (supportLine != null || resistanceLine != null) tags.add("Línea tendencia")
+        if (crossovers.isNotEmpty()) tags.add("Cruces (${crossovers.size})")
         tags.add(if (macdHist.last() >= 0.0) "MACD +" else "MACD −")
 
         val vwapPos = if (lastClose >= lastVwap) "encima del VWAP" else "debajo del VWAP"
         val emaPos = when {
-            lastEma9 > lastEma21 && lastEma21 >= lastEma50 -> "EMA 9 > 21 > 50 (alineación alcista)"
-            lastEma9 < lastEma21 && lastEma21 <= lastEma50 -> "EMA 9 < 21 < 50 (alineación bajista)"
-            lastEma9 > lastEma21 -> "EMA 9 cruzó sobre EMA 21"
-            else -> "EMA 9 debajo de EMA 21"
+            lastEma9 > lastEma21 && lastEma21 >= lastEma50 -> "EMA 9 > 20 > 50 (alineación alcista)"
+            lastEma9 < lastEma21 && lastEma21 <= lastEma50 -> "EMA 9 < 20 < 50 (alineación bajista)"
+            lastEma9 > lastEma21 -> "EMA 9 cruzó sobre EMA 20"
+            else -> "EMA 9 debajo de EMA 20"
         }
         val adxDesc = when {
             adx14 >= 30.0 -> "tendencia fuerte (ADX ${"%.0f".format(Locale.US, adx14)})"
             adx14 >= 20.0 -> "tendencia activa (ADX ${"%.0f".format(Locale.US, adx14)})"
             else -> "mercado llano/lateral (ADX ${"%.0f".format(Locale.US, adx14)})"
         }
-        val summary = "${regime.label}: $emaPos, precio $vwapPos, $adxDesc, ATR ${"%.2f".format(Locale.US, atrPct)}% (R²=${"%.2f".format(Locale.US, r2)})."
+        val crossDesc = crossovers.lastOrNull()?.let { c ->
+            " Último cruce: ${c.label} ${if (c.isBullish) "ALZA ↑" else "BAJA ↓"} (${c.cotTime} COT)."
+        }.orEmpty()
+        val summary = "${regime.label}: $emaPos, precio $vwapPos, $adxDesc, ATR ${"%.2f".format(Locale.US, atrPct)}% (R²=${"%.2f".format(Locale.US, r2)}).$crossDesc"
 
         return IndicatorBundle(
             ema9 = ema9,
@@ -301,7 +334,10 @@ object TechnicalIndicatorsEngine {
             regressionRSquared = r2,
             regime = regime,
             activeIndicatorTags = tags,
-            summarySpanish = summary
+            summarySpanish = summary,
+            ema20 = ema20,
+            crossovers = crossovers,
+            pivots = pivots
         )
     }
 
@@ -387,11 +423,16 @@ object TechnicalIndicatorsEngine {
         else 4
         fun fmt(v: Double) = "%.${dec}f".format(Locale.US, v)
 
+        val explicitAction = when (folio.direction) {
+            SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+            SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+            SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
+        }
         val actionZone = "Referencia ${fmt(folio.annotation.entryRefPrice)} → meta aprox. ${fmt(viable.takeProfitRef)} · se invalida si cruza ${fmt(folio.annotation.invalidationPrice)}."
         val headline = if (viable.meetsNotificationThreshold) {
-            "Viable (${viable.scorePct}%) · $asset apunta a $dirWord"
+            "$explicitAction · Viable (${viable.scorePct}%) en $asset"
         } else {
-            "En observación (${viable.scorePct}%) · $asset hacia $dirWord"
+            "$explicitAction · Seguimiento (${viable.scorePct}%) en $asset"
         }
 
         return SimpleAlertExplanation(
@@ -445,8 +486,13 @@ object TechnicalIndicatorsEngine {
             when {
                 u.contains("EMA") -> addOnce(
                     "EMA",
-                    "Líneas EMA (9, 21 y 50)",
-                    "Son líneas de precio promedio recientes. Si la rápida (EMA 9) cruza arriba de la lenta (EMA 21), los compradores mandan; si cruza debajo, mandan los vendedores."
+                    "Líneas EMA (9, 20 y 50)",
+                    "Son líneas de precio promedio recientes. Si la rápida (EMA 9) intercepta y cruza arriba de EMA 20/50, los compradores mandan; si cruza debajo, mandan los vendedores."
+                )
+                u.contains("PIVOT") -> addOnce(
+                    "PIVOT",
+                    "Puntos de Pivote (PP, R1, S1)",
+                    "Niveles matemáticos de techo y piso calculados con la sesión anterior. Evitan entrar al alza justo contra un techo (R1) o a la baja justo sobre un piso (S1)."
                 )
                 u.contains("VWAP") -> addOnce(
                     "VWAP",
@@ -610,6 +656,15 @@ object TechnicalIndicatorsEngine {
         val flatCount = validSlots.count { it.regime == MarketRegime.LLANO }
         val volCount = validSlots.count { it.regime == MarketRegime.VOLATILIDAD }
 
+        val avgChange = if (validSlots.isNotEmpty()) validSlots.map { it.changePct }.average() else 0.0
+        val dominantDir = when {
+            bullCount > bearCount -> "TENDENCIA AL ALZA ↑"
+            bearCount > bullCount -> "TENDENCIA A LA BAJA ↓"
+            avgChange >= 0.05 -> "SESGO AL ALZA ↑"
+            avgChange <= -0.05 -> "SESGO A LA BAJA ↓"
+            else -> "LATERAL — SIN ENTRADA CLARA"
+        }
+
         val (badge, pct, summary) = when {
             validSlots.isEmpty() -> Triple(
                 "CARGANDO VELAS",
@@ -617,39 +672,39 @@ object TechnicalIndicatorsEngine {
                 "Cargando velas reales para ${InstrumentCatalog.shortFullName(primary)} en las 3 temporalidades."
             )
             bullCount == validSlots.size && validSlots.size >= 2 -> Triple(
-                "ALINEACIÓN TOTAL ALZA",
+                "RESULTADO: ENTRADA AL ALZA ↑",
                 92,
-                "Las ${validSlots.size} temporalidades (${validSlots.joinToString(" + ") { it.timeframe.label }}) confirman ALZA en ${InstrumentCatalog.shortFullName(primary)} con EMA 9>21 y VWAP a favor."
+                "Resultado: ENTRADA AL ALZA ↑ (Subida). Las ${validSlots.size} temporalidades (${validSlots.joinToString(" + ") { it.timeframe.label }}) confirman ALZA en ${InstrumentCatalog.shortFullName(primary)} con EMA 9>21 y VWAP a favor."
             )
             bearCount == validSlots.size && validSlots.size >= 2 -> Triple(
-                "ALINEACIÓN TOTAL BAJA",
+                "RESULTADO: ENTRADA A LA BAJA ↓",
                 92,
-                "Las ${validSlots.size} temporalidades (${validSlots.joinToString(" + ") { it.timeframe.label }}) confirman BAJA en ${InstrumentCatalog.shortFullName(primary)} con EMA 9<21 y presión vendedora."
+                "Resultado: ENTRADA A LA BAJA ↓ (Bajada). Las ${validSlots.size} temporalidades (${validSlots.joinToString(" + ") { it.timeframe.label }}) confirman BAJA en ${InstrumentCatalog.shortFullName(primary)} con EMA 9<21 y presión vendedora."
             )
             bullCount >= 2 -> Triple(
-                "CONFLUENCIA ALCISTA (${bullCount}/3)",
+                "TENDENCIA AL ALZA ↑ (${bullCount}/3)",
                 78,
-                "Dominio alcista en $bullCount de 3 temporalidades; revisa el lienzo que aún diverge antes de validar."
+                "Resultado: TENDENCIA AL ALZA ↑ en $bullCount de 3 temporalidades; revisa el lienzo que aún diverge antes de validar la entrada al alza."
             )
             bearCount >= 2 -> Triple(
-                "CONFLUENCIA BAJISTA (${bearCount}/3)",
+                "TENDENCIA A LA BAJA ↓ (${bearCount}/3)",
                 78,
-                "Dominio bajista en $bearCount de 3 temporalidades; revisa el lienzo que aún diverge antes de validar."
+                "Resultado: TENDENCIA A LA BAJA ↓ en $bearCount de 3 temporalidades; revisa el lienzo que aún diverge antes de validar la entrada a la baja."
             )
             volCount >= 2 -> Triple(
-                "ALTA VOLATILIDAD",
+                "ALTA VOLATILIDAD · $dominantDir",
                 66,
-                "Expansión fuerte de ATR en $volCount temporalidades: ideal para esperar ruptura limpia o retesteo, no perseguir mechas."
+                "Resultado: $dominantDir con expansión fuerte de ATR en $volCount temporalidades: esperar ruptura limpia o retesteo, no perseguir mechas."
             )
             flatCount >= 2 -> Triple(
-                "MERCADO LLANO",
+                "MERCADO LLANO · SIN ENTRADA",
                 45,
-                "ADX bajo en $flatCount de 3 temporalidades: el mercado está lateral. Evita cruces de medias y revisa solo pisos/techos."
+                "Resultado: MERCADO LATERAL (esperar). ADX bajo en $flatCount de 3 temporalidades: evitar cruces de medias y revisar solo pisos/techos."
             )
             else -> Triple(
-                "CONFLICTO ENTRE TEMPORALIDADES",
+                "SEÑAL MIXTA · $dominantDir",
                 52,
-                "Las temporalidades muestran señales mixtas (${validSlots.joinToString(" · ") { "${it.timeframe.label}:${it.regime.label}" }}). Espera que el marco corto se alinee con el largo."
+                "Resultado: $dominantDir (temporalidades mixtas: ${validSlots.joinToString(" · ") { "${it.timeframe.label}:${it.regime.label}" }}). Esperar a que el marco corto se alinee con el largo."
             )
         }
 
@@ -678,6 +733,100 @@ object TechnicalIndicatorsEngine {
             out.add(ema)
         }
         return out
+    }
+
+    /**
+     * Detects exact technical indicator intersections (EMA 9 × EMA 20 and Price × VWAP)
+     * so every chart marks the exact crossover candle and Colombia time (COT).
+     */
+    fun detectIndicatorCrossovers(
+        bars: List<MarketBar>,
+        ema9: List<Double>,
+        ema20: List<Double>,
+        vwap: List<Double>
+    ): List<IndicatorCrossoverPoint> {
+        if (bars.size < 3 || ema9.size != bars.size || ema20.size != bars.size) return emptyList()
+        val points = mutableListOf<IndicatorCrossoverPoint>()
+        var lastEmaCrossIdx = -3
+        var lastVwapCrossIdx = -4
+
+        for (i in 1 until bars.size) {
+            val prevDiff = ema9[i - 1] - ema20[i - 1]
+            val curDiff = ema9[i] - ema20[i]
+            if (i - lastEmaCrossIdx >= 2) {
+                if (prevDiff <= 0.0 && curDiff > 0.0) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = (ema9[i] + ema20[i]) / 2.0,
+                            isBullish = true,
+                            label = "Cruce EMA 9 × EMA 20",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastEmaCrossIdx = i
+                } else if (prevDiff >= 0.0 && curDiff < 0.0) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = (ema9[i] + ema20[i]) / 2.0,
+                            isBullish = false,
+                            label = "Cruce EMA 9 × EMA 20",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastEmaCrossIdx = i
+                }
+            }
+
+            if (vwap.size == bars.size && i - lastVwapCrossIdx >= 3) {
+                val prevV = bars[i - 1].close - vwap[i - 1]
+                val curV = bars[i].close - vwap[i]
+                if (prevV <= 0.0 && curV > 0.0 && bars[i].close > bars[i].open) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = vwap[i],
+                            isBullish = true,
+                            label = "Cruce Precio × VWAP",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastVwapCrossIdx = i
+                } else if (prevV >= 0.0 && curV < 0.0 && bars[i].close < bars[i].open) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = vwap[i],
+                            isBullish = false,
+                            label = "Cruce Precio × VWAP",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastVwapCrossIdx = i
+                }
+            }
+        }
+        return points.sortedBy { it.barIndex }.takeLast(6)
+    }
+
+    /**
+     * Standard Pivot Points (PP, R1, S1, R2, S2) computed from the prior reference block of closed candles.
+     */
+    fun computeStandardPivotPoints(bars: List<MarketBar>): StandardPivotPoints? {
+        if (bars.size < 8) return null
+        val refCount = (bars.size / 2).coerceIn(4, bars.size - 2)
+        val refSlice = bars.take(refCount)
+        val high = refSlice.maxOf { it.high }
+        val low = refSlice.minOf { it.low }
+        val close = refSlice.last().close
+        if (high <= low) return null
+        val pp = (high + low + close) / 3.0
+        val r1 = 2.0 * pp - low
+        val s1 = 2.0 * pp - high
+        val r2 = pp + (high - low)
+        val s2 = pp - (high - low)
+        return StandardPivotPoints(pp = pp, r1 = r1, s1 = s1, r2 = r2, s2 = s2)
     }
 
     private fun computeSessionVwap(bars: List<MarketBar>): List<Double> {

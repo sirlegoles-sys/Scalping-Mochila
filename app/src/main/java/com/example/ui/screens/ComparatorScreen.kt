@@ -87,6 +87,7 @@ private enum class ComparatorMode(val label: String) {
 
 private enum class ComparatorFilter(val label: String) {
     TODOS("Todos"),
+    ACCIONES("Acciones CFD 10"),
     DIVISAS("Divisas 10+"),
     CRIPTO("Cripto 10"),
     COLOMBIA("Colombia / LatAm")
@@ -134,6 +135,8 @@ fun ComparatorScreen(
     var showVolatility by remember { mutableStateOf(true) }
     var showMaxDivergence by remember { mutableStateOf(true) }
     var showTrendlines by remember { mutableStateOf(true) }
+    var showIntersections by remember { mutableStateOf(true) }
+    var showEmaOverlay by remember { mutableStateOf(true) }
 
     val activeCanvas = state.activeComparatorCanvas
     val activeSymbols = activeCanvas.symbols
@@ -147,6 +150,7 @@ fun ComparatorScreen(
     val filteredPolicies = remember(activePolicies, filter) {
         when (filter) {
             ComparatorFilter.TODOS -> activePolicies
+            ComparatorFilter.ACCIONES -> activePolicies.filter { it.basket == BasketBlock.STOCKS_10 }
             ComparatorFilter.DIVISAS -> activePolicies.filter { it.basket == BasketBlock.TRAD_10 }
             ComparatorFilter.CRIPTO -> activePolicies.filter { it.basket == BasketBlock.CRYPTO_10 }
             ComparatorFilter.COLOMBIA -> activePolicies.filter { it.symbol in setOf("USD/COP", "USD/BRL", "USD/MXN") }
@@ -197,6 +201,13 @@ fun ComparatorScreen(
                 )
             )
         }
+        list.add(
+            DivergenceQuickPreset(
+                id = "preset_stocks4",
+                label = "Acciones XTB 4 (NVDA·TSLA·AMD·META)",
+                symbols = listOf("NVDA", "TSLA", "AMD", "META")
+            )
+        )
         list.add(
             DivergenceQuickPreset(
                 id = "preset_fx4",
@@ -557,6 +568,22 @@ fun ComparatorScreen(
                             }
                             item {
                                 FilterChip(
+                                    selected = showIntersections,
+                                    onClick = { showIntersections = !showIntersections },
+                                    label = { Text("Cruces ✕") },
+                                    modifier = Modifier.testTag("toggle_comp_intersections")
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = showEmaOverlay,
+                                    onClick = { showEmaOverlay = !showEmaOverlay },
+                                    label = { Text("Curva EMA 9") },
+                                    modifier = Modifier.testTag("toggle_comp_ema9")
+                                )
+                            }
+                            item {
+                                FilterChip(
                                     selected = showTrendlines,
                                     onClick = { showTrendlines = !showTrendlines },
                                     label = { Text("Tendencias ╱") },
@@ -572,6 +599,8 @@ fun ComparatorScreen(
                             showVolatility = showVolatility,
                             showMaxDivergence = showMaxDivergence,
                             showTrendlines = showTrendlines,
+                            showIntersections = showIntersections,
+                            showEmaOverlay = showEmaOverlay,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(255.dp)

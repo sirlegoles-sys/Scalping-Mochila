@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
@@ -23,7 +25,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,27 +42,47 @@ import com.example.ui.ScalpingUiState
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CrimsonContainer
+import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import kotlinx.coroutines.delay
 
 /**
- * Clean session selector allowing the user to enable/disable NY, London (prioritized),
- * Tokyo (FX testing), Forex weekly open, session closes, and Crypto 24/7 — all shown in COT.
+ * Clean session & notification control center:
+ * - Global ON/OFF switch for phone notifications
+ * - Live 15-second Colombia clock so session openings flip immediately from CERRADO to ABIERTO AHORA
+ * - Explicit separation between Notification State (NOTIF. ACTIVAS ✓ / APAGADAS) and Market State
+ *   (MERCADO ABIERTO AHORA / MERCADO CERRADO) on every session card.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VentanasScreen(
     state: ScalpingUiState,
     onToggleWindow: (MarketWindow) -> Unit,
+    onToggleAlertsPaused: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val nowMs = System.currentTimeMillis()
-    val statuses = remember(state.enabledMarketWindows, nowMs / 30_000L) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val statuses = remember(state.enabledMarketWindows, nowMs / 15_000L) {
         SessionWindowEvaluator.evaluateAll(nowMs, state.enabledMarketWindows)
     }
-    val activeSummary = SessionWindowEvaluator.activeWindowShortSummary(nowMs, state.enabledMarketWindows)
+    val breakdown = remember(state.enabledMarketWindows, state.alertsPaused, nowMs / 15_000L) {
+        SessionWindowEvaluator.notificationStatusBreakdown(
+            epochMillis = nowMs,
+            enabled = state.enabledMarketWindows,
+            alertsPaused = state.alertsPaused
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -66,47 +92,155 @@ fun VentanasScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Aperturas y cierres (avisos)",
+                    text = "Sesiones y notificaciones",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Apagar cualquier sesión (incluyendo Cripto 24/7, Tokio, NY o Londres) solo silencia sus notificaciones. La captura de datos y gráficas sigue activa 24/7 sin pausa.",
+                    text = "Aquí ves por separado si tienes las notificaciones ACTIVAS o APAGADAS y si cada mercado está ABIERTO o CERRADO en hora de Colombia. Apagar una sesión solo silencia sus avisos; los datos y gráficas siguen capturando 24/7.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Live Colombia clock & active windows summary banner
+        // Master Global Notifications Switch Card
         item {
+            val notificationsActive = !state.alertsPaused
             Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_master_notifications"),
+                color = if (notificationsActive) EmeraldContainer.copy(alpha = 0.45f) else CrimsonContainer.copy(alpha = 0.50f),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(
+                    width = 1.2.dp,
+                    color = if (notificationsActive) EmeraldOnContainer.copy(alpha = 0.45f) else CrimsonOnContainer.copy(alpha = 0.45f)
+                )
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Schedule,
-                        contentDescription = "Hora Colombia",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
+                        imageVector = if (notificationsActive) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff,
+                        contentDescription = if (notificationsActive) "Notificaciones activas" else "Notificaciones apagadas",
+                        tint = if (notificationsActive) EmeraldOnContainer else CrimsonOnContainer,
+                        modifier = Modifier.size(28.dp)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
-                            text = SessionCalendar.formatCotClock12h(nowMs),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = if (notificationsActive) {
+                                "Notificaciones generales: ACTIVAS ✓"
+                            } else {
+                                "Notificaciones generales: APAGADAS"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (notificationsActive) EmeraldOnContainer else CrimsonOnContainer
                         )
                         Text(
-                            text = "Activas ahora: $activeSummary",
+                            text = if (notificationsActive) {
+                                "Recibirás avisos en el celular de las sesiones encendidas abajo apenas estén abiertas."
+                            } else {
+                                "Todas las notificaciones están silenciadas. Activa este interruptor para volver a recibir avisos."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = notificationsActive,
+                        onCheckedChange = { enabled -> onToggleAlertsPaused(!enabled) },
+                        modifier = Modifier.testTag("switch_master_notifications")
+                    )
+                }
+            }
+        }
+
+        // Live Colombia clock & exact breakdown of which notifications are sounding vs armed vs open
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_sessions_live_summary"),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Schedule,
+                            contentDescription = "Hora Colombia en vivo",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column {
+                            Text(
+                                text = SessionCalendar.formatCotClock12h(nowMs),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Estado en vivo (se actualiza solo cuando abre una sesión)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (breakdown.alertsPaused) {
+                            "🔕 Notificando AHORA: NINGUNA (notificaciones generales apagadas)"
+                        } else if (breakdown.soundingNowLabels.isNotEmpty()) {
+                            "🔔 Notificando AHORA en: ${breakdown.soundingNowLabels.joinToString(" · ")}"
+                        } else {
+                            "🔕 Notificando AHORA: Ninguna abierta con aviso encendido"
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (!breakdown.alertsPaused && breakdown.soundingNowLabels.isNotEmpty()) {
+                            EmeraldOnContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+
+                    Text(
+                        text = "🌐 Mercados abiertos ahora: " +
+                            if (breakdown.openMarketsNowLabels.isNotEmpty()) {
+                                breakdown.openMarketsNowLabels.joinToString(" · ")
+                            } else {
+                                "Ninguno abierto en este minuto"
+                            },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (breakdown.armedWaitingLabels.isNotEmpty()) {
+                        Text(
+                            text = "⏰ Sesiones ACTIVAS esperando apertura: ${breakdown.armedWaitingLabels.joinToString(" · ")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (breakdown.disabledLabels.isNotEmpty()) {
+                        Text(
+                            text = "⏸ Sesiones APAGADAS por ti: ${breakdown.disabledLabels.joinToString(" · ")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CrimsonOnContainer
                         )
                     }
                 }
@@ -115,16 +249,19 @@ fun VentanasScreen(
 
         items(statuses, key = { it.window.id }) { status ->
             val w = status.window
+            val isSoundingNow = status.isEnabled && status.isOpenNow && !state.alertsPaused
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_window_${w.id.lowercase()}"),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(
-                    width = if (status.isEnabled && status.isOpenNow) 1.2.dp else 1.dp,
-                    color = if (status.isEnabled && status.isOpenNow) {
-                        EmeraldOnContainer.copy(alpha = 0.45f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
+                    width = if (isSoundingNow) 1.5.dp else 1.dp,
+                    color = when {
+                        isSoundingNow -> EmeraldOnContainer.copy(alpha = 0.55f)
+                        status.isEnabled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        else -> MaterialTheme.colorScheme.outlineVariant
                     }
                 )
             ) {
@@ -137,22 +274,62 @@ fun VentanasScreen(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
                             text = w.title,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        // TWO SEPARATE PILLS: 1) User notification state, 2) Live market open/closed state
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            // Pill 1: Notification switch state (ACTIVE vs PAUSED vs OFF)
+                            val (notifLabel, notifBg, notifFg) = when {
+                                !status.isEnabled -> Triple(
+                                    "NOTIF. APAGADAS",
+                                    CrimsonContainer.copy(alpha = 0.85f),
+                                    CrimsonOnContainer
+                                )
+                                state.alertsPaused -> Triple(
+                                    "ACTIVA (PAUSA GLOBAL)",
+                                    AmberContainer.copy(alpha = 0.85f),
+                                    AmberOnContainer
+                                )
+                                else -> Triple(
+                                    "NOTIF. ACTIVAS ✓",
+                                    EmeraldContainer.copy(alpha = 0.85f),
+                                    EmeraldOnContainer
+                                )
+                            }
+                            SemanticPill(
+                                text = notifLabel,
+                                containerColor = notifBg,
+                                contentColor = notifFg
+                            )
+
+                            // Pill 2: Live Market schedule state (OPEN NOW vs CLOSED)
+                            SemanticPill(
+                                text = if (status.isOpenNow) "MERCADO ABIERTO AHORA" else "MERCADO CERRADO",
+                                containerColor = if (status.isOpenNow) {
+                                    CyanContainer.copy(alpha = 0.80f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                contentColor = if (status.isOpenNow) {
+                                    CyanOnContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+
                             if (w.isPriority) {
                                 SemanticPill(
                                     text = "PRIORITARIA",
-                                    containerColor = CyanContainer.copy(alpha = 0.65f),
-                                    contentColor = CyanOnContainer
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             } else if (w == MarketWindow.TOKIO) {
                                 SemanticPill(
@@ -161,31 +338,27 @@ fun VentanasScreen(
                                     contentColor = AmberOnContainer
                                 )
                             }
-                            SemanticPill(
-                                text = when {
-                                    !status.isEnabled -> "DESACTIVADA"
-                                    status.isOpenNow -> "ABIERTA AHORA"
-                                    else -> "CERRADA"
-                                },
-                                containerColor = when {
-                                    !status.isEnabled -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    status.isOpenNow -> EmeraldContainer.copy(alpha = 0.75f)
-                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                contentColor = when {
-                                    !status.isEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    status.isOpenNow -> EmeraldOnContainer
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
                         }
+
                         Text(
                             text = status.hoursCotDisplay,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary
                         )
+
+                        val clearBehaviorText = when {
+                            isSoundingNow -> "🔔 Activa y abierta: recibiendo notificaciones de esta sesión ahora mismo."
+                            status.isEnabled && status.isOpenNow && state.alertsPaused ->
+                                "Mercado abierto ahora, pero las notificaciones generales están apagadas arriba."
+                            status.isEnabled && !status.isOpenNow ->
+                                "⏰ Interruptor ENCENDIDO: apenas abra esta sesión pasará a ABIERTO y enviará avisos."
+                            !status.isEnabled && status.isOpenNow ->
+                                "⚠️ Mercado abierto ahora, pero sus avisos están APAGADOS. Enciende el interruptor para recibirlos."
+                            else ->
+                                "🔕 Avisos apagados y mercado cerrado (${status.statusNote})."
+                        }
                         Text(
-                            text = "${w.subtitle} · ${status.statusNote}",
+                            text = clearBehaviorText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -218,7 +391,7 @@ fun VentanasScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Nueva York y Londres son tus sesiones prioritarias. Tokio y Apertura FX ya vienen encendidas para pruebas. Los fines de semana Forex cierra y la app no inventa velas.",
+                        text = "Nueva York y Londres son tus sesiones prioritarias. Tokio y Apertura FX ya vienen encendidas para pruebas. Cuando una sesión abra según la hora de Colombia, su etiqueta cambiará sola a MERCADO ABIERTO AHORA.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

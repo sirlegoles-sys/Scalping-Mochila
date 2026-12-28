@@ -200,6 +200,7 @@ fun ScalpingApp(
                                 onTriggerLiveScan = viewModel::triggerLiveScan,
                                 onToggleAutoScan = viewModel::toggleAutoScan,
                                 onToggleMarketWindow = viewModel::toggleMarketWindow,
+                                onToggleAlertsPaused = viewModel::toggleAlertsPaused,
                                 onRefreshMacro = viewModel::refreshMacroNewsNow,
                                 onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
                                 onInstallUpdate = viewModel::installUpdateNow,
@@ -255,6 +256,7 @@ fun ScalpingApp(
                             AppScreen.SESIONES -> VentanasScreen(
                                 state = state,
                                 onToggleWindow = viewModel::toggleMarketWindow,
+                                onToggleAlertsPaused = viewModel::toggleAlertsPaused,
                                 modifier = contentModifier
                             )
                             AppScreen.FICHA -> FichaScreen(

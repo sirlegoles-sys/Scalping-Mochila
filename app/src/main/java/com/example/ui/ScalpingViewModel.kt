@@ -261,6 +261,9 @@ data class ScalpingUiState(
     val activeTradCount: Int
         get() = assetPolicies.count { it.basket == BasketBlock.TRAD_10 && it.isSelectedForIntraday }
 
+    val activeStocksCount: Int
+        get() = assetPolicies.count { it.basket == BasketBlock.STOCKS_10 && it.isSelectedForIntraday }
+
     val openCircuitCount: Int
         get() = assetPolicies.count { it.circuitBreakerOpen }
 
@@ -278,7 +281,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val notifier = LocalNotifier(application)
     private val updateChecker = AppUpdateChecker(application)
     private val investmentClient = InvestmentMarketClient()
-    private val alertAiClient = AlertAiConsultantClient()
+    private val alertAiClient = AlertAiConsultantClient(application)
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
     private var effectivenessJob: Job? = null
@@ -1227,7 +1230,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
 
         alertAiJob?.cancel()
         val currentPanel = _uiState.value.alertAiPanel
-        val existingHistory = if (currentPanel.signalId == folio.signalId) currentPanel.messages else emptyList()
+        val existingHistory = if (currentPanel.signalId == folio.signalId) {
+            AlertAiConsultantClient.buildAlternatingHistoryPairs(currentPanel.messages)
+        } else {
+            emptyList()
+        }
         val userMsg = AlertAiMessage(
             id = "u_${System.currentTimeMillis()}",
             isUser = true,
@@ -1242,7 +1249,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                     messages = updatedWithUser,
                     isLoading = true,
                     streamingText = null,
-                    errorMessage = null
+                    errorMessage = null,
+                    lastFailedQuestion = null
                 )
             )
         }
@@ -1279,7 +1287,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                                 messages = updatedWithUser + botMsg,
                                 isLoading = false,
                                 streamingText = null,
-                                errorMessage = null
+                                errorMessage = null,
+                                lastFailedQuestion = null
                             )
                         )
                     }
@@ -1287,9 +1296,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update { state ->
                         state.copy(
                             alertAiPanel = state.alertAiPanel.copy(
+                                messages = existingHistory,
                                 isLoading = false,
                                 streamingText = null,
-                                errorMessage = "La IA devolvió una respuesta vacía. Intenta de nuevo."
+                                errorMessage = "La IA devolvió una respuesta vacía. Intenta de nuevo.",
+                                lastFailedQuestion = cleanQuestion
                             )
                         )
                     }
@@ -1299,9 +1310,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { state ->
                     state.copy(
                         alertAiPanel = state.alertAiPanel.copy(
+                            messages = existingHistory,
                             isLoading = false,
                             streamingText = null,
-                            errorMessage = "La consulta a la IA tardó demasiado. Intenta nuevamente en unos segundos."
+                            errorMessage = "La consulta a la IA tardó demasiado. Intenta nuevamente en unos segundos.",
+                            lastFailedQuestion = cleanQuestion
                         )
                     )
                 }
@@ -1312,9 +1325,11 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { state ->
                     state.copy(
                         alertAiPanel = state.alertAiPanel.copy(
+                            messages = existingHistory,
                             isLoading = false,
                             streamingText = null,
-                            errorMessage = e.localizedMessage ?: "No se pudo consultar la IA en este momento."
+                            errorMessage = e.localizedMessage ?: "No se pudo consultar la IA en este momento.",
+                            lastFailedQuestion = cleanQuestion
                         )
                     )
                 }

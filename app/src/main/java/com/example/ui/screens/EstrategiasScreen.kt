@@ -101,7 +101,7 @@ fun EstrategiasScreen(
                 )
             }
             Text(
-                text = "Todas las estrategias (#1–#17 + INT-01 a INT-08 de Internet) trabajan en paralelo con indicadores reales. Solo notifican al celular con ≥ 80% de confluencia.",
+                text = "Todas las estrategias (#1–#17 + INT-01 a INT-09 de Internet) trabajan en paralelo con indicadores reales. Solo notifican al celular con ≥ 80% de confluencia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -180,7 +180,7 @@ fun EstrategiasScreen(
                                         color = EmeraldOnContainer
                                     )
                                     Text(
-                                        text = "Incluye #1–#17 (con Tendencia % desde Apertura 45–60 min) + el paquete Estrategias Internet (INT-01 a INT-08, 39 videos confrontados) con EMA 9/21/50, VWAP, ADX(14), ATR(14) y MACD.",
+                                        text = "Incluye #1–#17 (con Tendencia % desde Apertura 45–60 min) + el paquete Estrategias Internet (INT-01 a INT-09, 40 videos confrontados) con EMA 9/20/50, VWAP, Pivotes PP/R1/S1, ADX(14), ATR(14) y MACD.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )

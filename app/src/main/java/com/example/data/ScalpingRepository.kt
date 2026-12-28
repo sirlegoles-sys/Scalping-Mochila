@@ -216,6 +216,9 @@ class ScalpingRepository(
     private val cachedFxM5BySymbol = mutableMapOf<String, List<MarketBar>>()
     private val cachedFxTrends = mutableMapOf<String, IntradayTrendSnapshot>()
     private val cachedFxVolatility = mutableMapOf<String, DailyVolatilityItem>()
+    private val cachedStockM5BySymbol = mutableMapOf<String, List<MarketBar>>()
+    private val cachedStockTrends = mutableMapOf<String, IntradayTrendSnapshot>()
+    private val cachedStockVolatility = mutableMapOf<String, DailyVolatilityItem>()
 
     suspend fun refreshMacroSnapshotNow(): MacroRiskSnapshot = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
@@ -264,6 +267,8 @@ class ScalpingRepository(
         // session toggles strictly control Android notification delivery!
         val allowCryptoNotifications = SessionWindowEvaluator.shouldNotifyCrypto(enabledWindows, nowMs)
         val allowFxNotifications = SessionWindowEvaluator.shouldNotifyFx(enabledWindows, nowMs)
+        val allowStocksNotifications = MarketWindow.NY in enabledWindows &&
+            SessionWindowEvaluator.evaluateOne(MarketWindow.NY, nowMs, true).isOpenNow
         val cryptoPolicies = policies.filter { it.basket == BasketBlock.CRYPTO_10 }
 
         var cryptoOk = 0
@@ -274,6 +279,7 @@ class ScalpingRepository(
         var sixEngineHits = 0
         val liveM5BySymbol = mutableMapOf<String, List<MarketBar>>()
         val liveFxM5BySymbol = mutableMapOf<String, List<MarketBar>>()
+        val liveStockM5BySymbol = mutableMapOf<String, List<MarketBar>>()
         val trendSnapshots = mutableListOf<IntradayTrendSnapshot>()
         val volatilityItems = mutableListOf<DailyVolatilityItem>()
         val motor5Diagnostics = mutableListOf<Motor5Diagnostic>()
@@ -458,9 +464,9 @@ class ScalpingRepository(
                                 // 52%-79% signals are silently archived for internal follow-up & Effectiveness Verifier.
                                 val shouldNotify = allowCryptoNotifications && viableSpot.meetsNotificationThreshold
                                 val arrow = when (emitted.direction) {
-                                    SignalDirection.LONG -> "ALZA ↑"
-                                    SignalDirection.SHORT -> "BAJA ↓"
-                                    SignalDirection.NEUTRAL -> "OBS."
+                                    SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+                                    SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+                                    SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
                                 }
                                 val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
                                 val scoreTxt = " · ${viableSpot.scorePct}%"
@@ -569,7 +575,11 @@ class ScalpingRepository(
                         newFolios++
                         val viableSpot = RiskGate.assessViableSpot(emitted, assetCircuitOpen = false)
                         val shouldNotify = allowCryptoNotifications && viableSpot.meetsNotificationThreshold
-                        val arrow = if (emitted.direction == SignalDirection.LONG) "ALZA ↑" else "BAJA ↓"
+                        val arrow = when (emitted.direction) {
+                            SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+                            SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+                            SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
+                        }
                         val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
                         val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE ≥80% ✓" else "ARCHIVADA"
                         val title = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
@@ -733,9 +743,9 @@ class ScalpingRepository(
                                     // Strict >= 80% confluence notification gate for Forex as well!
                                     val shouldNotify = allowFxNotifications && viableSpot.meetsNotificationThreshold
                                     val arrow = when (emitted.direction) {
-                                        SignalDirection.LONG -> "ALZA ↑"
-                                        SignalDirection.SHORT -> "BAJA ↓"
-                                        SignalDirection.NEUTRAL -> "OBS."
+                                        SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+                                        SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+                                        SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
                                     }
                                     val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
                                     val scoreTxt = " · ${viableSpot.scorePct}%"
@@ -853,9 +863,9 @@ class ScalpingRepository(
                         )
                         val shouldNotify = allowFxNotifications && viableSpot.meetsNotificationThreshold
                         val arrow = when (emitted.direction) {
-                            SignalDirection.LONG -> "ALZA ↑"
-                            SignalDirection.SHORT -> "BAJA ↓"
-                            SignalDirection.NEUTRAL -> "OBS."
+                            SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+                            SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+                            SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
                         }
                         val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
                         val scoreTxt = " · ${viableSpot.scorePct}%"
@@ -911,17 +921,218 @@ class ScalpingRepository(
                     )
                 }
             }
+            // 3c. Top 10 XTB Stock CFDs (NVDA, TSLA, AMD, META, AAPL, MSFT, AMZN, GOOGL, NFLX, PLTR) M5 live scan
+            var stockM5Ok = 0
+            var stockM5Errors = 0
+            var lastStockErrReason = ""
+            val stockPolicies = policies.filter { it.basket == BasketBlock.STOCKS_10 && it.isSelectedForIntraday }
+            stockPolicies.forEach { stPolicy ->
+                val stRes = feedClient.fetchYahooStockCandles(stPolicy.symbol, limit = 48, nowMillis = nowMs)
+                if (stRes.httpCode == 200 && stRes.closedCount > 0) {
+                    stockM5Ok++
+                    liveStockM5BySymbol[stPolicy.symbol] = stRes.bars
+                    cachedStockM5BySymbol[stPolicy.symbol] = stRes.bars
+                    dao.insertBarsIgnoreDuplicates(stRes.bars.map { it.toEntity() })
+                    val stTrend = IntradayTrendAnalyzer.analyze(
+                        symbol = stPolicy.symbol,
+                        closedM5 = stRes.bars,
+                        closedM1 = emptyList(),
+                        liveTickerPrice = stRes.bars.lastOrNull()?.close
+                    )
+                    stTrend?.let {
+                        trendSnapshots.add(it)
+                        cachedStockTrends[stPolicy.symbol] = it
+                    }
+                    VolatilityAnalyzer.analyzeInstrument(
+                        symbol = stPolicy.symbol,
+                        closedM5 = stRes.bars,
+                        closedM1 = emptyList()
+                    )?.let {
+                        volatilityItems.add(it)
+                        cachedStockVolatility[stPolicy.symbol] = it
+                    }
+                    motor5Diagnostics.add(StrategyDetectors.diagnoseMotor5Range(stPolicy.symbol, stRes.bars))
+
+                    val rawStFolios = StrategyDetectors.evaluateAllLiveDetectorsToFolios(
+                        policy = stPolicy,
+                        closedM5 = stRes.bars,
+                        closedM1 = emptyList(),
+                        nowMillis = nowMs,
+                        trendSnapshot = stTrend,
+                        macroLevel = activeMacroLevel
+                    )
+                    val consolidatedStFolios = SignalConsolidator.consolidateCycleDetections(rawStFolios)
+                    consolidatedStFolios.forEach { liveFolio ->
+                        val existingEntity = dao.findActiveLiveFolioBySymbol(liveFolio.symbol)
+                        val decision = SignalConsolidator.decideRatificationOrNew(
+                            existingActive = existingEntity?.toDomain(),
+                            incoming = liveFolio
+                        )
+                        when (decision) {
+                            is ConsolidationDecision.RatifySilently -> {
+                                val updated = decision.updatedFolio
+                                dao.ratifyLiveFolio(
+                                    signalId = updated.signalId,
+                                    strategyName = updated.strategyName,
+                                    cotDisplayTime = updated.cotDisplayTime,
+                                    rankLive = updated.rankLive ?: 55,
+                                    outcomeDetail = updated.outcomeDetail,
+                                    annotationJson = updated.toEntity(isLiveCaptured = true, createdAtUtc = nowIso).annotationJson
+                                )
+                            }
+                            is ConsolidationDecision.EmitFresh -> {
+                                if (decision.deactivateOpposite) {
+                                    dao.deactivateOppositeDirectionLiveFolios(liveFolio.symbol, liveFolio.direction.name)
+                                }
+                                val insertedRow = dao.insertFolioIgnoreDuplicate(
+                                    decision.folio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)
+                                )
+                                if (insertedRow != -1L) {
+                                    val emitted = decision.folio
+                                    newFolios++
+                                    val outboxId = "out_${emitted.episodeId}"
+                                    val riskCheck = RiskGate.assessFolio(
+                                        folio = emitted,
+                                        riskBaseUsd = RiskGate.FIXED_RISK_BASE_USD,
+                                        spreadVerified = false,
+                                        assetCircuitOpen = stPolicy.circuitBreakerOpen,
+                                        allowSpotCandidateAlert = !viableOnlyNotifications
+                                    )
+                                    val viableSpot = RiskGate.assessViableSpot(
+                                        folio = emitted,
+                                        assetCircuitOpen = stPolicy.circuitBreakerOpen
+                                    )
+                                    val shouldNotify = allowStocksNotifications && viableSpot.meetsNotificationThreshold
+                                    val arrow = when (emitted.direction) {
+                                        SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+                                        SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+                                        SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
+                                    }
+                                    val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
+                                    val scoreTxt = " · ${viableSpot.scorePct}%"
+                                    val refTxt = "%.2f".format(java.util.Locale.US, emitted.annotation.entryRefPrice)
+                                    val tpTxt = "%.2f".format(java.util.Locale.US, viableSpot.takeProfitRef)
+                                    val invTxt = "%.2f".format(java.util.Locale.US, emitted.annotation.invalidationPrice)
+                                    val tag = when {
+                                        viableSpot.meetsNotificationThreshold -> "VIABLE ACCIÓN CFD ≥80% ✓"
+                                        viableSpot.isViableSpot -> "ARCHIVADA ACCIÓN CFD"
+                                        else -> "SEG. ACCIÓN CFD"
+                                    }
+                                    val title = "$tag $arrow · $fullDisplay$scoreTxt"
+                                    val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
+                                    val body = "${emitted.strategyName} · Hora Colombia: $cotNowShort\n" +
+                                        "Aviso: $$refTxt · Recoger: $$tpTxt · Quiebra: $$invTxt\n" +
+                                        "${viableSpot.budgetLabel} · Toca para abrir gráfica, indicadores y cruces."
+                                    dao.insertOutboxIgnoreDuplicate(
+                                        OutboxEntity(
+                                            outboxId = outboxId,
+                                            signalId = emitted.signalId,
+                                            symbol = emitted.symbol,
+                                            title = title,
+                                            body = body,
+                                            channel = OutboxChannel.LAB_UI.name,
+                                            status = if (shouldNotify) OutboxStatus.PENDING.name else OutboxStatus.SUPPRESSED.name,
+                                            reason = if (viableSpot.isViableSpot) viableSpot.whyText else riskCheck.reason,
+                                            createdAtUtc = nowIso
+                                        )
+                                    )
+                                    if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                                        val receipt = notifier.dispatchAlert(
+                                            notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
+                                            title = title,
+                                            body = body,
+                                            signalId = emitted.signalId
+                                        )
+                                        if (receipt.acceptedByOs) alertsAccepted++
+                                        if (receipt.shownInStatusBar) alertsShown++
+                                        dao.updateOutboxReceipt(
+                                            outboxId = outboxId,
+                                            status = if (receipt.acceptedByOs) OutboxStatus.SENT.name else OutboxStatus.FAILED.name,
+                                            acceptedAtUtc = if (receipt.acceptedByOs) SessionCalendar.formatUtcIso(System.currentTimeMillis()) else null,
+                                            shown = receipt.shownInStatusBar,
+                                            reason = receipt.statusDetail
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    stockM5Errors++
+                    lastStockErrReason = "${stPolicy.symbol}:${stRes.reasonCode}"
+                }
+            }
+            if (stockPolicies.isNotEmpty()) {
+                dao.insertCaptureTrace(
+                    CaptureTraceEntity(
+                        timestampUtc = nowIso,
+                        cotDisplay = cotDisplay,
+                        symbol = "ACCIONES_CFD_M5",
+                        timeframe = Timeframe.M5.name,
+                        source = "YAHOO_STOCK_CFD_REF",
+                        httpStatus = if (stockM5Ok > 0) 200 else 503,
+                        latencyMs = 0L,
+                        candlesReceived = stockM5Ok,
+                        closedCount = stockM5Ok,
+                        reasonCode = if (stockM5Ok > 0) "OK_STOCK_M5_LIVE" else "STOCK_M5_SIN_DATOS",
+                        detail = if (stockM5Errors == 0) {
+                            "Acciones CFD XTB M5 activas: $stockM5Ok/${stockPolicies.size} (NVDA, TSLA, AMD, META, AAPL, MSFT, AMZN, GOOGL, NFLX, PLTR)."
+                        } else {
+                            "Acciones CFD XTB M5: $stockM5Ok OK, $stockM5Errors sin vela ($lastStockErrReason)."
+                        }
+                    )
+                )
+            }
+            val liveStockDivFolios = (
+                StrategyDetectors.detectLiveDivergence6Folios(
+                    liveM5BySymbol = liveStockM5BySymbol,
+                    policiesBySymbol = policiesBySymbol,
+                    anchorSymbol = "NVDA",
+                    nowMillis = nowMs
+                ) + StrategyDetectors.detectLiveDivergence6Folios(
+                    liveM5BySymbol = liveStockM5BySymbol,
+                    policiesBySymbol = policiesBySymbol,
+                    anchorSymbol = "TSLA",
+                    nowMillis = nowMs
+                )
+            ).distinctBy { it.symbol to it.direction }
+            liveStockDivFolios.forEach { divFolio ->
+                val existingEntity = dao.findActiveLiveFolioBySymbol(divFolio.symbol)
+                val decision = SignalConsolidator.decideRatificationOrNew(existingEntity?.toDomain(), divFolio)
+                if (decision is ConsolidationDecision.EmitFresh) {
+                    if (decision.deactivateOpposite) {
+                        dao.deactivateOppositeDirectionLiveFolios(divFolio.symbol, divFolio.direction.name)
+                    }
+                    if (dao.insertFolioIgnoreDuplicate(decision.folio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)) != -1L) {
+                        newFolios++
+                    }
+                } else if (decision is ConsolidationDecision.RatifySilently) {
+                    val updated = decision.updatedFolio
+                    dao.ratifyLiveFolio(
+                        signalId = updated.signalId,
+                        strategyName = updated.strategyName,
+                        cotDisplayTime = updated.cotDisplayTime,
+                        rankLive = updated.rankLive ?: 60,
+                        outcomeDetail = updated.outcomeDetail,
+                        annotationJson = updated.toEntity(isLiveCaptured = true, createdAtUtc = nowIso).annotationJson
+                    )
+                }
+            }
             lastFxM5FetchMs = nowMs
         } else {
-            // Keep previously captured FX trends/volatility/bars populated between 30s FX refreshes!
+            // Keep previously captured FX & Stock CFD trends/volatility/bars populated between 30s refreshes!
             cachedFxTrends.values.forEach { trendSnapshots.add(it) }
             cachedFxVolatility.values.forEach { volatilityItems.add(it) }
+            cachedStockTrends.values.forEach { trendSnapshots.add(it) }
+            cachedStockVolatility.values.forEach { volatilityItems.add(it) }
         }
 
         val combinedFxM5 = if (liveFxM5BySymbol.isNotEmpty()) liveFxM5BySymbol else cachedFxM5BySymbol
-        val allLiveM5 = HashMap<String, List<MarketBar>>(liveM5BySymbol.size + combinedFxM5.size).apply {
+        val combinedStockM5 = if (liveStockM5BySymbol.isNotEmpty()) liveStockM5BySymbol else cachedStockM5BySymbol
+        val allLiveM5 = HashMap<String, List<MarketBar>>(liveM5BySymbol.size + combinedFxM5.size + combinedStockM5.size).apply {
             putAll(liveM5BySymbol)
             putAll(combinedFxM5)
+            putAll(combinedStockM5)
         }
         val basketDiv = StrategyDetectors.analyzeMultiAnchorDivergenceM15(
             cryptoM5BySymbol = liveM5BySymbol,
@@ -940,9 +1151,10 @@ class ScalpingRepository(
 
         dao.trimOldTraces()
 
-        val activeWin = SessionWindowEvaluator.activeWindowShortSummary(nowMs, enabledWindows)
+        val activeWin = SessionWindowEvaluator.activeWindowShortSummary(nowMs, enabledWindows, alertsPaused)
         val fxLabel = if (fxM5NeedsRefresh) "Divisas $fxM5Ok OK" else "Divisas ${combinedFxM5.size} OK"
-        val summaryText = "$cotDisplay · $activeWin · Cripto $cryptoOk · $fxLabel · $newFolios nuevos"
+        val stockLabel = "Acciones ${combinedStockM5.size} OK"
+        val summaryText = "$cotDisplay · $activeWin · Cripto $cryptoOk · $fxLabel · $stockLabel · $newFolios nuevos"
         val summary = ScanCutSummary(
             timestampUtc = nowIso,
             cotDisplay = cotDisplay,

@@ -28,8 +28,22 @@ import com.example.ui.components.SemanticPill
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import com.example.domain.InstrumentCatalog
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldOnContainer
+
 /**
- * Mercados & Canasta 10+10 + Colombia: tapping any asset opens its universal live chart sheet.
+ * Mercados & Canasta 10+10+10 (Cripto + Divisas + Acciones CFD XTB) + Colombia:
+ * tapping any asset opens its universal live chart sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -46,6 +60,8 @@ fun MercadosScreen(
     onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var showXtbGuide by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -58,18 +74,18 @@ fun MercadosScreen(
             }
             Column {
                 Text(
-                    text = "Mercados y Canasta 10+10",
+                    text = "Mercados y Canasta 10+10+10",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = "Toca cualquier activo para abrir su curva en tiempo real, rupturas y niveles.",
+                    text = "Toca cualquier activo (Cripto, Divisas o Acciones CFD XTB) para ver su curva e indicadores.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Category Panorama Strip
+        // Category Panorama Strip + Collapsible XTB CFD Scalping Research Summary
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -84,8 +100,41 @@ fun MercadosScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("Divisas 10 (en vivo)", "Cripto 10 (Spot)", "Colombia USD/COP", "Real Brasileño", "Peso Mexicano", "ETFs y Planes").forEach { cat ->
+                    SemanticPill("Acciones CFD 10 (XTB)", EmeraldContainer.copy(alpha = 0.7f), EmeraldOnContainer)
+                    listOf("Divisas 10 (en vivo)", "Cripto 10 (Spot)", "Colombia USD/COP", "Real Brasileño", "Peso Mexicano").forEach { cat ->
                         SemanticPill(cat, CyanContainer.copy(alpha = 0.6f), CyanOnContainer)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable { showXtbGuide = !showXtbGuide }
+                        .testTag("toggle_xtb_scalping_guide"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Guía XTB CFD para scalping (Top 10 Acciones + Top Divisas)",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = if (showXtbGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (showXtbGuide) "Ocultar guía XTB" else "Ver guía XTB",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (showXtbGuide) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        InstrumentCatalog.xtbCfdScalpingResearchNotes.forEach { note ->
+                            Text(
+                                text = "• $note",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }

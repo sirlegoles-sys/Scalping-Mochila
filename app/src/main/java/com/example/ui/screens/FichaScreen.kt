@@ -97,25 +97,57 @@ fun FichaScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header with full XTB name & Back preserving filters
+        // Header with full XTB name, unmistakable ALZA/BAJA banner & Back preserving filters
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+            val (dirBannerText, dirBannerBg, dirBannerFg) = when (folio.direction) {
+                com.example.data.SignalDirection.LONG -> Triple(
+                    "RESULTADO DEL AVISO: ENTRADA AL ALZA ↑ (SUBIDA)",
+                    EmeraldContainer,
+                    EmeraldOnContainer
+                )
+                com.example.data.SignalDirection.SHORT -> Triple(
+                    "RESULTADO DEL AVISO: ENTRADA A LA BAJA ↓ (BAJADA)",
+                    com.example.ui.theme.CrimsonContainer,
+                    com.example.ui.theme.CrimsonOnContainer
+                )
+                com.example.data.SignalDirection.NEUTRAL -> Triple(
+                    "RESULTADO DEL AVISO: EN OBSERVACIÓN (ESPERAR DIRECCIÓN)",
+                    AmberContainer,
+                    AmberOnContainer
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "${folio.strategyName} · ${folio.cotDisplayTime}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().testTag("ficha_direction_banner"),
+                    color = dirBannerBg,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.2.dp, dirBannerFg.copy(alpha = 0.45f))
+                ) {
                     Text(
-                        text = "$displayTitle · ${folio.direction.label}",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${folio.strategyName} · ${folio.cotDisplayTime}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = dirBannerText,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = dirBannerFg,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
             }

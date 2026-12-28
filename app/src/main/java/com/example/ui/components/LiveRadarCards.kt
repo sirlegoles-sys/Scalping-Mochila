@@ -94,10 +94,10 @@ fun IntradayTrendBoardCard(
                     if (idx > 0) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
-                    val (bg, fg) = when (snap.overallBias) {
-                        TrendBias.ALCISTA -> EmeraldContainer.copy(alpha = 0.7f) to EmeraldOnContainer
-                        TrendBias.BAJISTA -> CrimsonContainer.copy(alpha = 0.7f) to CrimsonOnContainer
-                        else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+                    val (bg, fg, trendDirLabel) = when (snap.overallBias) {
+                        TrendBias.ALCISTA -> Triple(EmeraldContainer.copy(alpha = 0.78f), EmeraldOnContainer, "TENDENCIA AL ALZA ↑")
+                        TrendBias.BAJISTA -> Triple(CrimsonContainer.copy(alpha = 0.78f), CrimsonOnContainer, "TENDENCIA A LA BAJA ↓")
+                        else -> Triple(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant, "LATERAL (SIN ENTRADA)")
                     }
                     val retSign = if (snap.openReturnPct >= 0.0) "+" else ""
                     val retText = "$retSign${String.format(Locale.US, "%.2f", snap.openReturnPct)}%"
@@ -125,7 +125,7 @@ fun IntradayTrendBoardCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                SemanticPill(snap.alignmentLabel, bg, fg)
+                                SemanticPill(trendDirLabel, bg, fg)
                                 Icon(
                                     imageVector = Icons.Filled.ChevronRight,
                                     contentDescription = "Ver curva ${snap.symbol}",
@@ -134,6 +134,11 @@ fun IntradayTrendBoardCard(
                                 )
                             }
                         }
+                        Text(
+                            text = "Resultado: $trendDirLabel (${snap.alignmentLabel})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = fg
+                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)

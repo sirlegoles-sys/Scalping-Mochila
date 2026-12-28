@@ -93,7 +93,9 @@ fun MultiAssetRichOverlayCanvas(
     showVolatility: Boolean,
     showMaxDivergence: Boolean,
     modifier: Modifier = Modifier,
-    showTrendlines: Boolean = false
+    showTrendlines: Boolean = false,
+    showIntersections: Boolean = true,
+    showEmaOverlay: Boolean = false
 ) {
     val validItems = items.filter { it.analysis.pctValues.size >= 2 }
     val allVals = validItems.flatMap { it.analysis.pctValues }
@@ -249,6 +251,25 @@ fun MultiAssetRichOverlayCanvas(
                         style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
 
+                    // Optional dashed EMA 9 curve per compared asset
+                    if (showEmaOverlay && pts.size >= 5) {
+                        val ema9 = com.example.domain.TechnicalIndicatorsEngine.computeEma(pts, 9)
+                        val emaPath = Path()
+                        ema9.forEachIndexed { idx, v ->
+                            val x = idx * stepX
+                            val y = yFor(v)
+                            if (idx == 0) emaPath.moveTo(x, y) else emaPath.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = emaPath,
+                            color = item.color.copy(alpha = 0.62f),
+                            style = Stroke(
+                                width = 2.2f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f))
+                            )
+                        )
+                    }
+
                     // Optional linear trendline per curve
                     if (showTrendlines && pts.size >= 4) {
                         val n = pts.size
@@ -313,6 +334,39 @@ fun MultiAssetRichOverlayCanvas(
                     drawCircle(color = item.color, radius = 6f, center = Offset(lastX, lastY))
                 }
 
+                // Exact Curve-to-Curve Intersection Markers (glowing diamond + ✕ where two curves cross)
+                if (showIntersections && validItems.size >= 2) {
+                    val crossAccent = Color(0xFF9333EA)
+                    for (a in 0 until validItems.size) {
+                        for (b in a + 1 until validItems.size) {
+                            val ptsA = validItems[a].analysis.pctValues
+                            val ptsB = validItems[b].analysis.pctValues
+                            val n = minOf(ptsA.size, ptsB.size)
+                            if (n < 2) continue
+                            val stepC = w / (n - 1).toFloat()
+                            var lastMarked = -3
+                            for (i in 1 until n) {
+                                if (i - lastMarked < 2) continue
+                                val d0 = ptsA[i - 1] - ptsB[i - 1]
+                                val d1 = ptsA[i] - ptsB[i]
+                                if ((d0 < 0.0 && d1 > 0.0) || (d0 > 0.0 && d1 < 0.0)) {
+                                    val t = (abs(d0) / (abs(d0) + abs(d1)).coerceAtLeast(1e-9)).toFloat().coerceIn(0f, 1f)
+                                    val ix = ((i - 1) + t) * stepC
+                                    val crossVal = ptsA[i - 1] + (ptsA[i] - ptsA[i - 1]) * t
+                                    val iy = yFor(crossVal)
+                                    drawCircle(crossAccent.copy(alpha = 0.24f), 11f, Offset(ix, iy))
+                                    drawCircle(Color.White, 6.5f, Offset(ix, iy))
+                                    drawCircle(crossAccent, 6.5f, Offset(ix, iy), style = Stroke(width = 2f))
+                                    val arm = 3.5f
+                                    drawLine(crossAccent, Offset(ix - arm, iy - arm), Offset(ix + arm, iy + arm), 2f, StrokeCap.Round)
+                                    drawLine(crossAccent, Offset(ix - arm, iy + arm), Offset(ix + arm, iy - arm), 2f, StrokeCap.Round)
+                                    lastMarked = i
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Interactive Crosshair vertical hairline + curve intersection dots
                 touchedFraction?.let { frac ->
                     val cx = frac * w
@@ -373,7 +427,7 @@ fun MultiAssetRichOverlayCanvas(
 
         // Compact symbol legend
         Text(
-            text = "▲ Ruptura alza · ▼ Ruptura baja · ◎ Volatilidad fuerte · ┆ Mayor divergencia · Toca para leer valores exactos",
+            text = "✕ Cruce de curvas · ▲▼ Ruptura · ◎ Volatilidad · ┆ Mayor divergencia · Toca para leer valores exactos",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -439,6 +493,35 @@ fun ComparatorConclusionCard(
                     )
                 }
                 SemanticPill(report.viabilityBadge, badgeBg, badgeFg)
+            }
+
+            val dirIsUp = report.resultDirectionLabel.contains("ALZA", ignoreCase = true) &&
+                !report.resultDirectionLabel.contains("BAJA", ignoreCase = true)
+            val dirIsDown = report.resultDirectionLabel.contains("BAJA", ignoreCase = true) &&
+                !report.resultDirectionLabel.contains("ALZA", ignoreCase = true)
+            val dirBg = when {
+                dirIsUp -> EmeraldContainer
+                dirIsDown -> CrimsonContainer
+                else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+            }
+            val dirFg = when {
+                dirIsUp -> EmeraldOnContainer
+                dirIsDown -> CrimsonOnContainer
+                else -> MaterialTheme.colorScheme.onSecondaryContainer
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comparator_result_direction_banner"),
+                color = dirBg,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = report.resultDirectionLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = dirFg,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                )
             }
 
             Text(

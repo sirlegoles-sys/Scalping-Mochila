@@ -122,17 +122,50 @@ object SessionWindowEvaluator {
         return MarketWindow.CRYPTO_24_7 in enabled
     }
 
+    data class NotificationStatusBreakdown(
+        val alertsPaused: Boolean,
+        val soundingNowLabels: List<String>,
+        val armedWaitingLabels: List<String>,
+        val disabledLabels: List<String>,
+        val openMarketsNowLabels: List<String>
+    )
+
+    fun notificationStatusBreakdown(
+        epochMillis: Long,
+        enabled: Set<MarketWindow>,
+        alertsPaused: Boolean = false
+    ): NotificationStatusBreakdown {
+        val all = evaluateAll(epochMillis, enabled)
+        val openMarkets = all.filter { it.isOpenNow }.map { it.window.shortLabel }
+        val sounding = if (alertsPaused) {
+            emptyList()
+        } else {
+            all.filter { it.isEnabled && it.isOpenNow }.map { it.window.shortLabel }
+        }
+        val armedWaiting = all.filter { it.isEnabled && !it.isOpenNow }.map { it.window.shortLabel }
+        val disabled = all.filter { !it.isEnabled }.map { it.window.shortLabel }
+        return NotificationStatusBreakdown(
+            alertsPaused = alertsPaused,
+            soundingNowLabels = sounding,
+            armedWaitingLabels = armedWaiting,
+            disabledLabels = disabled,
+            openMarketsNowLabels = openMarkets
+        )
+    }
+
     fun activeWindowShortSummary(
         epochMillis: Long,
-        enabled: Set<MarketWindow>
+        enabled: Set<MarketWindow>,
+        alertsPaused: Boolean = false
     ): String {
-        val openEnabled = evaluateAll(epochMillis, enabled)
-            .filter { it.isEnabled && it.isOpenNow }
-            .map { it.window.shortLabel }
-        return if (openEnabled.isEmpty()) {
-            "Avisos en silencio (datos siguen capturando)"
-        } else {
-            "Avisos: " + openEnabled.joinToString(" · ")
+        val breakdown = notificationStatusBreakdown(epochMillis, enabled, alertsPaused)
+        return when {
+            alertsPaused -> "Notificaciones APAGADAS (datos siguen 24/7)"
+            breakdown.soundingNowLabels.isNotEmpty() ->
+                "Notificando AHORA: ${breakdown.soundingNowLabels.joinToString(" · ")}"
+            breakdown.armedWaitingLabels.isNotEmpty() ->
+                "Activas esperando apertura: ${breakdown.armedWaitingLabels.joinToString(" · ")}"
+            else -> "Todas las sesiones apagadas (solo captura de datos)"
         }
     }
 

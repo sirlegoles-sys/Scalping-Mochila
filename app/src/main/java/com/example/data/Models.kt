@@ -56,6 +56,7 @@ enum class NineDayVerdict(val label: String) {
 enum class BasketBlock(val label: String) {
     CRYPTO_10("Cripto 10 (USD)"),
     TRAD_10("Forex 10 (CFD Ref)"),
+    STOCKS_10("Acciones CFD 10 (XTB)"),
     OBSERVATION_LAB("Observación / Lab")
 }
 

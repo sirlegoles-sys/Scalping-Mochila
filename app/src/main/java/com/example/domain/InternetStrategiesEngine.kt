@@ -122,10 +122,22 @@ object InternetStrategiesEngine {
             plainSpanishGuide = "Cuando el precio regresa a la zona donde nació un impulso previo y rebota con cuerpo firme, confirma continuación limpia.",
             sourceVideoIds = listOf("rz_c6svoe9M", "GtlkHdStcCg", "1cGhXfGp59A", "0SP3fbavM2c", "NTDnDC2xT9I", "TtvTLMbolXk", "RvdV2FcS9vA", "ixC0N9HIwAU"),
             sourceChannelsLabel = "SMC / Order Blocks · Liquidity Zones · Zigzag"
+        ),
+        InternetStrategySpec(
+            code = "INT-09",
+            engineId = 109,
+            name = "2 Indicadores: Medias Móviles (EMA 20/50) + Puntos de Pivote",
+            status = "ACTIVA EN VIVO",
+            marketCondition = "ALZA / BAJA (Filtro anti-congestión)",
+            indicatorsUsed = listOf("EMA 20", "EMA 50", "Puntos de Pivote (PP, R1, S1, R2, S2)", "Espacio libre al siguiente pivote"),
+            confrontedWith = "Refina #1/#2 e INT-03 con la regla del video: usar solo Medias Móviles + Puntos de Pivote y NO entrar al alza justo contra R1/R2 ni a la baja justo sobre S1/S2 (ganar por lo que se evita perder).",
+            plainSpanishGuide = "Solo usa dos guías simples: EMA 20/50 para saber la tendencia y Puntos de Pivote (PP, R1, S1) como muros de la sesión anterior. Avisa únicamente cuando el precio rebota o rompe un pivote a favor de la EMA y tiene camino libre sin chocar con el siguiente techo o piso.",
+            sourceVideoIds = listOf("_VOopnj2HlE"),
+            sourceChannelsLabel = "TradingLab / 2 Indicadores (EMA + Pivot Points)"
         )
     )
 
-    val totalCatalogedVideos: Int = 39
+    val totalCatalogedVideos: Int = 40
 
     fun specByEngineId(engineId: Int): InternetStrategySpec? =
         allStrategies.firstOrNull { it.engineId == engineId }
@@ -147,7 +159,8 @@ object InternetStrategiesEngine {
             detectInt05MacdVolumeImpulse(closedM5, indicators),
             detectInt06M15ExtremeEngulfing(closedM5, indicators),
             detectInt07AtrVolatilityBreakout(closedM5, indicators),
-            detectInt08OrderBlockRetest(closedM5, indicators)
+            detectInt08OrderBlockRetest(closedM5, indicators),
+            detectInt09MovingAvgPivotPoints(closedM5, indicators)
         )
     }
 
@@ -641,6 +654,87 @@ object InternetStrategiesEngine {
                 entryRefPrice = last.close,
                 invalidationPrice = bearObHigh!! + atr * 0.2,
                 ruleSummary = "INT-08: Retesteo exacto de Order Block bajista con giro de cuerpo firme (≥48%) y respaldo ATR."
+            )
+            else -> null
+        }
+    }
+
+    /**
+     * INT-09 (from YouTube _VOopnj2HlE — "The ONLY 2 Indicators"):
+     * Combines Moving Averages (EMA 20 vs EMA 50 trend direction) + Standard Pivot Points (PP, R1, S1, R2, S2)
+     * with a strict anti-congestion filter: blocks LONG right under R1/R2 and blocks SHORT right above S1/S2.
+     */
+    fun detectInt09MovingAvgPivotPoints(
+        closedM5: List<MarketBar>,
+        ind: IndicatorBundle
+    ): EngineDetection? {
+        val pivots = ind.pivots ?: return null
+        if (closedM5.size < 16 || ind.ema20.size != closedM5.size || ind.ema50.size != closedM5.size) return null
+        val prev = closedM5[closedM5.size - 2]
+        val last = closedM5.last()
+        val e20 = ind.ema20.last()
+        val e50 = ind.ema50.last()
+        val atr = ind.atr14.last().coerceAtLeast(1e-9)
+
+        // Strict Pivot congestion filter: require at least 0.65×ATR clear room before hitting the next wall!
+        val clearAboveToR1 = (pivots.r1 - last.close) >= atr * 0.65 || last.close > pivots.r1
+        val clearAboveToR2 = (pivots.r2 - last.close) >= atr * 0.65
+        val bullRoomOk = if (last.close < pivots.r1) clearAboveToR1 else clearAboveToR2
+
+        val clearBelowToS1 = (last.close - pivots.s1) >= atr * 0.65 || last.close < pivots.s1
+        val clearBelowToS2 = (last.close - pivots.s2) >= atr * 0.65
+        val bearRoomOk = if (last.close > pivots.s1) clearBelowToS1 else clearBelowToS2
+
+        // Bullish setup: EMA 20 > EMA 50, price bounces/reclaims PP or S1 or EMA 20 with clean room to R1/R2
+        val touchedBullSupport =
+            (prev.low <= pivots.pp + atr * 0.25 && last.close > pivots.pp) ||
+                (prev.low <= pivots.s1 + atr * 0.25 && last.close > pivots.s1) ||
+                (prev.low <= e20 + atr * 0.20 && last.close > e20 && last.close > pivots.pp)
+
+        val validBull = e20 > e50 &&
+            last.close > e20 &&
+            last.close > prev.close &&
+            touchedBullSupport &&
+            bullRoomOk &&
+            !StrategyDetectors.analyzeCandleWick(last, SignalDirection.LONG).isWickTrap
+
+        // Bearish setup: EMA 20 < EMA 50, price rejects/breaks PP or R1 or EMA 20 with clean room to S1/S2
+        val touchedBearResistance =
+            (prev.high >= pivots.pp - atr * 0.25 && last.close < pivots.pp) ||
+                (prev.high >= pivots.r1 - atr * 0.25 && last.close < pivots.r1) ||
+                (prev.high >= e20 - atr * 0.20 && last.close < e20 && last.close < pivots.pp)
+
+        val validBear = e20 < e50 &&
+            last.close < e20 &&
+            last.close < prev.close &&
+            touchedBearResistance &&
+            bearRoomOk &&
+            !StrategyDetectors.analyzeCandleWick(last, SignalDirection.SHORT).isWickTrap
+
+        return when {
+            validBull -> EngineDetection(
+                engineId = 109,
+                familyId = 109,
+                strategyName = "Internet INT-09 · EMA 20/50 + Pivotes",
+                detectorKey = "INT09_MA_PIVOT_POINTS",
+                direction = SignalDirection.LONG,
+                floorPrice = minOf(pivots.s1, pivots.pp),
+                ceilingPrice = if (last.close < pivots.r1) pivots.r1 else pivots.r2,
+                entryRefPrice = last.close,
+                invalidationPrice = minOf(last.low, e20) - atr * 0.25,
+                ruleSummary = "INT-09: Tendencia alcista EMA 20>50 + rebote limpio sobre Pivote PP/EMA con camino libre hacia R1/R2 (sin congestión)."
+            )
+            validBear -> EngineDetection(
+                engineId = 109,
+                familyId = 109,
+                strategyName = "Internet INT-09 · EMA 20/50 + Pivotes",
+                detectorKey = "INT09_MA_PIVOT_POINTS",
+                direction = SignalDirection.SHORT,
+                floorPrice = if (last.close > pivots.s1) pivots.s1 else pivots.s2,
+                ceilingPrice = maxOf(pivots.r1, pivots.pp),
+                entryRefPrice = last.close,
+                invalidationPrice = maxOf(last.high, e20) + atr * 0.25,
+                ruleSummary = "INT-09: Tendencia bajista EMA 20<50 + rechazo limpio en Pivote PP/R1 con camino libre hacia S1/S2 (sin congestión)."
             )
             else -> null
         }

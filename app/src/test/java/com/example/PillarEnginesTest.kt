@@ -394,9 +394,15 @@ class PillarEnginesTest {
               </item>
             </channel></rss>
         """.trimIndent()
-        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml("FED (oficial)", sampleXml)
+        val refNowMs = com.example.domain.SessionCalendar.parseUtcMillis("2026-12-20T15:00:00Z")
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml(
+            source = "FED (oficial)",
+            xml = sampleXml,
+            nowMillis = refNowMs,
+            strictLast7Days = false
+        )
         assertEquals(2, parsed.size)
-        assertTrue(parsed.first().matchedKeywords.any { it.contains("RESERVA FEDERAL") || it.contains("TASA DE INTERÉS") })
+        assertTrue(parsed.any { item -> item.matchedKeywords.any { it.contains("RESERVA FEDERAL") || it.contains("TASA DE INTERÉS") } })
 
         val highVol = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-20T15:00:00Z", 0)
         assertEquals(com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD, highVol.level)

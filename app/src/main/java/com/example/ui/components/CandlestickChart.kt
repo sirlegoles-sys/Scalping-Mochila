@@ -52,6 +52,8 @@ import java.util.Locale
 
 private val VwapViolet = Color(0xFF9333EA)
 private val TrendlineTeal = Color(0xFF0EA5E9)
+private val Ema50Magenta = Color(0xFFEC4899)
+private val PivotGold = Color(0xFFD97706)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,8 +67,13 @@ fun CandlestickChart(
     if (bars.isEmpty()) return
 
     var selectedBarIndex by remember(bars) { mutableStateOf<Int?>(null) }
-    var showIndicators by remember { mutableStateOf(true) }
+    var showEma9 by remember { mutableStateOf(true) }
+    var showEma20 by remember { mutableStateOf(true) }
+    var showEma50 by remember { mutableStateOf(true) }
+    var showVwap by remember { mutableStateOf(true) }
+    var showPivots by remember { mutableStateOf(false) }
     var showTrendlines by remember { mutableStateOf(true) }
+    var showCrossovers by remember { mutableStateOf(true) }
 
     val indicators = remember(bars) { TechnicalIndicatorsEngine.compute(bars) }
     val assetLabel = assetTitleOverride ?: InstrumentCatalog.shortFullName(bars.first().symbol)
@@ -76,14 +83,16 @@ fun CandlestickChart(
         annotation.invalidationPrice.takeIf { it > 0.0 },
         annotation.floorPrice.takeIf { it > 0.0 },
         annotation.entryRefPrice.takeIf { it > 0.0 },
-        takeProfitPrice?.takeIf { it > 0.0 }
+        takeProfitPrice?.takeIf { it > 0.0 },
+        if (showPivots) indicators.pivots?.s1 else null
     ).min()
     val maxPrice = listOfNotNull(
         bars.maxOf { it.high },
         annotation.invalidationPrice.takeIf { it > 0.0 },
         annotation.ceilingPrice.takeIf { it > 0.0 },
         annotation.entryRefPrice.takeIf { it > 0.0 },
-        takeProfitPrice?.takeIf { it > 0.0 }
+        takeProfitPrice?.takeIf { it > 0.0 },
+        if (showPivots) indicators.pivots?.r1 else null
     ).max()
     val priceRange = (maxPrice - minPrice).takeIf { it > 0.0 } ?: 1.0
     val padMin = minPrice - priceRange * 0.09
@@ -108,27 +117,55 @@ fun CandlestickChart(
     val inspectedIdx = selectedBarIndex ?: bars.lastIndex
     val inspectedBar = bars[inspectedIdx]
     val inspectedEma9 = indicators.ema9.getOrNull(inspectedIdx)
+    val inspectedEma20 = indicators.ema20.getOrNull(inspectedIdx)
+    val inspectedEma50 = indicators.ema50.getOrNull(inspectedIdx)
     val inspectedVwap = indicators.vwap.getOrNull(inspectedIdx)
+    val lastCross = indicators.crossovers.lastOrNull()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Indicator & trendline toggles right above the chart
+        // Granular indicator curve & crossover toggles right above the chart
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FilterChip(
-                selected = showIndicators,
-                onClick = { showIndicators = !showIndicators },
-                label = { Text("EMA 9/21 + VWAP", style = MaterialTheme.typography.labelSmall) }
+                selected = showEma9,
+                onClick = { showEma9 = !showEma9 },
+                label = { Text("EMA 9", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showEma20,
+                onClick = { showEma20 = !showEma20 },
+                label = { Text("EMA 20", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showEma50,
+                onClick = { showEma50 = !showEma50 },
+                label = { Text("EMA 50", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showVwap,
+                onClick = { showVwap = !showVwap },
+                label = { Text("VWAP", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showPivots,
+                onClick = { showPivots = !showPivots },
+                label = { Text("Pivotes PP", style = MaterialTheme.typography.labelSmall) }
             )
             FilterChip(
                 selected = showTrendlines,
                 onClick = { showTrendlines = !showTrendlines },
-                label = { Text("Línea tendencia exacta", style = MaterialTheme.typography.labelSmall) }
+                label = { Text("Tendencia", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showCrossovers,
+                onClick = { showCrossovers = !showCrossovers },
+                label = { Text("Cruces ✕ (${indicators.crossovers.size})", style = MaterialTheme.typography.labelSmall) }
             )
         }
 
-        // Interactive OHLCV + Indicator readout strip for tapped/last closed candle
+        // Interactive OHLCV + Indicator + Latest Crossover readout strip
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
             shape = RoundedCornerShape(10.dp),
@@ -151,10 +188,16 @@ fun CandlestickChart(
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = if (isBull) EmeraldPrimary else CrimsonBlocked
                 )
-                inspectedEma9?.let {
+                if (showEma9) inspectedEma9?.let {
                     Text("EMA9 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = CyanLab)
                 }
-                inspectedVwap?.let {
+                if (showEma20) inspectedEma20?.let {
+                    Text("EMA20 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = AmberWarning)
+                }
+                if (showEma50) inspectedEma50?.let {
+                    Text("EMA50 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = Ema50Magenta)
+                }
+                if (showVwap) inspectedVwap?.let {
                     Text("VWAP ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = VwapViolet)
                 }
                 Text(
@@ -162,13 +205,20 @@ fun CandlestickChart(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (showCrossovers && lastCross != null) {
+                    Text(
+                        text = "✕ ${lastCross.label} ${if (lastCross.isBullish) "ALZA ↑" else "BAJA ↓"} (${lastCross.cotTime} COT)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (lastCross.isBullish) EmeraldPrimary else CrimsonBlocked
+                    )
+                }
             }
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(235.dp)
+                .height(240.dp)
                 .background(chartBg, RoundedCornerShape(14.dp))
                 .border(1.dp, chartBorder, RoundedCornerShape(14.dp))
                 .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
@@ -176,7 +226,7 @@ fun CandlestickChart(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(215.dp)
+                    .height(220.dp)
                     .padding(end = 56.dp)
                     .pointerInput(bars) {
                         detectTapGestures { offset ->
@@ -217,6 +267,16 @@ fun CandlestickChart(
 
                 val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 
+                // Standard Pivot Points (PP, R1, S1) when enabled
+                if (showPivots) {
+                    indicators.pivots?.let { pv ->
+                        val pvDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                        drawLine(PivotGold.copy(alpha = 0.85f), Offset(0f, yForPrice(pv.pp)), Offset(w, yForPrice(pv.pp)), strokeWidth = 1.9f, pathEffect = pvDash)
+                        drawLine(CrimsonBlocked.copy(alpha = 0.55f), Offset(0f, yForPrice(pv.r1)), Offset(w, yForPrice(pv.r1)), strokeWidth = 1.4f, pathEffect = pvDash)
+                        drawLine(EmeraldPrimary.copy(alpha = 0.55f), Offset(0f, yForPrice(pv.s1)), Offset(w, yForPrice(pv.s1)), strokeWidth = 1.4f, pathEffect = pvDash)
+                    }
+                }
+
                 if (annotation.ceilingPrice > 0.0) {
                     val yCeil = yForPrice(annotation.ceilingPrice)
                     drawLine(ceilingColor, Offset(0f, yCeil), Offset(w, yCeil), strokeWidth = 1.8f, pathEffect = dashEffect)
@@ -254,21 +314,16 @@ fun CandlestickChart(
                 val candleW = (stepX * 0.58f).coerceAtLeast(4f)
                 fun xCenter(idx: Int): Float = stepX * (idx + 0.5f)
 
-                // Anchor marker + glowing entry dot
+                // Anchor vertical line (exact bar of alert emission)
                 val safeAnchorIdx = annotation.anchorBarIndex.coerceIn(0, bars.lastIndex)
                 val anchorX = xCenter(safeAnchorIdx)
                 drawLine(
-                    color = anchorColor.copy(alpha = 0.60f),
+                    color = anchorColor.copy(alpha = 0.65f),
                     start = Offset(anchorX, 0f),
                     end = Offset(anchorX, h),
-                    strokeWidth = 1.8f,
+                    strokeWidth = 2f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
                 )
-                if (annotation.entryRefPrice > 0.0) {
-                    val yEntryDot = yForPrice(annotation.entryRefPrice)
-                    drawCircle(entryColor.copy(alpha = 0.30f), radius = 11f, center = Offset(anchorX, yEntryDot))
-                    drawCircle(entryColor, radius = 5f, center = Offset(anchorX, yEntryDot))
-                }
 
                 annotation.confirmationBarIndex?.let { cIdx ->
                     val safeIdx = cIdx.coerceIn(0, bars.lastIndex)
@@ -312,8 +367,8 @@ fun CandlestickChart(
                     )
                 }
 
-                // Real Technical Indicator Curves (EMA 9, EMA 21, VWAP)
-                if (showIndicators && bars.size >= 3) {
+                // Real Technical Indicator Curves (EMA 9, EMA 20, EMA 50, VWAP)
+                if (bars.size >= 3) {
                     fun drawSeries(values: List<Double>, color: Color, strokeWidth: Float, dashed: Boolean = false) {
                         if (values.size != bars.size) return
                         val path = Path()
@@ -331,9 +386,10 @@ fun CandlestickChart(
                             )
                         )
                     }
-                    drawSeries(indicators.ema9, CyanLab, 2.8f)
-                    drawSeries(indicators.ema21, AmberWarning, 2.5f)
-                    drawSeries(indicators.vwap, VwapViolet, 2.4f, dashed = true)
+                    if (showEma9) drawSeries(indicators.ema9, CyanLab, 2.8f)
+                    if (showEma20) drawSeries(indicators.ema20, AmberWarning, 2.5f)
+                    if (showEma50) drawSeries(indicators.ema50, Ema50Magenta, 2.4f)
+                    if (showVwap) drawSeries(indicators.vwap, VwapViolet, 2.4f, dashed = true)
                 }
 
                 // Exact Pivot-to-Pivot Trendlines & Regression Trendline
@@ -365,6 +421,40 @@ fun CandlestickChart(
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))
                         )
                     }
+                }
+
+                // Exact Indicator Intersection / Crossover Markers (glowing circle + crisp ✕)
+                if (showCrossovers) {
+                    indicators.crossovers.forEach { cross ->
+                        if (cross.barIndex in bars.indices) {
+                            val cx = xCenter(cross.barIndex)
+                            val cy = yForPrice(cross.price)
+                            val cColor = if (cross.isBullish) EmeraldPrimary else CrimsonBlocked
+                            drawCircle(cColor.copy(alpha = 0.28f), radius = 12f, center = Offset(cx, cy))
+                            drawCircle(Color.White, radius = 7.5f, center = Offset(cx, cy))
+                            drawCircle(cColor, radius = 7.5f, center = Offset(cx, cy), style = Stroke(width = 2.2f))
+                            val arm = 4.2f
+                            drawLine(cColor, Offset(cx - arm, cy - arm), Offset(cx + arm, cy + arm), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                            drawLine(cColor, Offset(cx - arm, cy + arm), Offset(cx + arm, cy - arm), strokeWidth = 2.2f, cap = StrokeCap.Round)
+                        }
+                    }
+                }
+
+                // Prominent AVISO Signal Point Diamond + Double Halo (drawn on top!)
+                if (annotation.entryRefPrice > 0.0) {
+                    val yEntryDot = yForPrice(annotation.entryRefPrice)
+                    drawCircle(entryColor.copy(alpha = 0.25f), radius = 15f, center = Offset(anchorX, yEntryDot))
+                    drawCircle(entryColor, radius = 10f, center = Offset(anchorX, yEntryDot), style = Stroke(width = 2.2f))
+                    val d = 6.5f
+                    val diamond = Path().apply {
+                        moveTo(anchorX, yEntryDot - d)
+                        lineTo(anchorX + d, yEntryDot)
+                        lineTo(anchorX, yEntryDot + d)
+                        lineTo(anchorX - d, yEntryDot)
+                        close()
+                    }
+                    drawPath(diamond, entryColor)
+                    drawPath(diamond, Color.White, style = Stroke(width = 1.6f))
                 }
 
                 // Interactive Crosshair on tap / drag
@@ -422,14 +512,14 @@ fun CandlestickChart(
             Text(lastCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
 
-        // Wrapped numeric legend including EMA9, EMA21, VWAP, and levels
+        // Wrapped numeric legend including EMA9, EMA20, EMA50, VWAP, Pivotes, Cruces ✕, and Punto Aviso
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (annotation.entryRefPrice > 0.0) {
-                LegendItem("Aviso ${fmtPrice(annotation.entryRefPrice)}", entryColor)
+                LegendItem("◆ Punto Aviso ${fmtPrice(annotation.entryRefPrice)}", entryColor)
             }
             if (takeProfitPrice != null && takeProfitPrice > 0.0) {
                 LegendItem("Recoger ${fmtPrice(takeProfitPrice)}", targetColor)
@@ -437,14 +527,13 @@ fun CandlestickChart(
             if (annotation.invalidationPrice > 0.0) {
                 LegendItem("Quiebra ${fmtPrice(annotation.invalidationPrice)}", CrimsonBlocked)
             }
-            if (showIndicators) {
-                LegendItem("EMA 9", CyanLab)
-                LegendItem("EMA 21", AmberWarning)
-                LegendItem("VWAP", VwapViolet)
-            }
-            if (showTrendlines) {
-                LegendItem("Tendencia exacta", EmeraldPrimary)
-            }
+            if (showEma9) LegendItem("EMA 9", CyanLab)
+            if (showEma20) LegendItem("EMA 20", AmberWarning)
+            if (showEma50) LegendItem("EMA 50", Ema50Magenta)
+            if (showVwap) LegendItem("VWAP", VwapViolet)
+            if (showPivots) LegendItem("Pivote PP", PivotGold)
+            if (showCrossovers) LegendItem("✕ Cruce curvas", EmeraldPrimary)
+            if (showTrendlines) LegendItem("Tendencia exacta", EmeraldPrimary)
         }
         Text(
             text = "${indicators.summarySpanish} Toca o desliza sobre la gráfica para ver el valor exacto en cada vela.",

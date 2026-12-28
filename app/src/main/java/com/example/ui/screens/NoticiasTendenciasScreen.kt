@@ -61,6 +61,7 @@ import com.example.ui.theme.EmeraldOnContainer
 
 private enum class NewsMarketFilter(val label: String) {
     TODOS("Todos"),
+    ACCIONES("Acciones CFD"),
     CRIPTO("Cripto"),
     DIVISAS("Divisas"),
     COLOMBIA("Colombia / LatAm"),
@@ -96,6 +97,7 @@ fun NoticiasTendenciasScreen(
     val filteredNews = remember(report.dedicatedNews, selectedFilter) {
         when (selectedFilter) {
             NewsMarketFilter.TODOS -> report.dedicatedNews
+            NewsMarketFilter.ACCIONES -> report.dedicatedNews.filter { it.marketGroup == "Acciones CFD" }
             NewsMarketFilter.CRIPTO -> report.dedicatedNews.filter { it.marketGroup == "Cripto" }
             NewsMarketFilter.DIVISAS -> report.dedicatedNews.filter { it.marketGroup == "Divisas" }
             NewsMarketFilter.COLOMBIA -> report.dedicatedNews.filter { it.marketGroup == "Colombia / LatAm" }
@@ -106,6 +108,7 @@ fun NoticiasTendenciasScreen(
     val filteredBulletins = remember(report.liveAssetBulletins, selectedFilter) {
         when (selectedFilter) {
             NewsMarketFilter.TODOS -> report.liveAssetBulletins
+            NewsMarketFilter.ACCIONES -> report.liveAssetBulletins.filter { it.marketGroup == "Acciones CFD" }
             NewsMarketFilter.CRIPTO -> report.liveAssetBulletins.filter { it.marketGroup == "Cripto" }
             NewsMarketFilter.DIVISAS -> report.liveAssetBulletins.filter { it.marketGroup == "Divisas" }
             NewsMarketFilter.COLOMBIA -> report.liveAssetBulletins.filter { it.marketGroup == "Colombia / LatAm" }
@@ -148,7 +151,7 @@ fun NoticiasTendenciasScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Instrumentos afectados · Panorama semanal (COT)",
+                            text = "Solo últimos 7 días con proyección · Hora Colombia",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -234,6 +237,11 @@ fun NoticiasTendenciasScreen(
                     HorizontalDivider(color = fg.copy(alpha = 0.2f))
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "• ${report.stocksSummary}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Text(
                             text = "• ${report.cryptoSummary}",
                             style = MaterialTheme.typography.labelSmall,
@@ -518,8 +526,22 @@ private fun AssetEventBulletinCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (bulletin.weeklyNewsProjectionSpanish.isNotBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = bulletin.weeklyNewsProjectionSpanish,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+            }
             Text(
-                text = "${bulletin.marketGroup} · Toca para abrir su gráfica con indicadores en vivo →",
+                text = "${bulletin.marketGroup} · Toca para abrir gráfica con EMA/VWAP en vivo →",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary
             )

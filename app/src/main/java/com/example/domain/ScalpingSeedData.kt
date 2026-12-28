@@ -102,7 +102,22 @@ object ScalpingSeedData {
             )
         )
 
-        return crypto + forex + colombiaAndExtended
+        val stocks = InstrumentCatalog.topStockCfdSymbols.map { sym ->
+            val meta = InstrumentCatalog.metaFor(sym)
+            AssetPolicy(
+                symbol = sym,
+                basket = BasketBlock.STOCKS_10,
+                sourceRef = "Acción CFD XTB (${meta.xtbCode}) · Yahoo M5",
+                contractNote = meta.scalpingNote.ifBlank { "Acción CFD de alta liquidez XTB para scalping NY" },
+                globalEnabled = true,
+                intradayEnabled = true,
+                labEnabled = true,
+                lastHttpCode = 200,
+                lastCutoffNote = "OK · activo NY"
+            )
+        }
+
+        return crypto + forex + stocks + colombiaAndExtended
     }
 
     val engines: List<EngineSpec> = listOf(

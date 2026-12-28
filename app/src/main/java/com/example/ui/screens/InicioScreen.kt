@@ -58,11 +58,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,6 +119,7 @@ fun InicioScreen(
     onTriggerLiveScan: () -> Unit,
     onToggleAutoScan: (Boolean) -> Unit,
     onToggleMarketWindow: (MarketWindow) -> Unit = {},
+    onToggleAlertsPaused: (Boolean) -> Unit = {},
     onRefreshMacro: () -> Unit = {},
     onRequestPermissionRefresh: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
@@ -129,8 +134,26 @@ fun InicioScreen(
     }
     var newsExpanded by remember { mutableStateOf(false) }
 
-    val nowMs = System.currentTimeMillis()
-    val activeWinSummary = SessionWindowEvaluator.activeWindowShortSummary(nowMs, state.enabledMarketWindows)
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val sessionStatuses = remember(state.enabledMarketWindows, nowMs / 15_000L) {
+        SessionWindowEvaluator.evaluateAll(nowMs, state.enabledMarketWindows)
+    }
+    val sessionBreakdown = remember(state.enabledMarketWindows, state.alertsPaused, nowMs / 15_000L) {
+        SessionWindowEvaluator.notificationStatusBreakdown(
+            epochMillis = nowMs,
+            enabled = state.enabledMarketWindows,
+            alertsPaused = state.alertsPaused
+        )
+    }
+    val activeWinSummary = remember(state.enabledMarketWindows, state.alertsPaused, nowMs / 15_000L) {
+        SessionWindowEvaluator.activeWindowShortSummary(nowMs, state.enabledMarketWindows, state.alertsPaused)
+    }
     val latestMessages = remember(state.folios, state.liveFolioIds) {
         state.folios
             .filter { state.liveFolioIds.contains(it.signalId) }
@@ -687,9 +710,9 @@ fun InicioScreen(
             }
         }
 
-        // 6. SESSIONS CAPSULE STRIP (Notifications only; data capture stays 24/7)
+        // 6. SESSIONS CAPSULE STRIP (Clear separation: Notifications Active/Off vs Market Open/Closed)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -708,47 +731,147 @@ fun InicioScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Sesiones de aviso",
+                            text = "Sesiones y avisos",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    TextButton(onClick = { onNavigate(AppScreen.SESIONES) }) {
-                        Text("Horarios")
-                    }
-                }
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(MarketWindow.entries, key = { it.id }) { window ->
-                        val selected = window in state.enabledMarketWindows
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val notifOn = !state.alertsPaused
                         Surface(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(50))
+                                .clickable { onToggleAlertsPaused(notifOn) }
+                                .testTag("btn_home_toggle_notifications"),
+                            color = if (notifOn) Color(0xFFD9F6EC) else Color(0xFFFFE4EA),
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (notifOn) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                                    contentDescription = if (notifOn) "Notificaciones activas" else "Notificaciones apagadas",
+                                    tint = if (notifOn) EmeraldPrimary else CrimsonBlocked,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (notifOn) "Notif. ON" else "Notif. OFF",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (notifOn) EmeraldPrimary else CrimsonBlocked
+                                )
+                            }
+                        }
+                        TextButton(onClick = { onNavigate(AppScreen.SESIONES) }) {
+                            Text("Detalle")
+                        }
+                    }
+                }
+
+                // Live explicit status strip showing WHICH notifications are sounding now vs waiting
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("home_sessions_status_banner"),
+                    color = if (state.alertsPaused) Color(0xFFFFE4EA).copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 1.dp
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = if (state.alertsPaused) {
+                                "🔕 Notificaciones APAGADAS (toca 'Notif. OFF' para activarlas)"
+                            } else if (sessionBreakdown.soundingNowLabels.isNotEmpty()) {
+                                "🔔 Notificaciones ACTIVAS ahora en: ${sessionBreakdown.soundingNowLabels.joinToString(" · ")}"
+                            } else {
+                                "⏰ Sin mercados abiertos con aviso ahora · esperando apertura"
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (state.alertsPaused) CrimsonBlocked else MaterialTheme.colorScheme.onSurface
+                        )
+                        val secondLine = buildString {
+                            if (sessionBreakdown.armedWaitingLabels.isNotEmpty()) {
+                                append("Encendidas esperando apertura: ${sessionBreakdown.armedWaitingLabels.joinToString(" · ")}")
+                            }
+                            if (sessionBreakdown.disabledLabels.isNotEmpty()) {
+                                if (isNotEmpty()) append(" · ")
+                                append("Apagadas: ${sessionBreakdown.disabledLabels.joinToString(", ")}")
+                            }
+                        }
+                        if (secondLine.isNotEmpty()) {
+                            Text(
+                                text = secondLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(sessionStatuses, key = { it.window.id }) { status ->
+                        val window = status.window
+                        val selected = status.isEnabled
+                        val openNow = status.isOpenNow
+                        val subLabel = when {
+                            !selected && openNow -> "APAGADA · abierta"
+                            !selected -> "APAGADA · cerrada"
+                            state.alertsPaused -> "PAUSADA"
+                            openNow -> "ACTIVA · ABIERTA"
+                            else -> "ACTIVA · cerrada"
+                        }
+                        val dotColor = when {
+                            !selected -> CrimsonBlocked
+                            state.alertsPaused -> MaterialTheme.colorScheme.outline
+                            openNow -> EmeraldPrimary
+                            else -> MaterialTheme.colorScheme.primary
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(18.dp))
                                 .clickable { onToggleMarketWindow(window) }
                                 .testTag("chip_window_${window.id.lowercase()}"),
-                            shape = RoundedCornerShape(50),
+                            shape = RoundedCornerShape(18.dp),
                             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
                             shadowElevation = if (selected) 3.dp else 1.dp
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(8.dp)
+                                        .size(9.dp)
                                         .clip(CircleShape)
-                                        .background(if (selected) EmeraldPrimary else MaterialTheme.colorScheme.outline)
+                                        .background(dotColor)
                                 )
-                                Text(
-                                    text = window.shortLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column {
+                                    Text(
+                                        text = window.shortLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = subLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected && openNow && !state.alertsPaused) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -1031,7 +1154,7 @@ private fun LiveSpotlightCard(
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
-                        text = "$score% · ${if (isUp) "ALZA" else "BAJA"}",
+                        text = "$score% · ${if (isUp) "ENTRADA AL ALZA ↑" else "ENTRADA A LA BAJA ↓"}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = accent,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
