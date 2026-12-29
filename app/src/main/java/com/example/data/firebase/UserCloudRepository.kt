@@ -105,7 +105,10 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
         aiServiceEnabled: Boolean,
         disclaimerAccepted: Boolean,
         enabledWindows: List<String>,
-        favoriteSymbols: List<String>
+        favoriteSymbols: List<String>,
+        countryCode: String = "CO",
+        languageCode: String = "es",
+        timezoneId: String = "America/Bogota"
     ): Result<UserCloudProfile> {
         var docPath = "users/unauthenticated"
         return try {
@@ -130,6 +133,9 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
             val boundedScan = scanIntervalSeconds.coerceIn(10, 600)
             val boundedWindows = enabledWindows.map { it.trim() }.filter { it.isNotEmpty() }.take(10)
             val boundedFavs = favoriteSymbols.map { it.trim() }.filter { it.isNotEmpty() }.take(30)
+            val validCountry = sanitizeCountry(countryCode)
+            val validLang = sanitizeLanguage(languageCode)
+            val validTz = timezoneId.trim().ifBlank { "America/Bogota" }.take(48)
 
             val payload = mapOf(
                 "userId" to uid,
@@ -144,6 +150,9 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
                 "disclaimerAccepted" to disclaimerAccepted,
                 "enabledWindows" to boundedWindows,
                 "favoriteSymbols" to boundedFavs,
+                "countryCode" to validCountry,
+                "languageCode" to validLang,
+                "timezoneId" to validTz,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -162,7 +171,10 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
                     aiServiceEnabled = aiServiceEnabled,
                     disclaimerAccepted = disclaimerAccepted,
                     enabledWindows = boundedWindows,
-                    favoriteSymbols = boundedFavs
+                    favoriteSymbols = boundedFavs,
+                    countryCode = validCountry,
+                    languageCode = validLang,
+                    timezoneId = validTz
                 )
             )
         } catch (e: CancellationException) {
@@ -182,7 +194,10 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
         aiServiceEnabled: Boolean? = null,
         disclaimerAccepted: Boolean? = null,
         enabledWindows: List<String>? = null,
-        favoriteSymbols: List<String>? = null
+        favoriteSymbols: List<String>? = null,
+        countryCode: String? = null,
+        languageCode: String? = null,
+        timezoneId: String? = null
     ): Result<Unit> {
         var docPath = "users/unauthenticated"
         return try {
@@ -205,6 +220,9 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
             favoriteSymbols?.let {
                 updates["favoriteSymbols"] = it.map { s -> s.trim() }.filter { s -> s.isNotEmpty() }.take(30)
             }
+            countryCode?.let { updates["countryCode"] = sanitizeCountry(it) }
+            languageCode?.let { updates["languageCode"] = sanitizeLanguage(it) }
+            timezoneId?.let { updates["timezoneId"] = it.trim().ifBlank { "America/Bogota" }.take(48) }
             docRef.update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -280,5 +298,17 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
     private fun sanitizeTheme(raw: String): String {
         val allowed = setOf("OBSIDIANA_PRO", "PASTEL_DIA", "ARENA_CALIDA", "BOSQUE_MENTA", "NOCHE_SUAVE")
         return if (raw in allowed) raw else "OBSIDIANA_PRO"
+    }
+
+    private fun sanitizeCountry(raw: String): String {
+        val upper = raw.trim().uppercase()
+        val allowed = setOf("CO", "MX", "US", "ES", "AR", "CL", "PE", "BR", "EC", "PA")
+        return if (upper in allowed) upper else "CO"
+    }
+
+    private fun sanitizeLanguage(raw: String): String {
+        val lower = raw.trim().lowercase()
+        val allowed = setOf("es", "en", "pt", "fr")
+        return if (lower in allowed) lower else "es"
     }
 }

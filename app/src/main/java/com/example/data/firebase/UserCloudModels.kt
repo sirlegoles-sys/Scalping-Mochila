@@ -22,6 +22,9 @@ data class UserCloudProfile(
     val disclaimerAccepted: Boolean = true,
     val enabledWindows: List<String> = emptyList(),
     val favoriteSymbols: List<String> = emptyList(),
+    val countryCode: String = "CO",
+    val languageCode: String = "es",
+    val timezoneId: String = "America/Bogota",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

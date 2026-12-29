@@ -59,26 +59,40 @@ data class CategoryEffectivenessSummary(
     val bestInstrumentLabel: String
 )
 
+data class StrategyEffectivenessRow(
+    val strategyKey: String,
+    val strategyName: String,
+    val isLongTerm: Boolean,
+    val totalSignals: Int,
+    val evaluatedCount: Int,
+    val hitsCount: Int,
+    val failsCount: Int,
+    val pendingCount: Int,
+    val hitRatePct: Double,
+    val avgPeakUtilityUsd: Double
+)
+
 data class EffectivenessSummaryBoard(
     val global: CategoryEffectivenessSummary,
     val forex: CategoryEffectivenessSummary,
     val crypto: CategoryEffectivenessSummary,
     val perAsset: List<AssetEffectivenessRow>,
-    val updatedAtCot: String
+    val updatedAtCot: String,
+    val perStrategy: List<StrategyEffectivenessRow> = emptyList(),
+    val recordsBySignalId: Map<String, VerifiedSignalRecord> = emptyMap()
 )
 
 /**
  * Continuous Real Effectiveness Verifier ("Radar Verificador de Efectividad"):
- * Evaluates every recorded viability (both notified >=80% and archived 52–79%) against actual closed
- * subsequent M5 market bars using Juan's two explicit horizons:
- * - Rapid strategies: 30m / 40m / 45m check window (did estimated utility reach >= $0.50 USD before invalidation?).
- * - Long-term session trends (#4): 8h–12h window (did estimated utility reach >= $0.50 USD before invalidation?).
- * Produces Global, Divisas, Cripto, and Per-Instrument hit-rate tables & weighted chart rankings.
+ * Evaluates every recorded viability against actual closed subsequent M5 market bars using two explicit horizons:
+ * - Rapid strategies: 30m check window (did estimated utility reach >= $0.50 USD before invalidation?).
+ * - Long-term trends (#4, #17, #19): 8h–12h window (holds normal pullbacks until target or invalidation).
+ * Produces Global, Divisas, Cripto, Per-Instrument, and Per-Strategy hit-rate tables.
  */
 object EffectivenessVerifierEngine {
 
     const val TARGET_UTILITY_USD = 0.50
-    const val RAPID_WINDOW_MIN = 45
+    const val RAPID_WINDOW_MIN = 30
     const val LONG_TERM_WINDOW_MIN = 720 // 12h
 
     private fun createUtcParser(): java.text.SimpleDateFormat =
@@ -159,6 +173,35 @@ object EffectivenessVerifierEngine {
                     .thenByDescending { it.totalSignals }
             )
 
+        val perStrategy = records
+            .groupBy { normalizeStrategyKey(it.strategyName) }
+            .map { (key, list) ->
+                val hits = list.count { it.verdict == EffectivenessVerdict.ACIERTO_5_USD }
+                val fails = list.count { it.verdict == EffectivenessVerdict.FALLO }
+                val pending = list.count { it.verdict == EffectivenessVerdict.EN_CURSO }
+                val evalCount = hits + fails
+                val rate = if (evalCount > 0) (hits.toDouble() / evalCount * 100.0) else 0.0
+                val avgUtil = list.map { it.peakUtilityUsd }.average().takeIf { !it.isNaN() } ?: 0.0
+                StrategyEffectivenessRow(
+                    strategyKey = key,
+                    strategyName = key,
+                    isLongTerm = list.any { it.horizonTypeLabel.contains("Largo", ignoreCase = true) },
+                    totalSignals = list.size,
+                    evaluatedCount = evalCount,
+                    hitsCount = hits,
+                    failsCount = fails,
+                    pendingCount = pending,
+                    hitRatePct = rate,
+                    avgPeakUtilityUsd = avgUtil
+                )
+            }
+            .sortedWith(
+                compareByDescending<StrategyEffectivenessRow> { it.evaluatedCount > 0 }
+                    .thenByDescending { it.hitRatePct }
+                    .thenByDescending { it.hitsCount }
+                    .thenByDescending { it.totalSignals }
+            )
+
         val globalSummary = buildCategorySummary("General Total (Todos los activos)", perAsset)
         val fxSummary = buildCategorySummary("General Divisas (FX + Colombia)", perAsset.filter { it.isFx })
         val cryptoSummary = buildCategorySummary("General Cripto", perAsset.filter { !it.isFx })
@@ -168,8 +211,19 @@ object EffectivenessVerifierEngine {
             forex = fxSummary,
             crypto = cryptoSummary,
             perAsset = perAsset,
-            updatedAtCot = SessionCalendar.formatCotDisplay(nowMillis)
+            updatedAtCot = SessionCalendar.formatCotDisplay(nowMillis),
+            perStrategy = perStrategy,
+            recordsBySignalId = records.associateBy { it.signalId }
         )
+    }
+
+    private fun normalizeStrategyKey(raw: String): String {
+        return raw
+            .replace("Estrategia Colombia · ", "")
+            .replace(Regex("""\s*·\s*Ratif\.\s*×\d+"""), "")
+            .replace(Regex("""\s*\(\+\d+ mot\.\)"""), "")
+            .trim()
+            .ifBlank { "Estrategia general" }
     }
 
     fun evaluateSingleFolio(
@@ -196,9 +250,9 @@ object EffectivenessVerifierEngine {
     ): VerifiedSignalRecord {
         val meta = InstrumentCatalog.metaFor(folio.symbol)
         val isFx = folio.basket == BasketBlock.TRAD_10 || meta.basket == BasketBlock.TRAD_10
-        val isLongTerm = folio.engineId == 4
+        val isLongTerm = folio.engineId in setOf(4, 17, 19) || folio.horizonLabel.contains("Largo", ignoreCase = true)
         val windowMin = if (isLongTerm) LONG_TERM_WINDOW_MIN else RAPID_WINDOW_MIN
-        val horizonLabel = if (isLongTerm) "Largo plazo (8–12h)" else "Rápida (30–45m)"
+        val horizonLabel = if (isLongTerm) "Largo plazo (8–12h)" else "Rápida (30 min)"
 
         val viableEval = RiskGate.assessViableSpot(folio)
         val entry = folio.annotation.entryRefPrice

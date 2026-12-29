@@ -66,6 +66,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.JournalAccountType
 import com.example.data.local.JournalEntryEntity
+import com.example.domain.AppLocalization
 import com.example.domain.SessionCalendar
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.SignalDetailCard
@@ -187,6 +188,15 @@ private fun AuthenticatedScalpingShell(
         viewModel.navigateBack()
     }
 
+    val uiStrings = remember(state.languageCode) { AppLocalization.strings(state.languageCode) }
+    fun localizedTabLabel(tab: AppTab): String = when (tab) {
+        AppTab.RADAR -> uiStrings.tabRadar
+        AppTab.AVISOS -> uiStrings.tabAlerts
+        AppTab.VOLATILIDAD -> uiStrings.tabVolatility
+        AppTab.INVERSION -> uiStrings.tabInvestment
+        AppTab.MAS -> uiStrings.tabMore
+    }
+
     ScalpingMochilaTheme(themeStyle = state.themeStyle) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isExpanded = maxWidth >= 840.dp
@@ -200,6 +210,7 @@ private fun AuthenticatedScalpingShell(
                         FloatingFintechBottomDock(
                             currentTab = state.currentTab,
                             liveBadgeCount = state.liveFoliosCount,
+                            labelForTab = ::localizedTabLabel,
                             onSelectTab = viewModel::selectTab
                         )
                     }
@@ -214,6 +225,7 @@ private fun AuthenticatedScalpingShell(
                         NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                             destinations.forEach { dest ->
                                 val selected = state.currentTab == dest.tab
+                                val tabLabel = localizedTabLabel(dest.tab)
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(dest.tab) },
@@ -224,17 +236,17 @@ private fun AuthenticatedScalpingShell(
                                             }) {
                                                 Icon(
                                                     imageVector = dest.icon,
-                                                    contentDescription = dest.tab.label
+                                                    contentDescription = tabLabel
                                                 )
                                             }
                                         } else {
                                             Icon(
                                                 imageVector = dest.icon,
-                                                contentDescription = dest.tab.label
+                                                contentDescription = tabLabel
                                             )
                                         }
                                     },
-                                    label = { Text(dest.tab.label, maxLines = 1) },
+                                    label = { Text(tabLabel, maxLines = 1) },
                                     modifier = Modifier.testTag("rail_${dest.tab.name.lowercase()}")
                                 )
                             }
@@ -394,6 +406,7 @@ private fun AuthenticatedScalpingShell(
                                 onSendTestNotification = viewModel::sendTestNotification,
                                 onExportAuditJson = viewModel::prepareAuditExport,
                                 onSelectThemeStyle = viewModel::setThemeStyle,
+                                onSelectCountryLanguage = viewModel::setUserCountryAndLanguage,
                                 onToggleAiServiceEnabled = viewModel::toggleAiServiceEnabled,
                                 onSavePersonalGeminiKey = { key -> viewModel.savePersonalGeminiKey(key) },
                                 onClearPersonalGeminiKey = viewModel::clearPersonalGeminiKey,
@@ -499,7 +512,16 @@ private fun AuthenticatedScalpingShell(
                                 .verticalScroll(rememberScrollState())
                                 .padding(16.dp)
                         ) {
-                            SignalDetailCard(folio = state.selectedFolio)
+                            val sel = state.selectedFolio
+                            SignalDetailCard(
+                                folio = sel,
+                                extendedBars = state.liveM5BySymbol[sel.symbol].orEmpty(),
+                                verifiedRecord = state.effectivenessBoard?.recordsBySignalId?.get(sel.signalId),
+                                assetEffectiveness = state.effectivenessBoard?.perAsset?.firstOrNull { it.symbol == sel.symbol },
+                                strategyEffectiveness = state.effectivenessBoard?.perStrategy?.firstOrNull { row ->
+                                    sel.strategyName.contains(row.strategyName, ignoreCase = true)
+                                }
+                            )
                         }
                     }
                 }
@@ -516,6 +538,7 @@ private fun AuthenticatedScalpingShell(
 private fun FloatingFintechBottomDock(
     currentTab: AppTab,
     liveBadgeCount: Int,
+    labelForTab: (AppTab) -> String,
     onSelectTab: (AppTab) -> Unit
 ) {
     Box(
@@ -543,6 +566,7 @@ private fun FloatingFintechBottomDock(
             ) {
                 destinations.forEach { dest ->
                     val selected = currentTab == dest.tab
+                    val tabLabel = labelForTab(dest.tab)
                     val pillBg by animateColorAsState(
                         targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                         label = "dock_bg"
@@ -574,7 +598,7 @@ private fun FloatingFintechBottomDock(
                             }) {
                                 Icon(
                                     imageVector = dest.icon,
-                                    contentDescription = dest.tab.label,
+                                    contentDescription = tabLabel,
                                     tint = contentTint,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -582,13 +606,13 @@ private fun FloatingFintechBottomDock(
                         } else {
                             Icon(
                                 imageVector = dest.icon,
-                                contentDescription = dest.tab.label,
+                                contentDescription = tabLabel,
                                 tint = contentTint,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Text(
-                            text = dest.tab.label,
+                            text = tabLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),

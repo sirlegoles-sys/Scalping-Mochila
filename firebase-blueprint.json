@@ -54,6 +54,20 @@
           "type": "array",
           "description": "Pinned/favorite instrument symbols (max 30)."
         },
+        "countryCode": {
+          "type": "string",
+          "enum": ["CO", "MX", "US", "ES", "AR", "CL", "PE", "BR", "EC", "PA"],
+          "description": "User selected ISO-2 country code."
+        },
+        "languageCode": {
+          "type": "string",
+          "enum": ["es", "en", "pt", "fr"],
+          "description": "User selected app interface language."
+        },
+        "timezoneId": {
+          "type": "string",
+          "description": "IANA timezone ID derived from user country (e.g., America/Bogota)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -78,6 +92,9 @@
         "disclaimerAccepted",
         "enabledWindows",
         "favoriteSymbols",
+        "countryCode",
+        "languageCode",
+        "timezoneId",
         "createdAt",
         "updatedAt"
       ]

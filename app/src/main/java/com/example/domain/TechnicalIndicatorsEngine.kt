@@ -543,6 +543,8 @@ object TechnicalIndicatorsEngine {
         val strategyFormulaRule = when (folio.engineId) {
             109 -> "Regla técnica INT-09 (Medias Móviles + Puntos de Pivote Estándar): exige que EMA 20 esté sobre EMA 50 (alza) o debajo (baja), que el precio haga retroceso hacia EMA 20 o Pivote PP y cierre a favor con espacio libre antes del muro R1 (alza) o S1 (baja) para evitar congestión."
             17 -> "Regla técnica #17 (Evolución % desde Apertura): mide el cambio porcentual acumulado desde el precio de apertura en tramos de 15, 30, 45 y 60 min comparado con el ritmo histórico propio de $asset; marca tendencia mediana a los 45 min y confirmada a los 60 min o con salto ≥15%."
+            18 -> "Regla técnica #18 (Pánico / Euforia Clímax): detecta una aceleración parabólica ≥2.4× el rango normal estirada fuera de Bollinger y ≥1.8× ATR de EMA 20, confirmada por la primera vela cerrada de agotamiento (reventón a la baja o rebote de capitulación)."
+            19 -> "Regla técnica #19 (Tendencia Persistente Multi-Sesión / 9 Días): exige 4 bloques consecutivos con pendiente sostenida + alineación EMA 20/EMA 50 + retroceso ordenado hacia EMA 20 con recorrido libre, para sostener la tendencia de largo plazo."
             12 -> "Regla técnica #12 (Cruce ALMA 9 × EMA 13): exige que la media gaussiana rápida ALMA(9) intercepte y cruce a EMA(13) en vela M5 cerrada con cuerpo limpio y sin mecha de rechazo."
             13 -> "Regla técnica #13 (Triple EMA 5/10/21): exige alineación escalonada EMA 5 > EMA 10 > EMA 21 (alza) o invertida (baja) tras ruptura limpia y cierre firme."
             5 -> "Regla técnica #5 (Volatilidad Zigzag protegida — solo acción del precio): exige canal congelado de piso y techo con ≥2 rebotes alternados y 2 velas M5 cerradas avanzando hacia el interior del valle (sin RSI ni osciladores)."
@@ -718,6 +720,8 @@ object TechnicalIndicatorsEngine {
             13 -> "Qué busca esta estrategia: alinea tres líneas de velocidad (rápida, media y lenta) en abanico perfecto. Cuando las tres apuntan al mismo lado recién ordenadas y el precio cierra a favor, confirma arranque limpio."
             15 -> "Qué busca esta estrategia: detecta cuando una noticia fuerte o pánico estira el precio demasiado rápido fuera de lo normal y aparece una vela cerrada de freno mostrando que el susto se agotó."
             17 -> "Qué busca esta estrategia: mide únicamente cuánto % ha cambiado el activo desde que abrió la jornada y revisa pasos cada 15 minutos (15m, 30m, 45m y 60m). Si el precio suma porcentaje constante en la misma dirección superando su ritmo histórico normal (o da un salto marcado desde apertura), define tendencia mediana a los 45 min y la confirma a los 60 min."
+            18 -> "Qué busca esta estrategia: caza movimientos de pánico o euforia exagerada cuando un activo sube o cae mucho más rápido de lo normal saliéndose de su banda elástica. En cuanto cierra la primera vela contraria que confirma que el globo se reventó, avisa entrada rápida (máximo 2 minutos)."
+            19 -> "Qué busca esta estrategia: acompaña tendencias prolongadas de varias sesiones o días (como una acción que lleva días bajando o subiendo). Espera un pequeño respiro hacia la línea promedio EMA 20 para entrar temprano y sostener retrocesos normales de largo plazo."
             else -> "Qué busca esta estrategia: combina la dirección de las velas cerradas con líneas guía de tendencia para avisar solo cuando el precio rompe con cuerpo real y deja espacio suficiente hacia la meta."
         }
     }

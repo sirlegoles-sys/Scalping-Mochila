@@ -30,6 +30,9 @@ function validProfilePayload(uid, ts) {
     disclaimerAccepted: true,
     enabledWindows: ["NUEVA_YORK", "LONDRES", "TOKIO"],
     favoriteSymbols: ["BTC/USD", "EUR/USD", "NVDA"],
+    countryCode: "CO",
+    languageCode: "es",
+    timezoneId: "America/Bogota",
     createdAt: ts,
     updatedAt: ts,
   };
@@ -105,6 +108,9 @@ test("Authenticated owner can create, read, partial-update, and delete own profi
     aliceDb.collection("users").doc(ALICE_UID).update({
       themeStyle: "NOCHE_SUAVE",
       aiServiceEnabled: false,
+      countryCode: "MX",
+      languageCode: "en",
+      timezoneId: "America/Mexico_City",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -153,6 +159,20 @@ test("Profile security guards reject ghost fields, invalid theme, future timesta
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       themeStyle: "HACKED_THEME",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Invalid language/country enum rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      languageCode: "xx",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      countryCode: "ZZ",
       updatedAt: new Date(Date.now() - 500),
     })
   );

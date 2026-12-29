@@ -60,13 +60,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import com.example.domain.AppLanguage
+import com.example.domain.AppLocalization
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
@@ -90,6 +94,7 @@ fun AjustesScreen(
     onSendTestNotification: () -> Unit,
     onExportAuditJson: () -> Unit,
     onSelectThemeStyle: (AppThemeStyle) -> Unit = {},
+    onSelectCountryLanguage: (String, String) -> Unit = { _, _ -> },
     onToggleAiServiceEnabled: (Boolean) -> Unit = {},
     onSavePersonalGeminiKey: (String) -> Unit = {},
     onClearPersonalGeminiKey: () -> Unit = {},
@@ -99,6 +104,15 @@ fun AjustesScreen(
     onDeleteAccount: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val uiStrings = remember(state.languageCode) { AppLocalization.strings(state.languageCode) }
+    val selectedCountry = remember(state.countryCode) { AppLocalization.countryFor(state.countryCode) }
+    val localClockPreview = remember(state.timezoneId, selectedCountry.timezoneShortLabel) {
+        AppLocalization.formatLocalClock12h(
+            System.currentTimeMillis(),
+            state.timezoneId,
+            selectedCountry.timezoneShortLabel
+        )
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -159,9 +173,9 @@ fun AjustesScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                 }
                 Column {
-                    Text("Ajustes rápidos", style = MaterialTheme.typography.headlineSmall)
+                    Text(uiStrings.settingsTitle, style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Solo estos 4 pasos importan para recibir avisos y actualizar.",
+                        "Cuenta, idioma/país, alertas y actualización en un solo lugar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -256,6 +270,97 @@ fun AjustesScreen(
                         ) {
                             Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
                             Text(if (state.isDeletingAccount) " Eliminando..." else " Eliminar mi cuenta y datos")
+                        }
+                    }
+                }
+            }
+        }
+
+        // PAÍS, IDIOMA Y ZONA HORARIA POR USUARIO (MULTI-IDIOMA + NUBE PRIVADA)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("ajustes_country_language_card"),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = uiStrings.regionCardTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = uiStrings.regionCardSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        SemanticPill(
+                            text = "${selectedCountry.flag} $localClockPreview",
+                            containerColor = CyanContainer.copy(alpha = 0.72f),
+                            contentColor = CyanOnContainer
+                        )
+                    }
+
+                    Text(
+                        text = uiStrings.languageLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            FilterChip(
+                                selected = state.languageCode.equals(lang.code, ignoreCase = true),
+                                onClick = { onSelectCountryLanguage(state.countryCode, lang.code) },
+                                label = { Text(lang.nativeLabel, style = MaterialTheme.typography.labelMedium) },
+                                modifier = Modifier.testTag("chip_lang_${lang.code}")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = uiStrings.countryLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppLocalization.countries.forEach { preset ->
+                            FilterChip(
+                                selected = state.countryCode.equals(preset.code, ignoreCase = true),
+                                onClick = {
+                                    onSelectCountryLanguage(preset.code, state.languageCode)
+                                },
+                                label = {
+                                    Text(
+                                        "${preset.flag} ${preset.name} (${preset.timezoneShortLabel})",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                modifier = Modifier.testTag("chip_country_${preset.code.lowercase()}")
+                            )
                         }
                     }
                 }

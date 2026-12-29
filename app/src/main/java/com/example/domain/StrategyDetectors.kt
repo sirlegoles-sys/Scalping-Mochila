@@ -521,33 +521,214 @@ object StrategyDetectors {
             b2.close >= floor + span * 0.25 &&
             activityOk
 
+        // Early 2-bar high-conviction structural reversal (catches turns 1 full M5 bar earlier before runway is gone!)
+        val earlyTwoGreens = !threeConfirmedGreens && priorWasDown &&
+            !g1.isWickTrap && !g2.isWickTrap &&
+            g1.bodyRatio >= 0.45 && g2.bodyRatio >= 0.45 &&
+            b2.close > b1.close && b2.low >= b1.low &&
+            b2.close >= priorBodyHigh &&
+            b2.close <= ceiling - span * 0.38 &&
+            activityOk
+
+        val earlyTwoReds = !threeConfirmedReds && priorWasUp &&
+            !r1.isWickTrap && !r2.isWickTrap &&
+            r1.bodyRatio >= 0.45 && r2.bodyRatio >= 0.45 &&
+            b2.close < b1.close && b2.high <= b1.high &&
+            b2.close <= priorBodyLow &&
+            b2.close >= floor + span * 0.38 &&
+            activityOk
+
         return when {
-            threeConfirmedGreens -> EngineDetection(
+            threeConfirmedGreens || earlyTwoGreens -> EngineDetection(
                 engineId = 3,
                 familyId = 31,
-                strategyName = "Giro confirmado al alza (#3)",
+                strategyName = if (earlyTwoGreens) "Giro temprano al alza (#3)" else "Giro confirmado al alza (#3)",
                 detectorKey = "TREND_REVERSAL_3BARS",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = minOf(b0.low, b1.low),
-                ruleSummary = "Giro #3 estructural: 3 cuerpos M5 verdes crecientes venciendo techo previo (${g2.label})."
+                ruleSummary = if (earlyTwoGreens) {
+                    "Giro #3 TEMPRANO (2 velas firmes con ≥38% recorrido libre antes del techo · ${g2.label})."
+                } else {
+                    "Giro #3 estructural: 3 cuerpos M5 verdes crecientes venciendo techo previo (${g2.label})."
+                }
             )
-            threeConfirmedReds -> EngineDetection(
+            threeConfirmedReds || earlyTwoReds -> EngineDetection(
                 engineId = 3,
                 familyId = 31,
-                strategyName = "Giro confirmado a la baja (#3)",
+                strategyName = if (earlyTwoReds) "Giro temprano a la baja (#3)" else "Giro confirmado a la baja (#3)",
                 detectorKey = "TREND_REVERSAL_3BARS",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = maxOf(b0.high, b1.high),
-                ruleSummary = "Giro #3 estructural: 3 cuerpos M5 rojos decrecientes rompiendo piso previo (${r2.label})."
+                ruleSummary = if (earlyTwoReds) {
+                    "Giro #3 TEMPRANO (2 velas rojas firmes con ≥38% recorrido libre antes del piso · ${r2.label})."
+                } else {
+                    "Giro #3 estructural: 3 cuerpos M5 rojos decrecientes rompiendo piso previo (${r2.label})."
+                }
             )
             else -> null
         }
+    }
+
+    /**
+     * Motor #18 — Pánico / Euforia Clímax (Reventón):
+     * Detects assets accelerating vertically FAR faster than their normal rhythm (parabolic spike >= 2.4× normal
+     * over 3–4 bars stretched beyond Bollinger/EMA20), followed by the first exhaustion/rejection bar signaling
+     * the bubble is popping (SHORT on euphoric blowoff top, LONG on panic capitulation bottom).
+     */
+    fun detectPanicBlowoff18(
+        closedM5: List<MarketBar>,
+        indicators: IndicatorBundle
+    ): EngineDetection? {
+        if (closedM5.size < 16 || closedM5.any { !it.isClosed }) return null
+        val baseline = closedM5.dropLast(4).takeLast(12)
+        val avgRange = baseline.map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val bStart = closedM5[closedM5.size - 4]
+        val bPeak = closedM5[closedM5.size - 2]
+        val bTrigger = closedM5.last()
+
+        val floor = closedM5.takeLast(16).minOf { it.low }
+        val ceiling = closedM5.takeLast(16).maxOf { it.high }
+        val ema20 = indicators.ema20.lastOrNull() ?: bTrigger.close
+        val bbUpper = indicators.bollingerUpper.lastOrNull() ?: ceiling
+        val bbLower = indicators.bollingerLower.lastOrNull() ?: floor
+
+        // Euphoria parabolic blowoff -> SHORT when it starts popping
+        val surgeUp = bPeak.high - bStart.open
+        val euphoriaSpike = surgeUp >= avgRange * 2.4 &&
+            bPeak.high >= bbUpper &&
+            (bPeak.high - ema20) >= avgRange * 1.8
+        val topPopConfirm = bTrigger.close < bTrigger.open &&
+            bTrigger.close < bPeak.close &&
+            bTrigger.high <= bPeak.high * 1.001 &&
+            !analyzeCandleWick(bTrigger, SignalDirection.SHORT).isWickTrap
+
+        if (euphoriaSpike && topPopConfirm) {
+            return EngineDetection(
+                engineId = 18,
+                familyId = 18,
+                strategyName = "Pánico / Euforia Clímax (#18 · Reventón)",
+                detectorKey = "PANIC_BLOWOFF_18",
+                direction = SignalDirection.SHORT,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = bTrigger.close,
+                invalidationPrice = maxOf(bPeak.high, bTrigger.high) + avgRange * 0.25,
+                ruleSummary = "Clímax #18 (reventón a la baja): aceleración vertical ${"%.1f".format(Locale.US, surgeUp / avgRange)}× por encima de lo normal sobre banda superior y primera vela roja de agotamiento."
+            )
+        }
+
+        // Panic capitulation crash -> LONG when buyers absorb the panic flush
+        val crashDown = bStart.open - bPeak.low
+        val panicSpike = crashDown >= avgRange * 2.4 &&
+            bPeak.low <= bbLower &&
+            (ema20 - bPeak.low) >= avgRange * 1.8
+        val bottomReboundConfirm = bTrigger.close > bTrigger.open &&
+            bTrigger.close > bPeak.close &&
+            bTrigger.low >= bPeak.low * 0.999 &&
+            !analyzeCandleWick(bTrigger, SignalDirection.LONG).isWickTrap
+
+        if (panicSpike && bottomReboundConfirm) {
+            return EngineDetection(
+                engineId = 18,
+                familyId = 18,
+                strategyName = "Pánico / Capitulación (#18 · Rebote)",
+                detectorKey = "PANIC_BLOWOFF_18",
+                direction = SignalDirection.LONG,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = bTrigger.close,
+                invalidationPrice = minOf(bPeak.low, bTrigger.low) - avgRange * 0.25,
+                ruleSummary = "Clímax #18 (rebote de pánico): caída vertical ${"%.1f".format(Locale.US, crashDown / avgRange)}× bajo banda inferior con primera vela verde de absorción institucional."
+            )
+        }
+        return null
+    }
+
+    /**
+     * Motor #19 — Tendencia Persistente Multi-Sesión / Seguimiento 9 Días (Largo Plazo):
+     * Evaluates extended multi-hour / multi-session history (e.g., NVDA sliding persistently over multiple
+     * sessions). Enters ONLY on an orderly pullback near EMA20/VWAP (never chasing the bottom/top) so the
+     * user rides the dominant trend with maximum runway and holds normal intraday pullbacks.
+     */
+    fun detectPersistentMultiSessionTrend19(
+        closedM5: List<MarketBar>,
+        indicators: IndicatorBundle
+    ): EngineDetection? {
+        if (closedM5.size < 24 || closedM5.any { !it.isClosed }) return null
+        val recent = closedM5.takeLast(minOf(closedM5.size, 96))
+        val qSize = (recent.size / 4).coerceAtLeast(4)
+        val q1 = recent.subList(0, qSize)
+        val q2 = recent.subList(qSize, qSize * 2)
+        val q3 = recent.subList(qSize * 2, qSize * 3)
+        val q4 = recent.subList(qSize * 3, recent.size)
+
+        val avg1 = q1.map { it.close }.average()
+        val avg2 = q2.map { it.close }.average()
+        val avg3 = q3.map { it.close }.average()
+        val avg4 = q4.map { it.close }.average()
+
+        val last = recent.last()
+        val prev = recent[recent.size - 2]
+        val ema20 = indicators.ema20.lastOrNull() ?: return null
+        val ema50 = indicators.ema50.lastOrNull() ?: return null
+        val avgRange = recent.takeLast(14).map { it.high - it.low }.average().coerceAtLeast(1e-9)
+        val floor = recent.minOf { it.low }
+        val ceiling = recent.maxOf { it.high }
+
+        // Persistent multi-session DOWNTREND + orderly pullback near EMA20 resuming down (not chasing the absolute bottom!)
+        val persistentDown = avg1 > avg2 && avg2 > avg3 && avg3 > avg4 && ema20 < ema50
+        val freshDownPullback = last.close < last.open &&
+            last.close < prev.close &&
+            abs(last.high - ema20) <= avgRange * 1.6 &&
+            (last.close - floor) >= avgRange * 0.65 &&
+            !analyzeCandleWick(last, SignalDirection.SHORT).isWickTrap
+
+        if (persistentDown && freshDownPullback) {
+            val netDropPct = if (avg1 > 0.0) ((avg4 - avg1) / avg1) * 100.0 else 0.0
+            return EngineDetection(
+                engineId = 19,
+                familyId = 19,
+                strategyName = "Tendencia Persistente Multi-Sesión (#19 · Largo Plazo)",
+                detectorKey = "MULTI_SESSION_TREND_19",
+                direction = SignalDirection.SHORT,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = maxOf(ema50, last.high) + avgRange * 0.45,
+                ruleSummary = "Largo Plazo #19: tendencia bajista persistente en 4 bloques seguidos (${"%.2f".format(Locale.US, netDropPct)}%) con retroceso ordenado a EMA20 y espacio libre para continuar a la baja."
+            )
+        }
+
+        // Persistent multi-session UPTREND + orderly pullback near EMA20 resuming up (not chasing the absolute top!)
+        val persistentUp = avg1 < avg2 && avg2 < avg3 && avg3 < avg4 && ema20 > ema50
+        val freshUpPullback = last.close > last.open &&
+            last.close > prev.close &&
+            abs(last.low - ema20) <= avgRange * 1.6 &&
+            (ceiling - last.close) >= avgRange * 0.65 &&
+            !analyzeCandleWick(last, SignalDirection.LONG).isWickTrap
+
+        if (persistentUp && freshUpPullback) {
+            val netRisePct = if (avg1 > 0.0) ((avg4 - avg1) / avg1) * 100.0 else 0.0
+            return EngineDetection(
+                engineId = 19,
+                familyId = 19,
+                strategyName = "Tendencia Persistente Multi-Sesión (#19 · Largo Plazo)",
+                detectorKey = "MULTI_SESSION_TREND_19",
+                direction = SignalDirection.LONG,
+                floorPrice = floor,
+                ceilingPrice = ceiling,
+                entryRefPrice = last.close,
+                invalidationPrice = minOf(ema50, last.low) - avgRange * 0.45,
+                ruleSummary = "Largo Plazo #19: tendencia alcista persistente en 4 bloques seguidos (+${"%.2f".format(Locale.US, netRisePct)}%) con retroceso ordenado a EMA20 y espacio libre para continuar al alza."
+            )
+        }
+        return null
     }
 
     /**
@@ -1379,16 +1560,20 @@ object StrategyDetectors {
             detectMotor12AlmaEma(closedM5),
             detectMotor13TripleEma(closedM5),
             detectMacroShockExhaustion15(closedM5, macroLevel),
-            OpeningPercentTrendEngine.detectEngine17(closedM5)
+            OpeningPercentTrendEngine.detectEngine17(closedM5),
+            detectPanicBlowoff18(closedM5, indicators),
+            detectPersistentMultiSessionTrend19(closedM5, indicators)
         ) + InternetStrategiesEngine.detectAllInternetStrategies(closedM5, indicators)
         if (rawDetections.isEmpty()) return emptyList()
 
         // =========================================================================
-        // GLOBAL ANTI-WICK-TRAP, MULTI-TIMEFRAME CONFRONTATION & OPENING-% TIMING GATE
-        // Enforces Juan's rules:
+        // GLOBAL ANTI-WICK-TRAP, MULTI-TIMEFRAME CONFRONTATION & EARLY-ENTRY GUARD
+        // Enforces:
         // 1) A wick NEVER marks trend: reject wick traps / long rejection wicks on lastM5.
         // 2) Confront M5 vs M15 vs H1: a countertrend M5 bounce against M15/H1 is NOT a trend!
-        // 3) Opening-% & Anti-Late guard for rapid scalps; all-day progression allowed for #4!
+        // 3) Anti-Late / Exhaustion Guard: rejects rapid entries that chase the bottom of a drop
+        //    or top of a rally (> 2.2x ATR from EMA20 or already-spent vertical burst), while
+        //    preserving #4, #17, #19 long-term trends and #15/#18 climax-fade setups!
         // =========================================================================
         val prevM5 = closedM5[closedM5.size - 2]
         val lastM5 = closedM5.last()
@@ -1403,7 +1588,7 @@ object StrategyDetectors {
         }
 
         val isFx = policy.basket == BasketBlock.TRAD_10
-        val maxOpenExtPct = if (isFx) 0.95 else 3.20
+        val maxOpenExtPct = if (isFx) 0.90 else 2.95
         val oppositeOpenTrendThreshold = if (isFx) 0.25 else 0.80
         val waterfallOpenThreshold = if (isFx) 0.55 else 1.80
 
@@ -1411,6 +1596,8 @@ object StrategyDetectors {
         val avgBarPct = baselineBars.mapNotNull { b ->
             if (b.open > 0.0) (b.high - b.low) / b.open * 100.0 else null
         }.average().takeIf { !it.isNaN() && it > 0.0 } ?: 0.15
+        val atrAbs = baselineBars.map { it.high - it.low }.average().takeIf { !it.isNaN() && it > 0.0 } ?: 1e-6
+        val ema20Last = indicators.ema20.lastOrNull() ?: lastM5.close
         val bar3Ago = closedM5[(closedM5.size - 4).coerceAtLeast(0)]
         val burst15mPct = if (bar3Ago.close > 0.0) {
             (lastM5.close - bar3Ago.close) / bar3Ago.close * 100.0
@@ -1428,13 +1615,15 @@ object StrategyDetectors {
             val dirSign = if (dir == SignalDirection.LONG) 1.0 else -1.0
             val openInDir = openPct * dirSign
             val burstInDir = burst15mPct * dirSign
+            val stretchFromEma20Atr = ((lastM5.close - ema20Last) * dirSign) / atrAbs
 
-            // 2) Anti-late vertical spike guard (never alert after an already exhausted 15-min spike)
-            val isShockEngine = det.engineId == 15
-            if (!isShockEngine && burstInDir > avgBarPct * 4.0) return@filter false
+            // 2) Anti-late vertical spike & overextension guard (catches entries EARLY, never at the exhausted extreme!)
+            val isShockOrPanicFade = det.engineId == 15 || det.engineId == 18
+            val isLongTermMulti = det.engineId == 19
+            if (!isShockOrPanicFade && burstInDir > avgBarPct * 3.2) return@filter false
 
             // 3) Multi-timeframe confrontation & Opening % discipline by strategy family
-            val isLongTermStaircase = (det.engineId == 4 && det.familyId == 4) || det.engineId == 17
+            val isLongTermStaircase = (det.engineId == 4 && det.familyId == 4) || det.engineId == 17 || isLongTermMulti
             val isRisingFloorGrind = det.engineId == 4 && det.familyId == 41
             val isRapidTrendOrBreakout = det.engineId == 8 ||
                 det.engineId == 12 ||
@@ -1446,17 +1635,16 @@ object StrategyDetectors {
             val isRangeOrSweep = det.engineId == 5 || (det.engineId == 1 && det.familyId == 11) || det.engineId == 108
 
             when {
+                isShockOrPanicFade -> {
+                    // Climax/panic fades intentionally counter an overextended vertical move -> allow without trend alignment block
+                }
                 isLongTermStaircase -> {
-                    // Long-term session trend (#4): MUST align with M15 and NOT fight H1 or opening direction,
-                    // but is NEVER killed by short-term breakout % caps because it can run all day!
+                    // Long-term session / multi-session trend (#4, #17, #19): MUST align with M15 and NOT fight H1
                     if (m15Bias == oppositeBias) return@filter false
                     if (h1Bias == oppositeBias && m15Bias != sameBias) return@filter false
-                    if (openInDir <= 0.0) return@filter false
+                    if (!isLongTermMulti && openInDir <= 0.0) return@filter false
                 }
                 isRisingFloorGrind -> {
-                    // Post-rebound slow rising-floor / falling-ceiling trend (60m M15 structure):
-                    // Allowed even while daily opening % is still recovering from an earlier drop,
-                    // as long as M15 is NOT opposing the slow climb!
                     if (m15Bias == oppositeBias) return@filter false
                 }
                 isRapidTrendOrBreakout -> {
@@ -1465,17 +1653,16 @@ object StrategyDetectors {
                     if (h1Bias == oppositeBias && m15Bias != sameBias) return@filter false
                     // Reject counter-opening bounce posing as trend
                     if (openInDir <= -oppositeOpenTrendThreshold && m15Bias != sameBias) return@filter false
-                    // Reject late chasing once opening % is already overextended
+                    // Reject late chasing once opening % OR EMA20 distance is already overextended
                     if (openInDir >= maxOpenExtPct) return@filter false
+                    if (stretchFromEma20Atr > 2.35) return@filter false
                 }
                 isReversalTrend -> {
-                    // Crucial: a mere M5 bounce against M15+H1 downtrend/uptrend is NOT a trend reversal!
                     if (m15Bias == oppositeBias) return@filter false
                     if (h1Bias == oppositeBias && openInDir <= -oppositeOpenTrendThreshold) return@filter false
                     if (openInDir >= maxOpenExtPct) return@filter false
                 }
                 isRangeOrSweep -> {
-                    // Range/sweep setups may fade local swings, but never fight an accelerating waterfall
                     if (m15Bias == oppositeBias && h1Bias == oppositeBias && openInDir <= -waterfallOpenThreshold) {
                         return@filter false
                     }
@@ -1554,9 +1741,11 @@ object StrategyDetectors {
                     "Confluencia ${scoreReport.totalScore}% · Activo"
                 },
                 horizonLabel = when (detection.engineId) {
-                    4 -> "Largo plazo intradía (30m–12h)"
-                    17 -> "Tendencia % Apertura (45–60 min)"
-                    else -> "Rápida (+30 min)"
+                    4 -> "Largo plazo intradía (aguantar retroceso)"
+                    17 -> "Largo plazo % Apertura (45–60 min+)"
+                    19 -> "Largo plazo Multi-Sesión / 9 Días"
+                    3, 11, 15, 18 -> "Rápida · Entrar máx. 2–3 min (análisis 30m)"
+                    else -> "Rápida · Entrar máx. 5 min (análisis 30m)"
                 },
                 rankLive = scoreReport.totalScore,
                 rankAtEmission = scoreReport.totalScore,

@@ -108,39 +108,48 @@ object SignalConsolidator {
     }
 
     /**
-     * Checks whether a folio is still fresh enough for Top 8:
-     * - Rapid strategies: <= 2 hours since latest bar close.
-     * - Long-term session trend (#4): <= 6 hours since latest bar close.
-     * Prevents stale 12h+ alerts from ever lingering in Top 8!
+     * Checks whether a folio is still inside its actionable entry window for Top 8:
+     * - Rapid strategies: strict 2–5 min max entry window (after that, moves to "Análisis 30m").
+     * - Long-term trends (#4, #17, #19): up to 3h entry window while trend remains active.
      */
-    fun isFreshForTop8(folio: SignalFolio, nowMillis: Long): Boolean {
-        val barUtc = folio.bars.lastOrNull()?.closeTimeUtc ?: return false
-        val barMs = runCatching { SessionCalendar.parseUtcMillis(barUtc) }.getOrNull() ?: return false
-        val ageMs = nowMillis - barMs
-        if (ageMs < -60_000L) return true // small clock skew tolerance
-        val maxAge = if (folio.engineId == 4) LONG_TERM_MAX_AGE_MS else RAPID_MAX_AGE_MS
-        return ageMs <= maxAge
+    fun isFreshForTop8(
+        folio: SignalFolio,
+        nowMillis: Long,
+        verifiedRecord: VerifiedSignalRecord? = null
+    ): Boolean {
+        return SignalLifecycleEvaluator.evaluate(
+            folio = folio,
+            verifiedRecord = verifiedRecord,
+            nowMillis = nowMillis
+        ).canAppearInTop8
     }
 
     /**
-     * Builds the Top 8 ("las 8 mejores y más viables") without duplicate assets or stale 12h+ alerts:
-     * - When [nowMillis] is provided, strictly filters out expired/stale alerts (>2h rapid, >6h #4)
-     *   and legacy reference seeds if live folios exist.
+     * Builds the Top 8 ("las 8 mejores y más viables para ENTRAR ahora"):
+     * - Never keeps resolved VERDE (winners) or ROJO (losers) — those move straight to Resultados!
+     * - When [nowMillis] is provided, strictly filters via SignalLifecycleEvaluator so expired rapid
+     *   signals (>2–5 min) leave Top 8 and move to "Análisis 30m", while long-term trends remain visible.
      * - Keeps at most 1 active folio per (symbol, direction), sorted by >=80% priority, confluence %, and R:R.
      */
     fun selectTop8ViableUnique(
         folios: List<SignalFolio>,
         liveFolioIds: Set<String>,
         isViablePredicate: (SignalFolio) -> Boolean,
-        nowMillis: Long? = null
+        nowMillis: Long? = null,
+        verifiedRecords: Map<String, VerifiedSignalRecord> = emptyMap()
     ): List<SignalFolio> {
         return folios
             .filter { f ->
-                val basicOk = f.isActive && f.outcomeLight != OutcomeTrafficLight.ROJO && isViablePredicate(f)
+                val verified = verifiedRecords[f.signalId]
+                val resolvedWinnerOrLoser = f.outcomeLight == OutcomeTrafficLight.ROJO ||
+                    f.outcomeLight == OutcomeTrafficLight.VERDE ||
+                    verified?.verdict == EffectivenessVerdict.ACIERTO_5_USD ||
+                    verified?.verdict == EffectivenessVerdict.FALLO
+                val basicOk = f.isActive && !resolvedWinnerOrLoser && isViablePredicate(f)
                 if (!basicOk) return@filter false
                 if (nowMillis != null) {
-                    // Never keep 12h+ stale folios or non-live Dec 18 reference seeds in live Top 8!
-                    liveFolioIds.contains(f.signalId) && isFreshForTop8(f, nowMillis)
+                    // Never keep expired rapid signals, resolved signals, or non-live Dec 18 seeds in live Top 8!
+                    liveFolioIds.contains(f.signalId) && isFreshForTop8(f, nowMillis, verified)
                 } else {
                     true
                 }

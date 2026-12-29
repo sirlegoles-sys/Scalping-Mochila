@@ -53,9 +53,12 @@ service cloud.firestore {
              data.enabledWindows is list &&
              data.enabledWindows.size() <= 10 &&
              (data.enabledWindows.size() == 0 || data.enabledWindows[0] is string) &&
-             data.favoriteSymbols is list &&
-             data.favoriteSymbols.size() <= 30 &&
-             (data.favoriteSymbols.size() == 0 || data.favoriteSymbols[0] is string);
+              data.favoriteSymbols is list &&
+              data.favoriteSymbols.size() <= 30 &&
+              (data.favoriteSymbols.size() == 0 || data.favoriteSymbols[0] is string) &&
+              (!('countryCode' in data) || (data.countryCode is string && data.countryCode in ['CO', 'MX', 'US', 'ES', 'AR', 'CL', 'PE', 'BR', 'EC', 'PA'])) &&
+              (!('languageCode' in data) || (data.languageCode is string && data.languageCode in ['es', 'en', 'pt', 'fr'])) &&
+              (!('timezoneId' in data) || (data.timezoneId is string && data.timezoneId.size() >= 3 && data.timezoneId.size() <= 48));
     }
 
     function isValidJournalCloudEntry(data) {
@@ -89,13 +92,15 @@ service cloud.firestore {
                          'userId', 'displayName', 'email', 'themeStyle', 'riskBaseUsd',
                          'alertsPaused', 'viableOnlyNotifications', 'scanIntervalSeconds',
                          'aiServiceEnabled', 'disclaimerAccepted', 'enabledWindows',
-                         'favoriteSymbols', 'createdAt', 'updatedAt'
+                         'favoriteSymbols', 'countryCode', 'languageCode', 'timezoneId',
+                         'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'displayName', 'email', 'themeStyle', 'riskBaseUsd',
                          'alertsPaused', 'viableOnlyNotifications', 'scanIntervalSeconds',
                          'aiServiceEnabled', 'disclaimerAccepted', 'enabledWindows',
-                         'favoriteSymbols', 'createdAt', 'updatedAt'
+                         'favoriteSymbols', 'countryCode', 'languageCode', 'timezoneId',
+                         'createdAt', 'updatedAt'
                        ]) &&
                        isValidUserCloudProfile(incoming()) &&
                        incoming().createdAt is timestamp &&
@@ -115,7 +120,8 @@ service cloud.firestore {
                          'displayName', 'email', 'themeStyle', 'riskBaseUsd',
                          'alertsPaused', 'viableOnlyNotifications', 'scanIntervalSeconds',
                          'aiServiceEnabled', 'disclaimerAccepted', 'enabledWindows',
-                         'favoriteSymbols', 'updatedAt'
+                         'favoriteSymbols', 'countryCode', 'languageCode', 'timezoneId',
+                         'updatedAt'
                        ]);
 
       allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);

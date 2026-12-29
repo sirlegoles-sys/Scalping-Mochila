@@ -952,7 +952,7 @@ class ParityFixturesTest {
     @Test
     fun signalConsolidator_excludesStale12HourOldAlertsFromLiveTop8() {
         val nowMs = SessionCalendar.cotMillis(2026, 12, 22, 14, 0)
-        val freshMs = nowMs - 20 * 60_000L          // 20 min ago -> FRESH
+        val freshMs = nowMs - 2 * 60_000L           // 2 min ago -> FRESH inside 5-min rapid entry window
         val staleMs = nowMs - 14 * 60 * 60_000L     // 14 hours ago -> STALE!
 
         val template = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
@@ -1910,5 +1910,203 @@ class ParityFixturesTest {
         assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId("OBSIDIANA_PRO"))
         assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId(null))
         assertTrue(com.example.data.AiAccessSecurityState().aiServiceEnabled)
+    }
+
+    @Test
+    fun signalLifecycleEvaluator_evictsExpiredRapidAndResolvedSignalsFromTop8WhileKeepingLongTerm() {
+        val anchorMs = SessionCalendar.cotMillis(2026, 12, 28, 10, 0)
+        val anchorBar = MarketBar(
+            symbol = "BTC/USD",
+            basket = BasketBlock.CRYPTO_10,
+            timeframe = Timeframe.M5,
+            openTimeUtc = SessionCalendar.formatUtcIso(anchorMs - 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(anchorMs),
+            open = 96000.0, high = 96120.0, low = 95940.0, close = 96100.0, volume = 80.0,
+            isClosed = true, source = "COINBASE_SPOT",
+            ingestedAtUtc = SessionCalendar.formatUtcIso(anchorMs + 1_000L)
+        )
+        val rapidFolio = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "RAPID-BTC-1",
+            symbol = "BTC/USD",
+            basket = BasketBlock.CRYPTO_10,
+            engineId = 3,
+            strategyName = "Impulso con volumen (#3)",
+            horizonLabel = "⚡ RÁPIDA · Entrar máx. 2–3 min · Evaluar 30 min",
+            isActive = true,
+            outcomeLight = com.example.data.OutcomeTrafficLight.BLANCO,
+            rankLive = 84,
+            bars = listOf(anchorBar)
+        )
+        val longTermFolio = rapidFolio.copy(
+            signalId = "LONG-NVDA-19",
+            symbol = "NVDA",
+            basket = BasketBlock.STOCKS_10,
+            engineId = 19,
+            strategyName = "Tendencia Persistente Multi-Sesión (#19 · Largo Plazo)",
+            horizonLabel = "🏔️ LARGO PLAZO · Aguantar retroceso · Multi-sesión",
+            rankLive = 82
+        )
+
+        // 1) At +60s: Rapid is open to enter (2 min window -> 60s remaining) and eligible for Top 8
+        val rapidFresh = com.example.domain.SignalLifecycleEvaluator.evaluate(
+            folio = rapidFolio,
+            verifiedRecord = null,
+            nowMillis = anchorMs + 60_000L
+        )
+        assertEquals(com.example.domain.SignalHorizonCategory.RAPIDA, rapidFresh.category)
+        assertEquals(com.example.domain.SignalLifecycleStage.ACTIVA_ENTRAR, rapidFresh.stage)
+        assertTrue(rapidFresh.canAppearInTop8)
+
+        // 2) At +4 min: Rapid entry window expired -> VENTANA_VENCIDA_EN_ANALISIS, evicted from Top 8; Long-term stays in Top 8!
+        val now4m = anchorMs + 4 * 60_000L
+        val rapidExpired = com.example.domain.SignalLifecycleEvaluator.evaluate(rapidFolio, null, now4m)
+        assertEquals(com.example.domain.SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS, rapidExpired.stage)
+        assertFalse(rapidExpired.canAppearInTop8)
+
+        val longStillActive = com.example.domain.SignalLifecycleEvaluator.evaluate(longTermFolio, null, now4m)
+        assertEquals(com.example.domain.SignalHorizonCategory.LARGO_PLAZO, longStillActive.category)
+        assertEquals(com.example.domain.SignalLifecycleStage.ACTIVA_ENTRAR, longStillActive.stage)
+        assertTrue(longStillActive.canAppearInTop8)
+
+        val top8At4m = com.example.domain.SignalConsolidator.selectTop8ViableUnique(
+            folios = listOf(rapidFolio, longTermFolio),
+            liveFolioIds = setOf(rapidFolio.signalId, longTermFolio.signalId),
+            isViablePredicate = { true },
+            nowMillis = now4m,
+            verifiedRecords = emptyMap()
+        )
+        assertEquals(listOf("LONG-NVDA-19"), top8At4m.map { it.signalId })
+
+        // 3) Once verified WINNER, even inside 1 min it MUST be evicted from Top 8 immediately
+        val winnerRec = com.example.domain.VerifiedSignalRecord(
+            signalId = rapidFolio.signalId,
+            symbol = rapidFolio.symbol,
+            displayName = "Bitcoin",
+            isFx = false,
+            strategyName = rapidFolio.strategyName,
+            direction = rapidFolio.direction,
+            cotTime = rapidFolio.cotDisplayTime,
+            scorePct = 84,
+            horizonTypeLabel = "Rápida (30m)",
+            elapsedMinutes = 1,
+            entryPrice = 96100.0,
+            targetPrice = 96400.0,
+            invalidationPrice = 95800.0,
+            peakUtilityUsd = 4.2,
+            verdict = com.example.domain.EffectivenessVerdict.ACIERTO_5_USD,
+            detail = "Cumplió objetivo +$4.20"
+        )
+        val rapidWon = com.example.domain.SignalLifecycleEvaluator.evaluate(rapidFolio, winnerRec, anchorMs + 60_000L)
+        assertEquals(com.example.domain.SignalLifecycleStage.CERRADA_GANADORA, rapidWon.stage)
+        assertFalse(rapidWon.canAppearInTop8)
+        val top8AfterWin = com.example.domain.SignalConsolidator.selectTop8ViableUnique(
+            folios = listOf(rapidFolio),
+            liveFolioIds = setOf(rapidFolio.signalId),
+            isViablePredicate = { true },
+            nowMillis = anchorMs + 60_000L,
+            verifiedRecords = mapOf(rapidFolio.signalId to winnerRec)
+        )
+        assertTrue("Señal ganadora debe salir de Top 8", top8AfterWin.isEmpty())
+    }
+
+    @Test
+    fun strategies18And19_detectPanicBlowoffAndPersistentMultiSessionTrend() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 28, 8, 0)
+
+        // Motor #18: 12 calm baseline bars (~100.0, range ~0.6) -> vertical euphoric spike to 105.0 -> red pop candle
+        val calmBars = (0 until 13).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + (i % 2) * 0.15
+            val c = o + if (i % 2 == 0) 0.12 else -0.10
+            MarketBar(
+                symbol = "ETH/USD", basket = BasketBlock.CRYPTO_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = maxOf(o, c) + 0.25, low = minOf(o, c) - 0.25, close = c, volume = 50.0,
+                isClosed = true, source = "COINBASE_SPOT", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val spike1 = calmBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 13 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            open = 100.2, high = 103.0, low = 100.1, close = 102.8, volume = 160.0
+        )
+        val spikePeak = calmBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 14 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 15 * 300_000L),
+            open = 102.8, high = 105.8, low = 102.7, close = 105.0, volume = 260.0
+        )
+        val popRed = calmBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 15 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 16 * 300_000L),
+            open = 105.0, high = 105.1, low = 103.5, close = 103.7, volume = 220.0
+        )
+        val blowoffBars = calmBars + spike1 + spikePeak + popRed
+        val blowoffInd = com.example.domain.TechnicalIndicatorsEngine.compute(blowoffBars)
+        val det18 = com.example.domain.StrategyDetectors.detectPanicBlowoff18(blowoffBars, blowoffInd)
+        assertTrue("Motor #18 debe detectar reventón eufórico vertical a la baja", det18 != null)
+        assertEquals(18, det18?.engineId)
+        assertEquals(com.example.data.SignalDirection.SHORT, det18?.direction)
+
+        // Motor #19: 30 bars persistent downward multi-session trend + orderly pullback to EMA20 resuming down with room to floor
+        val downBars = (0 until 26).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 140.0 - i * 0.75
+            val c = o - 0.55
+            MarketBar(
+                symbol = "NVDA", basket = BasketBlock.STOCKS_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = o + 0.35, low = c - 0.35, close = c, volume = 110.0,
+                isClosed = true, source = "YAHOO_EQUITY", ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        // Dip to deep floor 117.5 then orderly bounce back toward EMA20 (~126.5) and clean red resumption candle
+        val dipFloor = downBars.last().copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 26 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 27 * 300_000L),
+            open = 120.5, high = 120.6, low = 117.5, close = 119.8, volume = 130.0
+        )
+        val pull1 = dipFloor.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 27 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 28 * 300_000L),
+            open = 119.8, high = 123.4, low = 119.7, close = 123.2, volume = 100.0
+        )
+        val pull2 = dipFloor.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 28 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 29 * 300_000L),
+            open = 123.2, high = 126.0, low = 123.0, close = 125.6, volume = 95.0
+        )
+        val resumeRed = dipFloor.copy(
+            openTimeUtc = SessionCalendar.formatUtcIso(startMs + 29 * 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(startMs + 30 * 300_000L),
+            open = 125.6, high = 125.9, low = 123.6, close = 123.8, volume = 150.0
+        )
+        val multiBars = downBars + dipFloor + pull1 + pull2 + resumeRed
+        val multiInd = com.example.domain.TechnicalIndicatorsEngine.compute(multiBars)
+        val det19 = com.example.domain.StrategyDetectors.detectPersistentMultiSessionTrend19(multiBars, multiInd)
+        assertTrue("Motor #19 debe detectar tendencia bajista multi-sesión en retroceso ordenado a EMA20", det19 != null)
+        assertEquals(19, det19?.engineId)
+        assertEquals(com.example.data.SignalDirection.SHORT, det19?.direction)
+    }
+
+    @Test
+    fun appLocalizationAndPerStrategyBoard_supportFourLanguagesAndStrategyStats() {
+        assertEquals(10, com.example.domain.AppLocalization.countries.size)
+        assertEquals("CO", com.example.domain.AppLocalization.countryFor(null).code)
+        assertEquals("America/Bogota", com.example.domain.AppLocalization.countryFor("CO").timezoneId)
+        assertEquals("Alerts", com.example.domain.AppLocalization.strings("en").tabAlerts)
+        assertEquals("Alertas", com.example.domain.AppLocalization.strings("pt").tabAlerts)
+        assertEquals("Alertes", com.example.domain.AppLocalization.strings("fr").tabAlerts)
+        assertEquals("Avisos", com.example.domain.AppLocalization.strings("es").tabAlerts)
+
+        val folios = ScalpingSeedData.ny18DicReferenceFolios()
+        val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
+            folios = folios,
+            liveFolioIds = emptySet(),
+            barsBySymbol = emptyMap()
+        )
+        assertTrue("Debe calcular desglose por estrategia", board.perStrategy.isNotEmpty())
+        assertEquals(folios.size, board.recordsBySignalId.size)
     }
 }

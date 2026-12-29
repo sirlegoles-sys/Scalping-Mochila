@@ -65,6 +65,8 @@ import com.example.data.network.AlertAiConsultantClient
 import com.example.data.network.AlertAiMessage
 import com.example.data.network.InvestmentBoardState
 import com.example.data.network.InvestmentMarketClient
+import com.example.domain.AppLanguage
+import com.example.domain.AppLocalization
 import com.example.domain.ChartTimeframe
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.EffectivenessSummaryBoard
@@ -114,9 +116,9 @@ enum class AppScreen(val label: String) {
 }
 
 enum class AvisosSubTab(val label: String) {
-    VIGENTES("Top 8"),
-    ARCHIVADOS("Viables"),
-    SEGUIMIENTOS("Seguim."),
+    VIGENTES("Top 8 Entrar"),
+    SEGUIMIENTOS("Análisis 30m"),
+    ARCHIVADOS("Resultados"),
     HISTORIAL("Historial")
 }
 
@@ -261,6 +263,9 @@ data class ScalpingUiState(
     val aiSecurityFeedback: String? = null,
     val userDisplayName: String = "",
     val userEmail: String = "",
+    val countryCode: String = "CO",
+    val languageCode: String = "es",
+    val timezoneId: String = "America/Bogota",
     val cloudSyncStatus: String = "Local",
     val cloudError: String? = null,
     val isDeletingAccount: Boolean = false
@@ -347,6 +352,11 @@ class ScalpingViewModel @JvmOverloads constructor(
             ),
             userDisplayName = initialFirebaseUser?.displayName?.trim().orEmpty(),
             userEmail = initialFirebaseUser?.email?.trim().orEmpty(),
+            countryCode = AppLocalization.countryFor(prefs.getString("country_code", "CO")).code,
+            languageCode = AppLanguage.fromCode(prefs.getString("language_code", "es")).code,
+            timezoneId = prefs.getString("timezone_id", null)
+                ?.takeIf { it.isNotBlank() }
+                ?: AppLocalization.countryFor(prefs.getString("country_code", "CO")).timezoneId,
             cloudSyncStatus = if (authenticatedUid.isNotBlank()) "Conectando nube..." else "Local"
         )
     )
@@ -427,7 +437,10 @@ class ScalpingViewModel @JvmOverloads constructor(
                 aiServiceEnabled = current.aiSecurity.aiServiceEnabled,
                 disclaimerAccepted = true,
                 enabledWindows = current.enabledMarketWindows.map { it.id },
-                favoriteSymbols = emptyList()
+                favoriteSymbols = emptyList(),
+                countryCode = current.countryCode,
+                languageCode = current.languageCode,
+                timezoneId = current.timezoneId
             )
             ensureResult.onSuccess { profile ->
                 applyCloudProfile(profile)
@@ -471,6 +484,9 @@ class ScalpingViewModel @JvmOverloads constructor(
         } else {
             _uiState.value.enabledMarketWindows
         }
+        val syncedCountry = AppLocalization.countryFor(profile.countryCode)
+        val syncedLanguage = AppLanguage.fromCode(profile.languageCode)
+        val syncedTimezone = profile.timezoneId.trim().ifBlank { syncedCountry.timezoneId }
 
         prefs.edit()
             .putString("app_theme_style", syncedTheme.id)
@@ -478,6 +494,9 @@ class ScalpingViewModel @JvmOverloads constructor(
             .putBoolean("viable_only_notifications", profile.viableOnlyNotifications)
             .putInt("scan_interval_seconds", syncedInterval)
             .putStringSet("enabled_market_windows", syncedWindows.map { it.id }.toSet())
+            .putString("country_code", syncedCountry.code)
+            .putString("language_code", syncedLanguage.code)
+            .putString("timezone_id", syncedTimezone)
             .apply()
         aiSecurityStore.setAiServiceEnabled(profile.aiServiceEnabled)
         if (profile.email.isNotBlank()) {
@@ -488,6 +507,9 @@ class ScalpingViewModel @JvmOverloads constructor(
             state.copy(
                 userDisplayName = profile.displayName.ifBlank { state.userDisplayName },
                 userEmail = profile.email.ifBlank { state.userEmail },
+                countryCode = syncedCountry.code,
+                languageCode = syncedLanguage.code,
+                timezoneId = syncedTimezone,
                 themeStyle = syncedTheme,
                 alertsPaused = profile.alertsPaused,
                 viableOnlyNotifications = profile.viableOnlyNotifications,
@@ -509,7 +531,10 @@ class ScalpingViewModel @JvmOverloads constructor(
         viableOnlyNotifications: Boolean? = null,
         scanIntervalSeconds: Int? = null,
         aiServiceEnabled: Boolean? = null,
-        enabledWindows: List<String>? = null
+        enabledWindows: List<String>? = null,
+        countryCode: String? = null,
+        languageCode: String? = null,
+        timezoneId: String? = null
     ) {
         val repo = cloudRepository ?: return
         viewModelScope.launch {
@@ -519,7 +544,10 @@ class ScalpingViewModel @JvmOverloads constructor(
                 viableOnlyNotifications = viableOnlyNotifications,
                 scanIntervalSeconds = scanIntervalSeconds,
                 aiServiceEnabled = aiServiceEnabled,
-                enabledWindows = enabledWindows
+                enabledWindows = enabledWindows,
+                countryCode = countryCode,
+                languageCode = languageCode,
+                timezoneId = timezoneId
             ).onFailure { err ->
                 Log.w("ScalpingViewModel", "Cloud preference sync deferred: ${err.message}")
             }
@@ -973,6 +1001,28 @@ class ScalpingViewModel @JvmOverloads constructor(
         prefs.edit().putString("app_theme_style", style.id).apply()
         _uiState.update { it.copy(themeStyle = style) }
         syncCloudPreferences(themeStyle = style.id)
+    }
+
+    fun setUserCountryAndLanguage(countryCode: String, languageCode: String) {
+        val country = AppLocalization.countryFor(countryCode)
+        val lang = AppLanguage.fromCode(languageCode)
+        prefs.edit()
+            .putString("country_code", country.code)
+            .putString("language_code", lang.code)
+            .putString("timezone_id", country.timezoneId)
+            .apply()
+        _uiState.update {
+            it.copy(
+                countryCode = country.code,
+                languageCode = lang.code,
+                timezoneId = country.timezoneId
+            )
+        }
+        syncCloudPreferences(
+            countryCode = country.code,
+            languageCode = lang.code,
+            timezoneId = country.timezoneId
+        )
     }
 
     fun setScanIntervalSeconds(seconds: Int) {

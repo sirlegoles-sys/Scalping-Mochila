@@ -301,6 +301,34 @@ object FormationCatalog {
             indicatorsUsed = listOf("Línea de Apertura %", "Ritmo histórico 15m", "Escalera 15/30/45/60m")
         ),
         FormationStrategyLesson(
+            code = "#18",
+            title = "Pánico / Euforia Clímax (Reventón Vertical)",
+            group = "BASE",
+            styleTag = "Rápida · Entrar máx. 2 min",
+            difficulty = "Intermedio",
+            diagramType = FormationDiagramType.BOLLINGER_SQUEEZE,
+            plainExplanation = "Detecta cuando un activo se dispara demasiado rápido por euforia o pánico (más de 2.4 veces su velocidad normal y fuera de la banda de Bollinger) y aparece la primera vela de freno indicando que el globo acaba de reventar.",
+            howToEnterLong = "Caída vertical de pánico por debajo de la banda inferior + primera vela verde limpia de absorción (rebote rápido).",
+            howToEnterShort = "Subida parabólica exagerada por encima de la banda superior + primera vela roja cerrada perdiendo el máximo anterior (reventón a la baja).",
+            whenToAvoid = "Nunca entres contra una subida vertical mientras las velas sigan cerrando verdes en máximos; espera SIEMPRE la primera vela cerrada de giro.",
+            concreteExample = "NVDA o SOL/USD sube +3.2% vertical en 15 minutos saliéndose de Bollinger y cierra una vela roja firme bajo el pico -> REVENTÓN A LA BAJA ↓ (entrar en máx. 2 min).",
+            indicatorsUsed = listOf("Bandas de Bollinger", "EMA 20", "Velocidad ATR ×2.4")
+        ),
+        FormationStrategyLesson(
+            code = "#19",
+            title = "Tendencia Persistente Multi-Sesión (Largo Plazo / 9 Días)",
+            group = "BASE",
+            styleTag = "Largo Plazo · Aguantar retroceso",
+            difficulty = "Principiante",
+            diagramType = FormationDiagramType.VWAP_PULLBACK,
+            plainExplanation = "Identifica instrumentos que llevan varias sesiones o días cayendo o subiendo de forma sostenida (como una acción tecnológica en corrección prolongada) y espera un respiro ordenado hacia EMA 20 para entrar a favor de la corriente principal sin perseguir el piso.",
+            howToEnterLong = "4 bloques consecutivos con promedios ascendentes + EMA 20 > EMA 50 + retroceso limpio hacia EMA 20 con vela verde de continuación.",
+            howToEnterShort = "4 bloques consecutivos con promedios descendentes + EMA 20 < EMA 50 + rebote ordenado hacia EMA 20 con vela roja retomando la baja.",
+            whenToAvoid = "Si el activo ya está pegado al extremo del día lejos de EMA 20, espera el retroceso para no quedar atrapado en el rebote.",
+            concreteExample = "NVIDIA (NVDA) acumula sesiones bajando de forma ordenada, rebota a tocar EMA 20 y cierra vela roja limpia -> LARGO PLAZO A LA BAJA ↓ (aguantar retrocesos).",
+            indicatorsUsed = listOf("EMA 20", "EMA 50", "Estructura 4 bloques / 9 Días")
+        ),
+        FormationStrategyLesson(
             code = "INT-01",
             title = "RSI + Doble EMA (Sobreventa/Sobrecompra con Tendencia)",
             group = "INTERNET",

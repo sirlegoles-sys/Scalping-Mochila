@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.InstrumentCatalog
 import com.example.domain.RiskGate
 import com.example.domain.SessionCalendar
+import com.example.domain.SignalLifecycleEvaluator
+import com.example.domain.SignalLifecycleStage
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.AlertAiConsultantCard
 import com.example.ui.components.DirectionBadge
@@ -53,6 +55,8 @@ import com.example.ui.components.ThreeWayVerificationCard
 import com.example.ui.components.TrafficLightBadge
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CrimsonContainer
+import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
@@ -96,6 +100,17 @@ fun FichaScreen(
         if (live.size > folio.bars.size) live else folio.bars
     }
     val takeProfitRef = viableSpot.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
+    val verifiedRecord = state.effectivenessBoard?.recordsBySignalId?.get(folio.signalId)
+    val assetEff = state.effectivenessBoard?.perAsset?.firstOrNull { it.symbol == folio.symbol }
+    val strategyEff = state.effectivenessBoard?.perStrategy?.firstOrNull { row ->
+        val cleanName = folio.strategyName.substringBefore(" ·").trim()
+        row.strategyName.equals(cleanName, ignoreCase = true) ||
+            folio.strategyName.contains(row.strategyName, ignoreCase = true)
+    }
+    val nowMs = System.currentTimeMillis()
+    val lifecycle = remember(folio.signalId, folio.outcomeLight, folio.isActive, verifiedRecord?.verdict, nowMs / 10_000L) {
+        SignalLifecycleEvaluator.evaluate(folio, verifiedRecord, nowMs)
+    }
 
     if (showExpandedChart) {
         com.example.ui.components.ExpandableNativeChartDialog(
@@ -181,6 +196,67 @@ fun FichaScreen(
                         color = dirBannerFg,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
+                }
+
+                // Stamped Entry Window & Effectiveness Verdict Banner (RÁPIDA vs LARGO PLAZO + Ganadora/Perdedora)
+                val (lcBg, lcFg) = when (lifecycle.stage) {
+                    SignalLifecycleStage.ACTIVA_ENTRAR -> EmeraldContainer.copy(alpha = 0.65f) to EmeraldOnContainer
+                    SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> AmberContainer.copy(alpha = 0.72f) to AmberOnContainer
+                    SignalLifecycleStage.CERRADA_GANADORA -> EmeraldContainer.copy(alpha = 0.88f) to EmeraldOnContainer
+                    SignalLifecycleStage.CERRADA_PERDEDORA -> CrimsonContainer.copy(alpha = 0.82f) to CrimsonOnContainer
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().testTag("ficha_lifecycle_verdict_card"),
+                    color = lcBg,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.1.dp, lcFg.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SemanticPill(
+                                text = lifecycle.categoryBadge,
+                                containerColor = CyanContainer.copy(alpha = 0.85f),
+                                contentColor = CyanOnContainer
+                            )
+                            SemanticPill(
+                                text = lifecycle.statusBadge,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                contentColor = lcFg
+                            )
+                        }
+                        Text(
+                            text = lifecycle.statusExplanation,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = lcFg
+                        )
+                        if (assetEff != null || strategyEff != null) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                assetEff?.let { row ->
+                                    SemanticPill(
+                                        text = "Efectividad ${row.symbol}: ${"%.0f".format(Locale.US, row.hitRatePct)}% (${row.hitsCount}G / ${row.failsCount}P)",
+                                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                strategyEff?.let { row ->
+                                    SemanticPill(
+                                        text = "Estrategia: ${"%.0f".format(Locale.US, row.hitRatePct)}% (${row.hitsCount}G / ${row.failsCount}P)",
+                                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -476,7 +552,11 @@ fun FichaScreen(
                     SignalDetailCard(
                         folio = folio,
                         extendedBars = extendedBars,
-                        showInlineProjection = false
+                        showInlineProjection = false,
+                        verifiedRecord = verifiedRecord,
+                        assetEffectiveness = assetEff,
+                        strategyEffectiveness = strategyEff,
+                        nowMillis = nowMs
                     )
                 }
                 item { RiskGateSummaryCard(assessment = risk, symbol = folio.symbol) }

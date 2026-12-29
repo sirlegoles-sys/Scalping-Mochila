@@ -21,9 +21,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.data.MarketBar
 import com.example.data.SignalFolio
+import com.example.domain.AssetEffectivenessRow
 import com.example.domain.InstrumentCatalog
+import com.example.domain.SignalLifecycleEvaluator
+import com.example.domain.SignalLifecycleStage
+import com.example.domain.StrategyEffectivenessRow
+import com.example.domain.VerifiedSignalRecord
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CrimsonContainer
+import com.example.ui.theme.CrimsonOnContainer
+import com.example.ui.theme.CyanContainer
+import com.example.ui.theme.CyanOnContainer
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldOnContainer
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -31,6 +46,10 @@ fun SignalDetailCard(
     folio: SignalFolio,
     extendedBars: List<MarketBar> = emptyList(),
     showInlineProjection: Boolean = true,
+    verifiedRecord: VerifiedSignalRecord? = null,
+    assetEffectiveness: AssetEffectivenessRow? = null,
+    strategyEffectiveness: StrategyEffectivenessRow? = null,
+    nowMillis: Long = System.currentTimeMillis(),
     modifier: Modifier = Modifier
 ) {
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
@@ -42,6 +61,9 @@ fun SignalDetailCard(
 
     val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
     val takeProfitRef = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
+    val lifecycle = remember(folio.signalId, folio.outcomeLight, folio.isActive, verifiedRecord?.verdict, nowMillis / 10_000L) {
+        SignalLifecycleEvaluator.evaluate(folio, verifiedRecord, nowMillis)
+    }
 
     if (showExpandedChart) {
         ExpandableNativeChartDialog(
@@ -113,6 +135,67 @@ fun SignalDetailCard(
                 GovernanceBadge(folio.governanceState)
                 ConfidenceBadge(folio.confidenceBand)
                 TrafficLightBadge(folio.outcomeLight)
+            }
+
+            // Stamped Entry Status & Effectiveness Verdict Card (RÁPIDA vs LARGO PLAZO + per-asset & per-strategy hit rate)
+            val (verdictBg, verdictFg) = when (lifecycle.stage) {
+                SignalLifecycleStage.ACTIVA_ENTRAR -> EmeraldContainer.copy(alpha = 0.60f) to EmeraldOnContainer
+                SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> AmberContainer.copy(alpha = 0.65f) to AmberOnContainer
+                SignalLifecycleStage.CERRADA_GANADORA -> EmeraldContainer.copy(alpha = 0.85f) to EmeraldOnContainer
+                SignalLifecycleStage.CERRADA_PERDEDORA -> CrimsonContainer.copy(alpha = 0.78f) to CrimsonOnContainer
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = verdictBg,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, verdictFg.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        SemanticPill(
+                            text = lifecycle.categoryBadge,
+                            containerColor = CyanContainer.copy(alpha = 0.85f),
+                            contentColor = CyanOnContainer
+                        )
+                        SemanticPill(
+                            text = lifecycle.statusBadge,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = verdictFg
+                        )
+                    }
+                    Text(
+                        text = lifecycle.statusExplanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = verdictFg
+                    )
+                    if (assetEffectiveness != null || strategyEffectiveness != null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            assetEffectiveness?.let { row ->
+                                SemanticPill(
+                                    text = "Efectividad ${row.symbol}: ${"%.0f".format(Locale.US, row.hitRatePct)}% (${row.hitsCount}G/${row.failsCount}P)",
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            strategyEffectiveness?.let { row ->
+                                SemanticPill(
+                                    text = "Estrategia: ${"%.0f".format(Locale.US, row.hitRatePct)}% (${row.hitsCount}G/${row.failsCount}P)",
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Gráfica 1: Velas extendidas del día + todos los indicadores + Ampliar / TradingView
