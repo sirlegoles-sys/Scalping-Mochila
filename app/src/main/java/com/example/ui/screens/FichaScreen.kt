@@ -128,12 +128,15 @@ fun FichaScreen(
                 showExpandedChart = false
                 showTradingView = true
             },
-            onDismiss = { showExpandedChart = false }
+            onDismiss = { showExpandedChart = false },
+            direction = folio.direction,
+            alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc
         )
     }
     if (showTradingView) {
         com.example.ui.components.TradingViewChartDialog(
             symbol = folio.symbol,
+            timezoneId = state.timezoneId,
             onDismiss = { showTradingView = false }
         )
     }
@@ -184,7 +187,7 @@ fun FichaScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${folio.strategyName} · ${folio.cotDisplayTime}",
+                            text = "${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)} · ${folio.cotDisplayTime}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -296,17 +299,107 @@ fun FichaScreen(
             }
         }
 
-        if (folio.engineId == 6 || folio.strategyName.contains("Divergencia", ignoreCase = true)) {
+        val isDivergenceFolio = folio.engineId == 6 ||
+            folio.engineId == 20 ||
+            folio.strategyName.contains("Divergencia", ignoreCase = true) ||
+            folio.strategyName.contains("Espejo", ignoreCase = true) ||
+            folio.strategyName.contains("Arrastre", ignoreCase = true)
+        if (isDivergenceFolio) {
             item {
-                Button(
-                    onClick = { onCompareDivergenceGroup(folio) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_ficha_compare_divergence_group")
+                val divCtx = remember(folio.signalId, state.basketDivergence, state.liveM5BySymbol) {
+                    com.example.domain.CurveComparatorEngine.resolveDivergenceGroupForFolio(
+                        folio = folio,
+                        basketDivergence = state.basketDivergence,
+                        availableSymbols = state.liveM5BySymbol.keys
+                    )
+                }
+                val isArrastre = folio.engineId == 20 || folio.strategyName.contains("Arrastre", ignoreCase = true)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
                 ) {
-                    Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Comparar grupo de divergencia en lienzo (3–4 curvas)")
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isArrastre) "Mapa de Divergencia · Efecto Arrastre" else "Mapa de Divergencia · Espejo de Mercado",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SemanticPill(
+                                text = "Grupo de ${divCtx.symbols.size} activos",
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
+                        Text(
+                            text = if (isArrastre) {
+                                "Giro de rezagado: el líder ya arrancó y este activo acaba de girar en su misma dirección (se emite 1 aviso individual por cada rezagado que gira)."
+                            } else {
+                                "Tendencia del líder: muestra el activo que jalonea al grupo y la brecha contra los demás instrumentos."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Líder que jalonea (1):",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            SemanticPill(
+                                text = "${InstrumentCatalog.shortFullName(divCtx.leaderSymbol)} (${divCtx.leaderSymbol})",
+                                containerColor = EmeraldContainer,
+                                contentColor = EmeraldOnContainer
+                            )
+                            Text(
+                                text = "Activos rezagados en este grupo (${divCtx.followerSymbols.size}):",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                divCtx.followerSymbols.forEach { sym ->
+                                    val isCurrent = sym == folio.symbol
+                                    SemanticPill(
+                                        text = if (isCurrent) {
+                                            "${InstrumentCatalog.shortFullName(sym)} ($sym) · ESTE AVISO"
+                                        } else {
+                                            "${InstrumentCatalog.shortFullName(sym)} ($sym)"
+                                        },
+                                        containerColor = if (isCurrent) AmberContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                        contentColor = if (isCurrent) AmberOnContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = divCtx.rolesSummarySpanish,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f)
+                        )
+                        Button(
+                            onClick = { onCompareDivergenceGroup(folio) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_ficha_compare_divergence_group")
+                        ) {
+                            Icon(Icons.Filled.CompareArrows, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Comparar grupo de ${divCtx.symbols.size} activos en lienzo")
+                        }
+                    }
                 }
             }
         }
@@ -319,6 +412,7 @@ fun FichaScreen(
                 entryPrice = folio.annotation.entryRefPrice,
                 takeProfitPrice = takeProfitRef,
                 invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
+                alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc,
                 onExpandChart = { showExpandedChart = true },
                 onOpenTradingView = { showTradingView = true }
             )

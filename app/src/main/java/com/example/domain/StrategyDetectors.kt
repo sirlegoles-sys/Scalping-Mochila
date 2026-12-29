@@ -227,26 +227,26 @@ object StrategyDetectors {
             brokeUp -> EngineDetection(
                 engineId = 1,
                 familyId = 2,
-                strategyName = "Ruptura confirmada (#1/#2)",
+                strategyName = "Rompe Techos",
                 detectorKey = "LEVEL_BREAK_CLOSED",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = lastBar.close,
                 invalidationPrice = ceiling - range * 0.25,
-                ruleSummary = "Motor #1/#2: 2 cierres M5 crecientes a tiempo sobre techo (${lastLongWick.label})."
+                ruleSummary = "2 cierres M5 crecientes a tiempo sobre el techo (${lastLongWick.label})."
             )
             brokeDown -> EngineDetection(
                 engineId = 1,
                 familyId = 2,
-                strategyName = "Ruptura confirmada (#1/#2)",
+                strategyName = "Rompe Techos",
                 detectorKey = "LEVEL_BREAK_CLOSED",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = lastBar.close,
                 invalidationPrice = floor + range * 0.25,
-                ruleSummary = "Motor #1/#2: 2 cierres M5 decrecientes a tiempo bajo piso (${lastShortWick.label})."
+                ruleSummary = "2 cierres M5 decrecientes a tiempo bajo el piso (${lastShortWick.label})."
             )
             else -> null
         }
@@ -295,26 +295,26 @@ object StrategyDetectors {
             sweptBelowAndRecovered -> EngineDetection(
                 engineId = 1,
                 familyId = 11,
-                strategyName = "Barrido de liquidez (#11)",
+                strategyName = "Caza Stops",
                 detectorKey = "LIQUIDITY_SWEEP_CLOSED",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = confirmBar.close,
                 invalidationPrice = sweepBar.low - range * 0.05,
-                ruleSummary = "Barrido #11 temprano: mecha bajo piso (${"%.0f".format(Locale.US, lowerSweepTail * 100)}%) + recuperación (${longWick.label})."
+                ruleSummary = "Barrido bajo piso (${"%.0f".format(Locale.US, lowerSweepTail * 100)}%) + recuperación limpia (${longWick.label})."
             )
             sweptAboveAndRecovered -> EngineDetection(
                 engineId = 1,
                 familyId = 11,
-                strategyName = "Barrido de liquidez (#11)",
+                strategyName = "Caza Stops",
                 detectorKey = "LIQUIDITY_SWEEP_CLOSED",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = confirmBar.close,
                 invalidationPrice = sweepBar.high + range * 0.05,
-                ruleSummary = "Barrido #11 temprano: mecha sobre techo (${"%.0f".format(Locale.US, upperSweepTail * 100)}%) + giro (${shortWick.label})."
+                ruleSummary = "Barrido sobre techo (${"%.0f".format(Locale.US, upperSweepTail * 100)}%) + giro limpio (${shortWick.label})."
             )
             else -> null
         }
@@ -370,26 +370,26 @@ object StrategyDetectors {
             orbLong -> EngineDetection(
                 engineId = 8,
                 familyId = 8,
-                strategyName = "Ruptura de apertura ORB (#8)",
+                strategyName = "Arranque de Sesión",
                 detectorKey = "ORB_M5_CLOSED",
                 direction = SignalDirection.LONG,
                 floorPrice = orbLow,
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbHigh - orbSpan * 0.35,
-                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 sobre rango inicial (${longWick.label}) · $activityLabel."
+                ruleSummary = "Ruptura de apertura a tiempo: cierre M5 sobre rango inicial (${longWick.label}) · $activityLabel."
             )
             orbShort -> EngineDetection(
                 engineId = 8,
                 familyId = 8,
-                strategyName = "Ruptura de apertura ORB (#8)",
+                strategyName = "Arranque de Sesión",
                 detectorKey = "ORB_M5_CLOSED",
                 direction = SignalDirection.SHORT,
                 floorPrice = orbLow,
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbLow + orbSpan * 0.35,
-                ruleSummary = "Motor #8 ORB a tiempo: cierre M5 bajo rango inicial (${shortWick.label}) · $activityLabel."
+                ruleSummary = "Ruptura de apertura a tiempo: cierre M5 bajo rango inicial (${shortWick.label}) · $activityLabel."
             )
             else -> null
         }
@@ -439,26 +439,26 @@ object StrategyDetectors {
             strongBull -> EngineDetection(
                 engineId = 3,
                 familyId = 3,
-                strategyName = "Impulso con volumen (#3)",
+                strategyName = "Ola Turbo",
                 detectorKey = "IMPULSE_VOLUME_M5",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b1.low,
-                ruleSummary = "Motor #3 temprano: 2 velas M5 verdes firmes (${w2Long.label}) + $energyText."
+                ruleSummary = "Impulso temprano: 2 velas M5 verdes firmes (${w2Long.label}) + $energyText."
             )
             strongBear -> EngineDetection(
                 engineId = 3,
                 familyId = 3,
-                strategyName = "Impulso con volumen (#3)",
+                strategyName = "Ola Turbo",
                 detectorKey = "IMPULSE_VOLUME_M5",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b1.high,
-                ruleSummary = "Motor #3 temprano: 2 velas M5 rojas firmes (${w2Short.label}) + $energyText."
+                ruleSummary = "Impulso temprano: 2 velas M5 rojas firmes (${w2Short.label}) + $energyText."
             )
             else -> null
         }
@@ -542,7 +542,7 @@ object StrategyDetectors {
             threeConfirmedGreens || earlyTwoGreens -> EngineDetection(
                 engineId = 3,
                 familyId = 31,
-                strategyName = if (earlyTwoGreens) "Giro temprano al alza (#3)" else "Giro confirmado al alza (#3)",
+                strategyName = "Giro al Alza",
                 detectorKey = "TREND_REVERSAL_3BARS",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
@@ -550,15 +550,15 @@ object StrategyDetectors {
                 entryRefPrice = b2.close,
                 invalidationPrice = minOf(b0.low, b1.low),
                 ruleSummary = if (earlyTwoGreens) {
-                    "Giro #3 TEMPRANO (2 velas firmes con ≥38% recorrido libre antes del techo · ${g2.label})."
+                    "Giro temprano al alza: 2 velas firmes con ≥38% recorrido libre antes del techo (${g2.label})."
                 } else {
-                    "Giro #3 estructural: 3 cuerpos M5 verdes crecientes venciendo techo previo (${g2.label})."
+                    "Giro estructural confirmado: 3 cuerpos M5 verdes crecientes venciendo techo previo (${g2.label})."
                 }
             )
             threeConfirmedReds || earlyTwoReds -> EngineDetection(
                 engineId = 3,
                 familyId = 31,
-                strategyName = if (earlyTwoReds) "Giro temprano a la baja (#3)" else "Giro confirmado a la baja (#3)",
+                strategyName = "Giro a la Baja",
                 detectorKey = "TREND_REVERSAL_3BARS",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
@@ -566,9 +566,9 @@ object StrategyDetectors {
                 entryRefPrice = b2.close,
                 invalidationPrice = maxOf(b0.high, b1.high),
                 ruleSummary = if (earlyTwoReds) {
-                    "Giro #3 TEMPRANO (2 velas rojas firmes con ≥38% recorrido libre antes del piso · ${r2.label})."
+                    "Giro temprano a la baja: 2 velas rojas firmes con ≥38% recorrido libre antes del piso (${r2.label})."
                 } else {
-                    "Giro #3 estructural: 3 cuerpos M5 rojos decrecientes rompiendo piso previo (${r2.label})."
+                    "Giro estructural confirmado: 3 cuerpos M5 rojos decrecientes rompiendo piso previo (${r2.label})."
                 }
             )
             else -> null
@@ -612,14 +612,14 @@ object StrategyDetectors {
             return EngineDetection(
                 engineId = 18,
                 familyId = 18,
-                strategyName = "Pánico / Euforia Clímax (#18 · Reventón)",
+                strategyName = "Giro Relámpago",
                 detectorKey = "PANIC_BLOWOFF_18",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = bTrigger.close,
                 invalidationPrice = maxOf(bPeak.high, bTrigger.high) + avgRange * 0.25,
-                ruleSummary = "Clímax #18 (reventón a la baja): aceleración vertical ${"%.1f".format(Locale.US, surgeUp / avgRange)}× por encima de lo normal sobre banda superior y primera vela roja de agotamiento."
+                ruleSummary = "Clímax de euforia (reventón a la baja): aceleración vertical ${"%.1f".format(Locale.US, surgeUp / avgRange)}× por encima de lo normal sobre banda superior y primera vela roja de agotamiento."
             )
         }
 
@@ -637,14 +637,14 @@ object StrategyDetectors {
             return EngineDetection(
                 engineId = 18,
                 familyId = 18,
-                strategyName = "Pánico / Capitulación (#18 · Rebote)",
+                strategyName = "Giro Relámpago",
                 detectorKey = "PANIC_BLOWOFF_18",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = bTrigger.close,
                 invalidationPrice = minOf(bPeak.low, bTrigger.low) - avgRange * 0.25,
-                ruleSummary = "Clímax #18 (rebote de pánico): caída vertical ${"%.1f".format(Locale.US, crashDown / avgRange)}× bajo banda inferior con primera vela verde de absorción institucional."
+                ruleSummary = "Clímax de pánico (rebote rápido): caída vertical ${"%.1f".format(Locale.US, crashDown / avgRange)}× bajo banda inferior con primera vela verde de absorción."
             )
         }
         return null
@@ -694,14 +694,14 @@ object StrategyDetectors {
             return EngineDetection(
                 engineId = 19,
                 familyId = 19,
-                strategyName = "Tendencia Persistente Multi-Sesión (#19 · Largo Plazo)",
+                strategyName = "Tendencia Firme",
                 detectorKey = "MULTI_SESSION_TREND_19",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(ema50, last.high) + avgRange * 0.45,
-                ruleSummary = "Largo Plazo #19: tendencia bajista persistente en 4 bloques seguidos (${"%.2f".format(Locale.US, netDropPct)}%) con retroceso ordenado a EMA20 y espacio libre para continuar a la baja."
+                ruleSummary = "Tendencia bajista persistente en 4 bloques seguidos (${"%.2f".format(Locale.US, netDropPct)}%) con retroceso ordenado a EMA20 y espacio libre."
             )
         }
 
@@ -718,14 +718,14 @@ object StrategyDetectors {
             return EngineDetection(
                 engineId = 19,
                 familyId = 19,
-                strategyName = "Tendencia Persistente Multi-Sesión (#19 · Largo Plazo)",
+                strategyName = "Tendencia Firme",
                 detectorKey = "MULTI_SESSION_TREND_19",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(ema50, last.low) - avgRange * 0.45,
-                ruleSummary = "Largo Plazo #19: tendencia alcista persistente en 4 bloques seguidos (+${"%.2f".format(Locale.US, netRisePct)}%) con retroceso ordenado a EMA20 y espacio libre para continuar al alza."
+                ruleSummary = "Tendencia alcista persistente en 4 bloques seguidos (+${"%.2f".format(Locale.US, netRisePct)}%) con retroceso ordenado a EMA20 y espacio libre."
             )
         }
         return null
@@ -794,26 +794,26 @@ object StrategyDetectors {
             (staircaseUp || classicM15Up) && netMove > 0.0 && latestM15Up && lastBarConfirmsUp -> EngineDetection(
                 engineId = 4,
                 familyId = 4,
-                strategyName = "Tendencia a largo plazo intradía (#4)",
+                strategyName = "Ruta Swing",
                 detectorKey = "SESSION_TREND_M5_M15",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = prevTwoM15.minOf { it.low },
-                ruleSummary = "Tendencia a largo plazo intradía (#4): $risingM15/$totalM15Steps M15 al alza (+${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${longWick.label}."
+                ruleSummary = "Ruta Swing intradía: $risingM15/$totalM15Steps bloques M15 al alza (+${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${longWick.label}."
             )
             (staircaseDown || classicM15Down) && netMove < 0.0 && latestM15Down && lastBarConfirmsDown -> EngineDetection(
                 engineId = 4,
                 familyId = 4,
-                strategyName = "Tendencia a largo plazo intradía (#4)",
+                strategyName = "Ruta Swing",
                 detectorKey = "SESSION_TREND_M5_M15",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = prevTwoM15.maxOf { it.high },
-                ruleSummary = "Tendencia a largo plazo intradía (#4): $fallingM15/$totalM15Steps M15 a la baja (-${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${shortWick.label}."
+                ruleSummary = "Ruta Swing intradía: $fallingM15/$totalM15Steps bloques M15 a la baja (-${"%.2f".format(Locale.US, pctMove)}% desde apertura)$ladderNote · ${shortWick.label}."
             )
             else -> null
         }
@@ -877,26 +877,26 @@ object StrategyDetectors {
             risingFloor -> EngineDetection(
                 engineId = 4,
                 familyId = 41,
-                strategyName = "Tendencia a largo plazo · Piso ascendente (#4)",
+                strategyName = "Ruta Swing · Piso Firme",
                 detectorKey = "RISING_FLOOR_GRIND_M15",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = wickLows.drop(1).minOf { it },
-                ruleSummary = "Tendencia a largo plazo (#4 Piso ascendente ${mins}m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
+                ruleSummary = "Ruta Swing (piso ascendente ${mins}m): suelo M15 sube paso a paso sin volver al piso previo (+${"%.2f".format(Locale.US, riseFromFloorPct)}%) · ${longWick.label}."
             )
             fallingCeiling -> EngineDetection(
                 engineId = 4,
                 familyId = 41,
-                strategyName = "Tendencia a largo plazo · Techo descendente (#4)",
+                strategyName = "Ruta Swing · Techo Firme",
                 detectorKey = "RISING_FLOOR_GRIND_M15",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = wickHighs.drop(1).maxOf { it },
-                ruleSummary = "Tendencia a largo plazo (#4 Techo descendente ${mins}m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
+                ruleSummary = "Ruta Swing (techo descendente ${mins}m): techo M15 baja paso a paso sin volver al techo previo (-${"%.2f".format(Locale.US, dropFromCeilPct)}%) · ${shortWick.label}."
             )
             else -> null
         }
@@ -967,26 +967,26 @@ object StrategyDetectors {
             reboundFromFloor -> EngineDetection(
                 engineId = 5,
                 familyId = 5,
-                strategyName = "Volatilidad zigzag (#5)",
+                strategyName = "Rebote Zigzag",
                 detectorKey = "RANGE_VALLEY_ZIGZAG",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = floor - width * 0.12,
-                ruleSummary = "Volatilidad zigzag (#5, sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + rebote temprano (${w2Long.label})."
+                ruleSummary = "Rebote Zigzag en canal limpio: $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + rebote temprano (${w2Long.label})."
             ).copy(isProtectedContract = true)
             reboundFromCeil -> EngineDetection(
                 engineId = 5,
                 familyId = 5,
-                strategyName = "Volatilidad zigzag (#5)",
+                strategyName = "Rebote Zigzag",
                 detectorKey = "RANGE_VALLEY_ZIGZAG",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = ceiling + width * 0.12,
-                ruleSummary = "Volatilidad zigzag (#5, sin RSI): $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + giro temprano (${w2Short.label})."
+                ruleSummary = "Rebote Zigzag en canal limpio: $alternations alternancias (${"%.2f".format(Locale.US, bandPct)}%) + giro temprano (${w2Short.label})."
             ).copy(isProtectedContract = true)
             else -> null
         }
@@ -1081,26 +1081,26 @@ object StrategyDetectors {
             panicReversal -> EngineDetection(
                 engineId = 15,
                 familyId = 15,
-                strategyName = "Pánico/Reversión (#15)",
+                strategyName = "Pulso Pánico",
                 detectorKey = "SHOCK_EXHAUSTION_M5",
                 direction = SignalDirection.LONG,
                 floorPrice = minOf(floor, shock.low),
                 ceilingPrice = maxOf(ceiling, mean),
                 entryRefPrice = confirm.close,
                 invalidationPrice = shock.low - sd * 0.25,
-                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · $spikeTag + giro alcista$macroTag."
+                ruleSummary = "Pulso Extremo (pánico): Z=${String.format(Locale.US, "%.2f", zShock)} · $spikeTag + giro alcista$macroTag."
             )
             bubbleReversal -> EngineDetection(
                 engineId = 15,
                 familyId = 15,
-                strategyName = "Burbuja/Reversión (#15)",
+                strategyName = "Pulso Burbuja",
                 detectorKey = "SHOCK_EXHAUSTION_M5",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, mean),
                 ceilingPrice = maxOf(ceiling, shock.high),
                 entryRefPrice = confirm.close,
                 invalidationPrice = shock.high + sd * 0.25,
-                ruleSummary = "Motor #15: Z=${String.format(Locale.US, "%.2f", zShock)} · $spikeTag + giro bajista$macroTag."
+                ruleSummary = "Pulso Extremo (burbuja): Z=${String.format(Locale.US, "%.2f", zShock)} · $spikeTag + giro bajista$macroTag."
             )
             else -> null
         }
@@ -1136,26 +1136,26 @@ object StrategyDetectors {
             crossUp -> EngineDetection(
                 engineId = 12,
                 familyId = 12,
-                strategyName = "Canal ALMA-EMA (#12)",
+                strategyName = "Cruce Maestro",
                 detectorKey = "ALMA_EMA_CROSS_M5",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(last.low, closedM5[closedM5.size - 2].low) - span * 0.05,
-                ruleSummary = "Canal ALMA-EMA (#12): cruce alcista ALMA(9) sobre EMA(13) en M5 cerrado con cuerpo limpio."
+                ruleSummary = "Cruce Maestro: cruce alcista ALMA(9) sobre EMA(13) en M5 cerrado con cuerpo limpio."
             )
             crossDown -> EngineDetection(
                 engineId = 12,
                 familyId = 12,
-                strategyName = "Canal ALMA-EMA (#12)",
+                strategyName = "Cruce Maestro",
                 detectorKey = "ALMA_EMA_CROSS_M5",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(last.high, closedM5[closedM5.size - 2].high) + span * 0.05,
-                ruleSummary = "Canal ALMA-EMA (#12): cruce bajista ALMA(9) bajo EMA(13) en M5 cerrado con cuerpo limpio."
+                ruleSummary = "Cruce Maestro: cruce bajista ALMA(9) bajo EMA(13) en M5 cerrado con cuerpo limpio."
             )
             else -> null
         }
@@ -1192,26 +1192,26 @@ object StrategyDetectors {
             freshLong -> EngineDetection(
                 engineId = 13,
                 familyId = 13,
-                strategyName = "Triple EMA (#13)",
+                strategyName = "Triple Impulso",
                 detectorKey = "TRIPLE_EMA_BREAK_M5",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(e10[n - 1], last.low),
-                ruleSummary = "Triple EMA (#13): abanico alcista EMA 5>10>21 recién alineado en cierre M5."
+                ruleSummary = "Triple Impulso: abanico alcista EMA 5>10>21 recién alineado en cierre M5."
             )
             freshShort -> EngineDetection(
                 engineId = 13,
                 familyId = 13,
-                strategyName = "Triple EMA (#13)",
+                strategyName = "Triple Impulso",
                 detectorKey = "TRIPLE_EMA_BREAK_M5",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(e10[n - 1], last.high),
-                ruleSummary = "Triple EMA (#13): abanico bajista EMA 5<10<21 recién alineado en cierre M5."
+                ruleSummary = "Triple Impulso: abanico bajista EMA 5<10<21 recién alineado en cierre M5."
             )
             else -> null
         }
@@ -1245,10 +1245,11 @@ object StrategyDetectors {
     }
 
     /**
-     * Motor #6 LIVE DIVERGENCE EMITTER (PROTECTED — ZERO RSI, ZERO lag, ZERO squeeze):
-     * Detects when anchor (e.g. BTC/USD or EUR/USD) moves clearly on M15 base-100 and a peer
-     * asset shows genuine geometric M15 curve divergence or drag confirmation, emitting
-     * actionable live "Divergencia (#6)" folios into the consolidation pipeline.
+     * Espejo de Mercado (#6 — PROTECTED: ZERO RSI, ZERO lag, ZERO squeeze):
+     * Analyzes the full correlated group (2 to 4 assets: 1 leader pulling + 1..3 lagging peers)
+     * on synchronized M15 base-100 curves. Emits:
+     * 1) Leader trend divergence folio (when the leader clearly pulls 1..3 lagging peers), and
+     * 2) Peer divergence folios — ALWAYS stating the exact group size, who pulls, and who lags behind.
      */
     fun detectLiveDivergence6Folios(
         liveM5BySymbol: Map<String, List<MarketBar>>,
@@ -1262,7 +1263,265 @@ object StrategyDetectors {
         val cotLabel = SessionCalendar.formatCotDisplay(nowMillis)
         val sessionEval = SessionCalendar.evaluateAt(nowMillis)
 
-        return liveM5BySymbol.entries.mapNotNull { (sym, peerBarsRaw) ->
+        data class PeerDivEval(
+            val symbol: String,
+            val policy: AssetPolicy,
+            val peerBars: List<MarketBar>,
+            val comp: M15CurveComparison,
+            val anchorDelta: Double,
+            val peerDelta: Double,
+            val spreadPp: Double,
+            val isFx: Boolean
+        )
+
+        val peerEvals = liveM5BySymbol.entries.mapNotNull { (sym, peerBarsRaw) ->
+            if (sym == anchorSymbol) return@mapNotNull null
+            val policy = policiesBySymbol[sym] ?: return@mapNotNull null
+            if (!policy.isSelectedForIntraday || policy.circuitBreakerOpen) return@mapNotNull null
+            val peerBars = peerBarsRaw.filter { it.isClosed }
+            if (peerBars.size < 16) return@mapNotNull null
+            val comp = compareM15DualCurves(anchorSymbol, anchorBars, sym, peerBars)
+            if (!comp.isEvaluable || comp.normalizedSeriesA.size < 4 || comp.normalizedSeriesB.size < 4) {
+                return@mapNotNull null
+            }
+            val anchorDelta = comp.normalizedSeriesA.last() - comp.normalizedSeriesA.first()
+            val peerDelta = comp.normalizedSeriesB.last() - comp.normalizedSeriesB.first()
+            val spreadPp = comp.normalizedSeriesA.indices.maxOfOrNull { idx ->
+                abs(comp.normalizedSeriesB[idx] - comp.normalizedSeriesA[idx])
+            } ?: abs(peerDelta - anchorDelta)
+            val isFx = policy.basket == BasketBlock.TRAD_10
+            val minAnchorMove = if (isFx) 0.12 else 0.40
+            val minSpreadGap = if (isFx) 0.10 else 0.35
+            if (abs(anchorDelta) < minAnchorMove || spreadPp < minSpreadGap) return@mapNotNull null
+            PeerDivEval(sym, policy, peerBars, comp, anchorDelta, peerDelta, spreadPp, isFx)
+        }.sortedByDescending { it.spreadPp }
+
+        if (peerEvals.isEmpty()) return emptyList()
+
+        val groupPeers = peerEvals.take(3) // 1 leader + up to 3 peers = group of 2..4 assets
+        val groupSize = 1 + groupPeers.size
+        val anchorDeltaRef = groupPeers.first().anchorDelta
+        val leaderDirLabel = if (anchorDeltaRef >= 0.0) "AL ALZA ↑" else "A LA BAJA ↓"
+        val leaderName = InstrumentCatalog.shortFullName(anchorSymbol)
+        val peersListReadable = groupPeers.joinToString(", ") { p ->
+            "${InstrumentCatalog.shortFullName(p.symbol)} (${p.symbol} ${"%+.2f".format(Locale.US, p.peerDelta)}%)"
+        }
+        val groupHeader = "Grupo de $groupSize activos (1 líder + ${groupPeers.size} ${if (groupPeers.size == 1) "rezagado" else "rezagados"})"
+        val groupDetailLine = "$groupHeader · Jalonea $leaderDirLabel: $leaderName ($anchorSymbol ${"%+.2f".format(Locale.US, anchorDeltaRef)}%) · Detrás: $peersListReadable."
+
+        val emitted = mutableListOf<SignalFolio>()
+
+        // A) Emit Espejo de Mercado on the LEADER itself when it pulls the lagging group cleanly
+        val anchorPolicy = policiesBySymbol[anchorSymbol]
+        if (anchorPolicy != null && anchorPolicy.isSelectedForIntraday && !anchorPolicy.circuitBreakerOpen) {
+            val leaderDir = if (anchorDeltaRef > 0.0) SignalDirection.LONG else SignalDirection.SHORT
+            val leaderWickOk = !analyzeCandleWick(anchorLast, leaderDir).isWickTrap
+            if (leaderWickOk) {
+                val recentA = anchorBars.takeLast(16)
+                val floorA = recentA.minOf { it.low }
+                val ceilA = recentA.maxOf { it.high }
+                val spanA = (ceilA - floorA).coerceAtLeast(1e-9)
+                val invA = if (leaderDir == SignalDirection.LONG) {
+                    minOf(anchorLast.low, anchorBars[anchorBars.size - 2].low) - spanA * 0.06
+                } else {
+                    maxOf(anchorLast.high, anchorBars[anchorBars.size - 2].high) + spanA * 0.06
+                }
+                val (epA, _) = ScalpingEngine.evaluateBarGate(
+                    bar = anchorLast,
+                    policy = anchorPolicy,
+                    engineId = 6,
+                    familyId = 6,
+                    closedM1SinceAnchor = emptyList(),
+                    detectorKey = "M15_LEADER_GROUP_DIVERGENCE",
+                    bypassLegacySessionGate = true
+                )
+                val displayA = anchorBars.takeLast(24)
+                val scoreA = CompositeSignalScorer.score(
+                    symbol = anchorSymbol,
+                    direction = leaderDir,
+                    closedM5 = anchorBars,
+                    trendSnapshot = IntradayTrendAnalyzer.analyze(anchorSymbol, anchorBars, emptyList()),
+                    riskReward = 1.75
+                )
+                val isFxA = anchorPolicy.basket == BasketBlock.TRAD_10
+                val srcA = if (isFxA) "YAHOO_FX_REF (divisas en vivo)" else "COINBASE_SPOT (en vivo)"
+                val titleA = if (InstrumentCatalog.isColombiaCurrency(anchorSymbol)) {
+                    "Radar País · Espejo de Mercado"
+                } else {
+                    "Espejo de Mercado"
+                }
+                emitted.add(
+                    SignalFolio(
+                        signalId = "LIVE-${epA.episodeId.takeLast(6).uppercase()}",
+                        episodeId = epA.episodeId,
+                        symbol = anchorSymbol,
+                        basket = anchorPolicy.basket,
+                        strategyName = titleA,
+                        engineId = 6,
+                        direction = leaderDir,
+                        sessionName = "${sessionEval.sessionLabel} · Vivo",
+                        cotDisplayTime = cotLabel,
+                        validityLabel = "Confluencia ${scoreA.totalScore}% · $groupHeader",
+                        horizonLabel = "Espejo de Mercado · Líder de $groupSize activos",
+                        rankLive = scoreA.totalScore,
+                        rankAtEmission = scoreA.totalScore,
+                        rankExclusionReason = scoreA.bandLabel,
+                        governanceState = epA.state,
+                        confidenceBand = ConfidenceBand.LAB,
+                        outcomeLight = OutcomeTrafficLight.BLANCO,
+                        outcomeDetail = "Espejo de Mercado (Líder que jalonea): $groupDetailLine",
+                        lateRecoveryNote = "Tendencia del líder definida en M15 base 100 (${groupPeers.first().comp.normalizedSeriesA.size} bloques, 0 RSI). Rezagados bajo vigilancia para Efecto Arrastre.",
+                        sourceLabel = srcA,
+                        isActive = epA.state != GovernanceState.BLOQUEA,
+                        isWithinLastSix = true,
+                        isNonViableOrNoEval = epA.state == GovernanceState.BLOQUEA,
+                        bars = displayA,
+                        annotation = ChartAnnotation(
+                            floorPrice = floorA,
+                            ceilingPrice = ceilA,
+                            entryRefPrice = anchorLast.close,
+                            invalidationPrice = invA,
+                            anchorBarIndex = (displayA.size - 2).coerceAtLeast(0),
+                            confirmationBarIndex = displayA.size - 1,
+                            ruleSummary = "Espejo de Mercado · $groupDetailLine",
+                            levelsExplanation = "Comparación M15 base 100 de $groupSize activos: $anchorSymbol marca la tendencia y jalonea a ${groupPeers.joinToString(", ") { it.symbol }}."
+                        )
+                    )
+                )
+            }
+        }
+
+        // B) Emit peer divergence folios with complete group transparency
+        groupPeers.forEach { eval ->
+            val minAnchorMove = if (eval.isFx) 0.12 else 0.40
+            val minSpreadGap = if (eval.isFx) 0.10 else 0.35
+            val lastPeer = eval.peerBars.last()
+            val dir = when {
+                eval.anchorDelta < -minAnchorMove && eval.peerDelta > minSpreadGap * 0.45 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap -> SignalDirection.LONG
+                eval.anchorDelta > minAnchorMove && eval.peerDelta < -minSpreadGap * 0.45 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap -> SignalDirection.SHORT
+                eval.anchorDelta < -minAnchorMove * 1.35 && eval.peerDelta < -minSpreadGap * 0.5 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap -> SignalDirection.SHORT
+                eval.anchorDelta > minAnchorMove * 1.35 && eval.peerDelta > minSpreadGap * 0.5 &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap -> SignalDirection.LONG
+                else -> return@forEach
+            }
+
+            val recent = eval.peerBars.takeLast(16)
+            val floor = recent.minOf { it.low }
+            val ceiling = recent.maxOf { it.high }
+            val span = (ceiling - floor).coerceAtLeast(1e-9)
+            val inv = if (dir == SignalDirection.LONG) {
+                minOf(lastPeer.low, eval.peerBars[eval.peerBars.size - 2].low) - span * 0.06
+            } else {
+                maxOf(lastPeer.high, eval.peerBars[eval.peerBars.size - 2].high) + span * 0.06
+            }
+            val (episode, _) = ScalpingEngine.evaluateBarGate(
+                bar = lastPeer,
+                policy = eval.policy,
+                engineId = 6,
+                familyId = 6,
+                closedM1SinceAnchor = emptyList(),
+                detectorKey = "M15_DUAL_CURVE_DIVERGENCE",
+                bypassLegacySessionGate = true
+            )
+            val displayBars = eval.peerBars.takeLast(24)
+            val scoreReport = CompositeSignalScorer.score(
+                symbol = eval.symbol,
+                direction = dir,
+                closedM5 = eval.peerBars,
+                trendSnapshot = IntradayTrendAnalyzer.analyze(eval.symbol, eval.peerBars, emptyList()),
+                riskReward = 1.65
+            )
+            val relationText = if ((eval.anchorDelta > 0.0) == (eval.peerDelta > 0.0)) {
+                "Sincronía con líder $leaderName"
+            } else {
+                "Divergencia opuesta frente a $leaderName"
+            }
+            val stratTitle = if (InstrumentCatalog.isColombiaCurrency(eval.symbol)) {
+                "Radar País · Espejo de Mercado"
+            } else {
+                "Espejo de Mercado"
+            }
+            val srcLabel = if (eval.isFx) "YAHOO_FX_REF (divisas en vivo)" else "COINBASE_SPOT (en vivo)"
+
+            emitted.add(
+                SignalFolio(
+                    signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
+                    episodeId = episode.episodeId,
+                    symbol = eval.symbol,
+                    basket = eval.policy.basket,
+                    strategyName = stratTitle,
+                    engineId = 6,
+                    direction = dir,
+                    sessionName = "${sessionEval.sessionLabel} · Vivo",
+                    cotDisplayTime = cotLabel,
+                    validityLabel = "Confluencia ${scoreReport.totalScore}% · $groupHeader",
+                    horizonLabel = "Espejo de Mercado · Grupo de $groupSize activos",
+                    rankLive = scoreReport.totalScore,
+                    rankAtEmission = scoreReport.totalScore,
+                    rankExclusionReason = scoreReport.bandLabel,
+                    governanceState = episode.state,
+                    confidenceBand = ConfidenceBand.LAB,
+                    outcomeLight = OutcomeTrafficLight.BLANCO,
+                    outcomeDetail = "Espejo de Mercado ($relationText · brecha ${"%.2f".format(Locale.US, eval.spreadPp)} pp): $groupDetailLine",
+                    lateRecoveryNote = "Curvas M15 sincronizadas (${eval.comp.normalizedSeriesA.size} bloques, 0 RSI/squeeze). Líder $anchorSymbol cierre: ${"%.4f".format(Locale.US, anchorLast.close)}.",
+                    sourceLabel = srcLabel,
+                    isActive = episode.state != GovernanceState.BLOQUEA,
+                    isWithinLastSix = true,
+                    isNonViableOrNoEval = episode.state == GovernanceState.BLOQUEA,
+                    bars = displayBars,
+                    annotation = ChartAnnotation(
+                        floorPrice = floor,
+                        ceilingPrice = ceiling,
+                        entryRefPrice = lastPeer.close,
+                        invalidationPrice = inv,
+                        anchorBarIndex = (displayBars.size - 2).coerceAtLeast(0),
+                        confirmationBarIndex = displayBars.size - 1,
+                        ruleSummary = "Espejo de Mercado · $groupDetailLine",
+                        levelsExplanation = "Comparación geométrica M15 base 100 de $groupSize activos ($anchorSymbol + ${groupPeers.joinToString(", ") { it.symbol }})."
+                    )
+                )
+            )
+        }
+        return emitted
+    }
+
+    /**
+     * Efecto Arrastre (#20 — NEW Laggard-Turn Divergence Strategy):
+     * When 1 leader (e.g., BTC/USD, EUR/USD, or NVDA) is already moving strongly in one direction
+     * and 1, 2, or 3 correlated peers are lagging behind it, this detector watches EACH lagging peer
+     * and emits an INDIVIDUAL alert for EVERY lagging peer at the exact moment that peer turns
+     * in the leader's direction (e.g., BTC already rising + ETH & SOL both turning up = 2 alerts!).
+     * Every alert explicitly reports: how many assets form the divergence group, who pulls, and who lags.
+     */
+    fun detectEfectoArrastreFolios(
+        liveM5BySymbol: Map<String, List<MarketBar>>,
+        policiesBySymbol: Map<String, AssetPolicy>,
+        anchorSymbol: String = "BTC/USD",
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<SignalFolio> {
+        val anchorBars = liveM5BySymbol[anchorSymbol]?.filter { it.isClosed } ?: return emptyList()
+        if (anchorBars.size < 16) return emptyList()
+        val anchorLast = anchorBars.last()
+        val anchorPrev = anchorBars[anchorBars.size - 2]
+        val cotLabel = SessionCalendar.formatCotDisplay(nowMillis)
+        val sessionEval = SessionCalendar.evaluateAt(nowMillis)
+
+        data class LaggardCandidate(
+            val symbol: String,
+            val policy: AssetPolicy,
+            val peerBars: List<MarketBar>,
+            val comp: M15CurveComparison,
+            val anchorDelta: Double,
+            val peerDelta: Double,
+            val lagGapPp: Double,
+            val isFx: Boolean
+        )
+
+        // Step 1: Identify ALL correlated peers currently LAGGING behind the leader
+        val laggingPeers = liveM5BySymbol.entries.mapNotNull { (sym, peerBarsRaw) ->
             if (sym == anchorSymbol) return@mapNotNull null
             val policy = policiesBySymbol[sym] ?: return@mapNotNull null
             if (!policy.isSelectedForIntraday || policy.circuitBreakerOpen) return@mapNotNull null
@@ -1273,91 +1532,114 @@ object StrategyDetectors {
             if (!comp.isEvaluable || comp.normalizedSeriesA.size < 4 || comp.normalizedSeriesB.size < 4) {
                 return@mapNotNull null
             }
-
             val anchorDelta = comp.normalizedSeriesA.last() - comp.normalizedSeriesA.first()
             val peerDelta = comp.normalizedSeriesB.last() - comp.normalizedSeriesB.first()
-            val spreadPp = comp.normalizedSeriesA.indices.maxOfOrNull { idx ->
-                abs(comp.normalizedSeriesB[idx] - comp.normalizedSeriesA[idx])
-            } ?: abs(peerDelta - anchorDelta)
             val isFx = policy.basket == BasketBlock.TRAD_10
-            val minAnchorMove = if (isFx) 0.12 else 0.40
-            val minSpreadGap = if (isFx) 0.10 else 0.35
-            if (abs(anchorDelta) < minAnchorMove || spreadPp < minSpreadGap) return@mapNotNull null
+            val minAnchorMove = if (isFx) 0.12 else 0.35
+            val minLagGap = if (isFx) 0.08 else 0.25
 
-            // Determine peer live direction from geometric M15 divergence / anchor drag
-            val lastPeer = peerBars.last()
-            val dir = when {
-                // Opposite curve divergence with clean body in peer's own direction
-                anchorDelta < -minAnchorMove && peerDelta > minSpreadGap * 0.45 &&
-                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap -> SignalDirection.LONG
-                anchorDelta > minAnchorMove && peerDelta < -minSpreadGap * 0.45 &&
-                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap -> SignalDirection.SHORT
-                // Strong anchor drag (e.g., BTC pulling alts down/up on M15 while peer breaks in sync)
-                anchorDelta < -minAnchorMove * 1.35 && peerDelta < -minSpreadGap * 0.5 &&
-                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap -> SignalDirection.SHORT
-                anchorDelta > minAnchorMove * 1.35 && peerDelta > minSpreadGap * 0.5 &&
-                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap -> SignalDirection.LONG
-                else -> return@mapNotNull null
+            // Leader must be clearly moving UP or DOWN and its latest bar confirms it hasn't reversed
+            val leaderMovingUp = anchorDelta >= minAnchorMove && anchorLast.close >= anchorPrev.close
+            val leaderMovingDown = anchorDelta <= -minAnchorMove && anchorLast.close <= anchorPrev.close
+            if (!leaderMovingUp && !leaderMovingDown) return@mapNotNull null
+
+            // Peer must be genuinely LAGGING behind the leader (not already ahead of it!)
+            val lagGapPp = if (leaderMovingUp) anchorDelta - peerDelta else peerDelta - anchorDelta
+            if (lagGapPp < minLagGap) return@mapNotNull null
+
+            LaggardCandidate(sym, policy, peerBars, comp, anchorDelta, peerDelta, lagGapPp, isFx)
+        }.sortedByDescending { it.lagGapPp }.take(3) // Group of up to 4 assets (1 leader + up to 3 laggards)
+
+        if (laggingPeers.isEmpty()) return emptyList()
+
+        val groupSize = 1 + laggingPeers.size
+        val leaderDelta = laggingPeers.first().anchorDelta
+        val leaderDir = if (leaderDelta > 0.0) SignalDirection.LONG else SignalDirection.SHORT
+        val leaderDirVerb = if (leaderDir == SignalDirection.LONG) "subiendo" else "bajando"
+        val turnVerb = if (leaderDir == SignalDirection.LONG) "giró al alza ↑" else "giró a la baja ↓"
+        val leaderName = InstrumentCatalog.shortFullName(anchorSymbol)
+        val laggardsSummary = laggingPeers.joinToString(", ") { c ->
+            "${InstrumentCatalog.shortFullName(c.symbol)} (${c.symbol} ${"%+.2f".format(Locale.US, c.peerDelta)}%)"
+        }
+        val groupHeader = "Grupo de $groupSize activos (1 líder + ${laggingPeers.size} ${if (laggingPeers.size == 1) "rezagado" else "rezagados"})"
+
+        // Step 2: Emit ONE INDIVIDUAL alert for EACH lagging peer that just turned in the leader's direction!
+        return laggingPeers.mapNotNull { cand ->
+            val lastPeer = cand.peerBars.last()
+            val prevPeer = cand.peerBars[cand.peerBars.size - 2]
+
+            val turnedWithLeader = when (leaderDir) {
+                SignalDirection.LONG -> lastPeer.close > lastPeer.open &&
+                    lastPeer.close > prevPeer.close &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.LONG).isWickTrap
+                SignalDirection.SHORT -> lastPeer.close < lastPeer.open &&
+                    lastPeer.close < prevPeer.close &&
+                    !analyzeCandleWick(lastPeer, SignalDirection.SHORT).isWickTrap
+                else -> false
             }
+            if (!turnedWithLeader) return@mapNotNull null
 
-            val recent = peerBars.takeLast(16)
+            val recent = cand.peerBars.takeLast(16)
             val floor = recent.minOf { it.low }
             val ceiling = recent.maxOf { it.high }
             val span = (ceiling - floor).coerceAtLeast(1e-9)
-            val inv = if (dir == SignalDirection.LONG) {
-                minOf(lastPeer.low, peerBars[peerBars.size - 2].low) - span * 0.06
+            val inv = if (leaderDir == SignalDirection.LONG) {
+                minOf(lastPeer.low, prevPeer.low) - span * 0.06
             } else {
-                maxOf(lastPeer.high, peerBars[peerBars.size - 2].high) + span * 0.06
+                maxOf(lastPeer.high, prevPeer.high) + span * 0.06
             }
+
             val (episode, _) = ScalpingEngine.evaluateBarGate(
                 bar = lastPeer,
-                policy = policy,
-                engineId = 6,
-                familyId = 6,
+                policy = cand.policy,
+                engineId = 20,
+                familyId = 20,
                 closedM1SinceAnchor = emptyList(),
-                detectorKey = "M15_DUAL_CURVE_DIVERGENCE",
+                detectorKey = "EFECTO_ARRASTRE_LAGGARD_TURN",
                 bypassLegacySessionGate = true
             )
-            val displayBars = peerBars.takeLast(24)
+
+            val displayBars = cand.peerBars.takeLast(24)
             val scoreReport = CompositeSignalScorer.score(
-                symbol = sym,
-                direction = dir,
-                closedM5 = peerBars,
-                trendSnapshot = IntradayTrendAnalyzer.analyze(sym, peerBars, emptyList()),
-                riskReward = 1.65
+                symbol = cand.symbol,
+                direction = leaderDir,
+                closedM5 = cand.peerBars,
+                trendSnapshot = IntradayTrendAnalyzer.analyze(cand.symbol, cand.peerBars, emptyList()),
+                riskReward = 1.75
             )
-            val relationText = if ((anchorDelta > 0.0) == (peerDelta > 0.0)) {
-                "Arrastre sincronizado con ${InstrumentCatalog.shortFullName(anchorSymbol)}"
+            val stratTitle = if (InstrumentCatalog.isColombiaCurrency(cand.symbol)) {
+                "Radar País · Efecto Arrastre"
             } else {
-                "Divergencia opuesta frente a ${InstrumentCatalog.shortFullName(anchorSymbol)}"
+                "Efecto Arrastre"
             }
-            val stratTitle = if (InstrumentCatalog.isColombiaCurrency(sym)) {
-                "Estrategia Colombia · Divergencia (#6)"
-            } else {
-                "Divergencia (#6)"
+            val peerName = InstrumentCatalog.shortFullName(cand.symbol)
+            val srcLabel = when (cand.policy.basket) {
+                BasketBlock.TRAD_10 -> "YAHOO_FX_REF (divisas en vivo)"
+                BasketBlock.STOCKS_10 -> "YAHOO_STOCK_CFD_REF (acciones en vivo)"
+                else -> "COINBASE_SPOT (en vivo)"
             }
-            val srcLabel = if (isFx) "YAHOO_FX_REF (divisas en vivo)" else "COINBASE_SPOT (en vivo)"
+            val detailText = "Efecto Arrastre · $groupHeader: $leaderName ($anchorSymbol ${"%+.2f".format(Locale.US, cand.anchorDelta)}%) ya va $leaderDirVerb y $peerName (${cand.symbol} ${"%+.2f".format(Locale.US, cand.peerDelta)}%, rezago ${"%.2f".format(Locale.US, cand.lagGapPp)} pp) acaba de dar giro ($turnVerb) para seguirlo. Rezagados del grupo: $laggardsSummary."
 
             SignalFolio(
                 signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
                 episodeId = episode.episodeId,
-                symbol = sym,
-                basket = policy.basket,
+                symbol = cand.symbol,
+                basket = cand.policy.basket,
                 strategyName = stratTitle,
-                engineId = 6,
-                direction = dir,
+                engineId = 20,
+                direction = leaderDir,
                 sessionName = "${sessionEval.sessionLabel} · Vivo",
                 cotDisplayTime = cotLabel,
-                validityLabel = "Confluencia ${scoreReport.totalScore}% · Divergencia M15",
-                horizonLabel = "Divergencia M15 (+30m / sesión)",
+                validityLabel = "Confluencia ${scoreReport.totalScore}% · $groupHeader",
+                horizonLabel = "Efecto Arrastre · Giro tras $leaderName ($groupSize activos)",
                 rankLive = scoreReport.totalScore,
                 rankAtEmission = scoreReport.totalScore,
                 rankExclusionReason = scoreReport.bandLabel,
                 governanceState = episode.state,
                 confidenceBand = ConfidenceBand.LAB,
                 outcomeLight = OutcomeTrafficLight.BLANCO,
-                outcomeDetail = "Divergencia (#6 sin RSI): $relationText · Brecha M15 base 100 = ${"%.2f".format(Locale.US, spreadPp)} pp (${anchorSymbol} ${"%+.2f".format(Locale.US, anchorDelta)}% vs $sym ${"%+.2f".format(Locale.US, peerDelta)}%).",
-                lateRecoveryNote = "Curvas M15 sincronizadas (${comp.normalizedSeriesA.size} bloques, 0 RSI/squeeze). Anchor cierre: ${"%.4f".format(Locale.US, anchorLast.close)}.",
+                outcomeDetail = detailText,
+                lateRecoveryNote = "Giro de rezagado confirmado en cierre M5 siguiendo al líder $anchorSymbol (cierre ${"%.4f".format(Locale.US, anchorLast.close)}). Grupo completo: $anchorSymbol + ${laggingPeers.joinToString(", ") { it.symbol }}.",
                 sourceLabel = srcLabel,
                 isActive = episode.state != GovernanceState.BLOQUEA,
                 isWithinLastSix = true,
@@ -1370,8 +1652,8 @@ object StrategyDetectors {
                     invalidationPrice = inv,
                     anchorBarIndex = (displayBars.size - 2).coerceAtLeast(0),
                     confirmationBarIndex = displayBars.size - 1,
-                    ruleSummary = "Divergencia (#6): $relationText (brecha M15 ${"%.2f".format(Locale.US, spreadPp)} pp).",
-                    levelsExplanation = "Comparación geométrica M15 base 100 entre $anchorSymbol y $sym (sin RSI ni squeeze)."
+                    ruleSummary = detailText,
+                    levelsExplanation = "Grupo de $groupSize activos: $anchorSymbol jalonea (${"%+.2f".format(Locale.US, cand.anchorDelta)}%) · Rezagados (${laggingPeers.size}): ${laggingPeers.joinToString(", ") { it.symbol }}."
                 )
             )
         }
@@ -1716,7 +1998,7 @@ object StrategyDetectors {
             // Freshly emitted live folios start as BLANCO ("En seguimiento") until HorizonVerifier checks subsequent M5 bars!
             val light = OutcomeTrafficLight.BLANCO
             val formattedStrategyName = if (InstrumentCatalog.isColombiaCurrency(policy.symbol)) {
-                "Estrategia Colombia · ${detection.strategyName}"
+                "Radar País · ${detection.strategyName}"
             } else {
                 detection.strategyName
             }

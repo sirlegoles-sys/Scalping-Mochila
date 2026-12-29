@@ -81,10 +81,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
+import com.example.domain.CountryProjectEngine
 import com.example.domain.InstrumentCatalog
 import com.example.domain.MarketWindow
 import com.example.domain.SessionCalendar
@@ -95,6 +104,7 @@ import com.example.ui.ScalpingUiState
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.io.File
 import java.util.Locale
 
@@ -184,11 +194,14 @@ fun InicioScreen(
         colors = listOf(theme.heroGradientStart, theme.heroGradientEnd)
     )
 
+    val countryProfile = remember(state.countryCode) {
+        CountryProjectEngine.profileFor(state.countryCode)
+    }
     val quickBubbles = listOf(
         QuickBubbleItem(
             label = "Top 8",
             icon = Icons.Rounded.NotificationsActive,
-            tint = Color(0xFF6347F5),
+            tint = Color(0xFF7C6AE6),
             bg = Color(0xFFECE8FF),
             tag = "bubble_top8",
             onClick = { onNavigate(AppScreen.AVISOS) }
@@ -196,7 +209,7 @@ fun InicioScreen(
         QuickBubbleItem(
             label = "Noticias",
             icon = Icons.Rounded.Newspaper,
-            tint = Color(0xFFB71C1C),
+            tint = Color(0xFFF23645),
             bg = Color(0xFFFFE4E6),
             tag = "bubble_noticias",
             onClick = { onNavigate(AppScreen.NOTICIAS) }
@@ -204,15 +217,15 @@ fun InicioScreen(
         QuickBubbleItem(
             label = "Formación",
             icon = Icons.Rounded.School,
-            tint = Color(0xFF4F46E5),
+            tint = Color(0xFF2962FF),
             bg = Color(0xFFE0E7FF),
             tag = "bubble_formacion",
             onClick = { onNavigate(AppScreen.FORMACION) }
         ),
         QuickBubbleItem(
-            label = "Colombia",
+            label = countryProfile.nameEs,
             icon = Icons.Rounded.Savings,
-            tint = Color(0xFF0E8F6B),
+            tint = Color(0xFF089981),
             bg = Color(0xFFD9F6EC),
             tag = "bubble_colombia",
             onClick = { onNavigate(AppScreen.INVERSION) }
@@ -220,7 +233,7 @@ fun InicioScreen(
         QuickBubbleItem(
             label = "Finanzas",
             icon = Icons.Rounded.AccountBalanceWallet,
-            tint = Color(0xFFD9653B),
+            tint = Color(0xFFF59E0B),
             bg = Color(0xFFFFECE3),
             tag = "bubble_finanzas",
             onClick = { onNavigate(AppScreen.BITACORA) }
@@ -228,15 +241,15 @@ fun InicioScreen(
         QuickBubbleItem(
             label = "Volatilidad",
             icon = Icons.Rounded.Bolt,
-            tint = Color(0xFFD98A1C),
+            tint = Color(0xFFF59E0B),
             bg = Color(0xFFFFF1D6),
             tag = "bubble_volatilidad",
             onClick = { onNavigate(AppScreen.VOLATILIDAD) }
         ),
         QuickBubbleItem(
             label = "Tendencias",
-            icon = Icons.Rounded.TrendingUp,
-            tint = Color(0xFF1976D2),
+            icon = Icons.AutoMirrored.Rounded.TrendingUp,
+            tint = Color(0xFF38BDF8),
             bg = Color(0xFFDFEEFF),
             tag = "bubble_tendencias",
             onClick = { onNavigate(AppScreen.TENDENCIAS) }
@@ -244,7 +257,7 @@ fun InicioScreen(
         QuickBubbleItem(
             label = "Estrategias",
             icon = Icons.Rounded.AutoAwesome,
-            tint = Color(0xFFC23C7E),
+            tint = Color(0xFFEC4899),
             bg = Color(0xFFFCE6F2),
             tag = "bubble_estrategias",
             onClick = { onNavigate(AppScreen.ESTRATEGIAS) }
@@ -252,7 +265,7 @@ fun InicioScreen(
         QuickBubbleItem(
             label = "Mercados",
             icon = Icons.Rounded.CurrencyExchange,
-            tint = Color(0xFF148E9E),
+            tint = Color(0xFF14B8A6),
             bg = Color(0xFFDCF5F8),
             tag = "bubble_mercados",
             onClick = { onNavigate(AppScreen.MERCADOS) }
@@ -419,12 +432,49 @@ fun InicioScreen(
                         }
                     }
 
-                    // Commercial bold greeting with User Face Avatar & profile tap
+                    // Institutional Brand Row: Bold Scalping Mochila Shield + User Greeting + Avatar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(15.dp),
+                            color = Color(0xFF05111F),
+                            border = BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.8f)),
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            AsyncImage(
+                                model = R.drawable.scalping_mochila_pro_logo_1798571202860,
+                                contentDescription = "Escudo Scalping Mochila",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
+                            Text(
+                                text = "Scalping Mochila",
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (firstName != null) {
+                                    "Scalping & Swing · Hola, $firstName"
+                                } else {
+                                    "Scalping & Swing · $activeWinSummary"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF7AF0D8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         val avatarModel: Any? = remember(state.userAvatarPath, state.userPhotoUrl) {
                             if (state.userAvatarPath.isNotBlank() && File(state.userAvatarPath).exists()) {
                                 File(state.userAvatarPath)
@@ -434,9 +484,9 @@ fun InicioScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f))
+                                .background(Color.White.copy(alpha = 0.16f))
                                 .clickable { onNavigate(AppScreen.AJUSTES) }
                                 .testTag("home_user_avatar"),
                             contentAlignment = Alignment.Center
@@ -453,48 +503,29 @@ fun InicioScreen(
                                     imageVector = Icons.Rounded.Person,
                                     contentDescription = "Perfil del usuario",
                                     tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
-                            Text(
-                                text = if (firstName != null) "Hola, $firstName" else "Radar Pro",
-                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Sesiones: $activeWinSummary · ${state.cloudSyncStatus}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.88f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
 
-                    // Glassmorphic Radar On/Off Pill (spacious, never clipped!)
+                    // Institutional Trading Command Bar (Auto-Scan + Status)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Color.White.copy(alpha = 0.17f),
-                        shape = RoundedCornerShape(22.dp)
+                        color = Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = if (state.autoScanEnabled) "Escaneo continuo activo" else "Radar en pausa",
+                                    text = if (state.autoScanEnabled) "Motor Scalping & Swing ACTIVO" else "Motor en pausa",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White
                                 )
@@ -502,10 +533,10 @@ fun InicioScreen(
                                     text = when {
                                         !state.autoScanEnabled -> "Activa el interruptor para reanudar"
                                         state.isScanning -> state.scanProgressText ?: "Leyendo velas en vivo..."
-                                        else -> "Activo cada ${state.scanIntervalSeconds}s · Avisos ≥ 80%"
+                                        else -> "Cada ${state.scanIntervalSeconds}s · $activeWinSummary · Avisos ≥ 80%"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = Color.White.copy(alpha = 0.80f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -514,23 +545,28 @@ fun InicioScreen(
                                 checked = state.autoScanEnabled,
                                 onCheckedChange = onToggleAutoScan,
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = theme.heroGradientStart,
-                                    checkedTrackColor = Color.White,
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = Color(0xFF089981),
                                     uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = Color.White.copy(alpha = 0.30f)
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.28f)
                                 ),
                                 modifier = Modifier.testTag("switch_auto_scan")
                             )
                         }
                     }
 
-                    // 2 HERO PILL BUTTONS: RESULTADOS (≥$0.50) + COMPARAR GRÁFICAS EN VIVO
+                    // 2 HERO PILL BUTTONS (TradingView/Delta dark-adapted institutional action tiles)
                     val effBoard = state.effectivenessBoard
                     val effSubtitle = if (effBoard != null && effBoard.global.evaluatedCount > 0) {
-                        "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ${effBoard.global.hitsCount}/${effBoard.global.evaluatedCount} (≥$0.50)"
+                        "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ${effBoard.global.hitsCount}/${effBoard.global.evaluatedCount}"
                     } else {
-                        "Meta ≥ $0.50 USD"
+                        "Meta ≥ $0.50 neto"
                     }
+                    val heroTileBg = if (theme.isDark) Color(0xFF1E222D) else Color.White
+                    val heroTileTitle = if (theme.isDark) Color(0xFFE6E9F0) else Color(0xFF18162B)
+                    val heroTileSub = if (theme.isDark) Color(0xFF9598A1) else Color(0xFF5F5A7A)
+                    val heroTileBorder = if (theme.isDark) BorderStroke(1.dp, Color(0xFF2E3547)) else null
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -539,12 +575,13 @@ fun InicioScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 58.dp)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .clickable { onNavigate(AppScreen.EFECTIVIDAD) }
                                 .testTag("btn_hero_resultados"),
-                            color = Color.White,
-                            shape = RoundedCornerShape(22.dp),
-                            shadowElevation = 4.dp
+                            color = heroTileBg,
+                            shape = RoundedCornerShape(18.dp),
+                            border = heroTileBorder,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -555,13 +592,13 @@ fun InicioScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFD8F7EC)),
+                                        .background(Color(0xFF089981).copy(alpha = if (theme.isDark) 0.20f else 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.EmojiEvents,
                                         contentDescription = "Resultados",
-                                        tint = Color(0xFF0E8F6B),
+                                        tint = Color(0xFF089981),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -569,13 +606,13 @@ fun InicioScreen(
                                     Text(
                                         text = "Resultados",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF18162B),
+                                        color = heroTileTitle,
                                         maxLines = 1
                                     )
                                     Text(
                                         text = effSubtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF5F5A7A),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                        color = heroTileSub,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -587,12 +624,13 @@ fun InicioScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 58.dp)
-                                .clip(RoundedCornerShape(22.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .clickable { onNavigate(AppScreen.COMPARADOR) }
                                 .testTag("btn_hero_comparador"),
-                            color = Color.White,
-                            shape = RoundedCornerShape(22.dp),
-                            shadowElevation = 4.dp
+                            color = heroTileBg,
+                            shape = RoundedCornerShape(18.dp),
+                            border = heroTileBorder,
+                            shadowElevation = 3.dp
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -603,13 +641,13 @@ fun InicioScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFECE8FF)),
+                                        .background(Color(0xFF2962FF).copy(alpha = if (theme.isDark) 0.22f else 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.AutoGraph,
                                         contentDescription = "Comparar gráficas",
-                                        tint = Color(0xFF6347F5),
+                                        tint = if (theme.isDark) Color(0xFF60A5FA) else Color(0xFF2962FF),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -617,16 +655,100 @@ fun InicioScreen(
                                     Text(
                                         text = "Comparar",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF18162B),
+                                        color = heroTileTitle,
                                         maxLines = 1
                                     )
                                     Text(
                                         text = if (state.comparatorSymbols.isEmpty()) "Gráficas en vivo"
                                         else "${state.comparatorSymbols.size} en vivo",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF5F5A7A),
+                                        color = heroTileSub,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1B. WEBULL / INVESTING.COM LIVE MARKET TICKER TAPE (Real live prices + % pills in JetBrains Mono)
+        item {
+            val tickerSymbols = remember(countryProfile.fxPair) {
+                listOf("BTC/USD", "ETH/USD", "EUR/USD", "XAU/USD", "NVDA", "TSLA", countryProfile.fxPair)
+                    .distinct()
+            }
+            val tickerQuotes = remember(state.liveM5BySymbol, state.fxReferenceRates, tickerSymbols) {
+                tickerSymbols.mapNotNull { sym ->
+                    val bars = state.liveM5BySymbol[sym].orEmpty().filter { it.isClosed }
+                    if (bars.size >= 2) {
+                        val openP = bars.first().open
+                        val lastP = bars.last().close
+                        val chgPct = if (openP > 0.0) ((lastP - openP) / openP) * 100.0 else 0.0
+                        Triple(sym, lastP, chgPct)
+                    } else {
+                        val fxRate = state.fxReferenceRates.firstOrNull { it.symbol.equals(sym, ignoreCase = true) }?.rate
+                        if (fxRate != null && fxRate > 0.0) Triple(sym, fxRate, 0.0) else null
+                    }
+                }
+            }
+            if (tickerQuotes.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("home_live_ticker_tape")
+                ) {
+                    items(tickerQuotes, key = { it.first }) { (sym, price, chgPct) ->
+                        val isUp = chgPct >= 0.0
+                        val chgColor = if (isUp) Color(0xFF089981) else Color(0xFFF23645)
+                        val priceStr = when {
+                            price >= 1000.0 -> String.format(Locale.US, "%,.0f", price)
+                            price >= 10.0 -> String.format(Locale.US, "%.2f", price)
+                            else -> String.format(Locale.US, "%.4f", price)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenAsset(sym) },
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column {
+                                    Text(
+                                        text = sym,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = priceStr,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    color = chgColor.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "%+.2f%%", chgPct),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = chgColor,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                     )
                                 }
                             }
@@ -729,17 +851,18 @@ fun InicioScreen(
                                 .testTag(bubble.tag)
                         ) {
                             Surface(
-                                modifier = Modifier.size(58.dp),
-                                shape = CircleShape,
-                                color = bubble.bg,
-                                shadowElevation = 3.dp
+                                modifier = Modifier.size(56.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (theme.isDark) MaterialTheme.colorScheme.surface else bubble.bg,
+                                border = if (theme.isDark) BorderStroke(1.dp, bubble.tint.copy(alpha = 0.35f)) else null,
+                                shadowElevation = 2.dp
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = bubble.icon,
                                         contentDescription = bubble.label,
                                         tint = bubble.tint,
-                                        modifier = Modifier.size(27.dp)
+                                        modifier = Modifier.size(26.dp)
                                     )
                                 }
                             }
@@ -1223,21 +1346,28 @@ private fun LiveSpotlightCard(
     onOpenAsset: () -> Unit
 ) {
     val isUp = folio.direction == SignalDirection.LONG
-    val accent = if (isUp) EmeraldPrimary else CrimsonBlocked
-    val badgeBg = if (isUp) Color(0xFFD9F6EC) else Color(0xFFFFE4EA)
+    val accent = if (isUp) Color(0xFF089981) else Color(0xFFF23645)
+    val badgeBg = accent.copy(alpha = 0.16f)
     val score = folio.rankLive ?: folio.rankAtEmission ?: 75
+    val entryPrice = folio.annotation.entryRefPrice
+    val priceStr = when {
+        entryPrice >= 1000.0 -> String.format(Locale.US, "%,.0f", entryPrice)
+        entryPrice >= 10.0 -> String.format(Locale.US, "%.2f", entryPrice)
+        else -> String.format(Locale.US, "%.4f", entryPrice)
+    }
 
     Surface(
         modifier = Modifier
-            .width(235.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .width(248.dp)
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onOpenFolio),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 4.dp
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 3.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -1247,8 +1377,8 @@ private fun LiveSpotlightCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(badgeBg),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1256,7 +1386,7 @@ private fun LiveSpotlightCard(
                         imageVector = if (isUp) Icons.Rounded.NorthEast else Icons.Rounded.SouthEast,
                         contentDescription = if (isUp) "Alza" else "Baja",
                         tint = accent,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Surface(
@@ -1264,30 +1394,68 @@ private fun LiveSpotlightCard(
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
-                        text = "$score% · ${if (isUp) "ENTRADA AL ALZA ↑" else "ENTRADA A LA BAJA ↓"}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        text = "$score% · ${if (isUp) "ALZA ↑" else "BAJA ↓"}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = accent,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = InstrumentCatalog.shortFullName(folio.symbol),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = folio.strategyName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = InstrumentCatalog.shortFullName(folio.symbol),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = priceStr,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = accent
+                    )
+                }
+                // Mini Sparkline Canvas (Webull/TradingView watchlist touch!)
+                val closes = remember(folio.bars) { folio.bars.takeLast(14).map { it.close } }
+                if (closes.size >= 3) {
+                    Canvas(modifier = Modifier.width(68.dp).height(28.dp)) {
+                        val minV = closes.minOrNull() ?: 0.0
+                        val maxV = closes.maxOrNull() ?: 1.0
+                        val span = (maxV - minV).coerceAtLeast(1e-6)
+                        val path = Path()
+                        closes.forEachIndexed { idx, v ->
+                            val x = (idx.toFloat() / (closes.size - 1).coerceAtLeast(1)) * size.width
+                            val y = size.height - (((v - minV) / span).toFloat() * (size.height * 0.85f) + size.height * 0.075f)
+                            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            color = accent,
+                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+                }
             }
+
+            Text(
+                text = com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1296,8 +1464,8 @@ private fun LiveSpotlightCard(
             ) {
                 Text(
                     text = folio.cotDisplayTime,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Surface(
                     modifier = Modifier
@@ -1307,7 +1475,7 @@ private fun LiveSpotlightCard(
                     shape = RoundedCornerShape(50)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(

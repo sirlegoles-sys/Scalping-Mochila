@@ -75,7 +75,9 @@ fun SignalDetailCard(
                 showExpandedChart = false
                 showTradingView = true
             },
-            onDismiss = { showExpandedChart = false }
+            onDismiss = { showExpandedChart = false },
+            direction = folio.direction,
+            alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc
         )
     }
 
@@ -108,7 +110,7 @@ fun SignalDetailCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${folio.strategyName} · ${folio.sessionName}",
+                        text = "${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)} · ${folio.sessionName}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

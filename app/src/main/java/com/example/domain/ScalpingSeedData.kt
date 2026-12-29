@@ -123,65 +123,65 @@ object ScalpingSeedData {
     val engines: List<EngineSpec> = listOf(
         EngineSpec(
             engineId = 1,
-            name = "Motor #1 · Techos, suelos y rupturas",
-            role = "Congela piso/techo antes del toque M5; evalúa ruptura (#2) y barrido (#11).",
-            strictGuard = "Una mecha sola no valida ruptura. Reingreso invalida.",
+            name = "Muro y Rebote",
+            role = "Congela piso y techo antes del toque en M5; evalúa reacciones, rupturas y barridos.",
+            strictGuard = "Una mecha sola no valida ruptura. El reingreso al rango la invalida.",
             forbiddenSubstitution = null,
             statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 2,
-            name = "Motor #2 · Ruptura de extremos",
-            role = "Cierre M5 fuera de nivel previo con contexto M15.",
+            name = "Rompe Techos",
+            role = "Cierre M5 limpio fuera del nivel previo con contexto M15.",
             strictGuard = "Cripto exige continuidad comprobada en velas cerradas.",
             forbiddenSubstitution = null,
             statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 3,
-            name = "Motor #3 · Impulso y rebote",
-            role = "Fija sentido y nivel con M5; evita demora desproporcionada.",
+            name = "Ola Turbo",
+            role = "Impulso rápido y giros tempranos con volumen real sobre la media.",
             strictGuard = "Volumen comparable y progresión sostenida en la misma fuente.",
             forbiddenSubstitution = null,
             statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 4,
-            name = "Motor #4 · Tendencia a largo plazo intradía",
-            role = "Tendencia de toda la jornada (30m–12h) + pisos ascendentes lentos tras rebote.",
-            strictGuard = "Horizonte sesión completa (hasta 12h), no a +30 min.",
+            name = "Ruta Swing",
+            role = "Tendencia sostenida de toda la jornada y pisos ascendentes tras rebote.",
+            strictGuard = "Horizonte de sesión completa (hasta 12h), no se evalúa como rápida.",
             forbiddenSubstitution = null,
             statusBadge = "Activo"
         ),
         EngineSpec(
             engineId = 5,
-            name = "Motor #5 · Volatilidad zigzag",
-            role = "Zigzag/rebote dentro de un valle amplio entre mismo piso y techo.",
+            name = "Rebote Zigzag",
+            role = "Oscilación limpia dentro de un rango amplio entre mismo piso y techo.",
             strictGuard = "Dos visitas alternadas y dos cierres M5 consecutivos avanzando.",
-            forbiddenSubstitution = "PROHIBIDO sustituir por RSI o estocástico genérico (ERR-03)",
+            forbiddenSubstitution = "Regla protegida: nunca se sustituye por RSI o estocástico genérico.",
             statusBadge = "Protegido · Activo"
         ),
         EngineSpec(
             engineId = 6,
-            name = "Motor #6 · Divergencia",
-            role = "Comparación geométrica M15 base 100 entre dos curvas (ej. Bitcoin vs criptos y FX).",
-            strictGuard = "No exigir rezago ni ruptura obligatoria. Hueco = no evaluable.",
-            forbiddenSubstitution = "PROHIBIDO sustituir por Squeeze Bollinger/Keltner o RSI (ERR-03)",
+            name = "Espejo de Mercado",
+            role = "Comparación geométrica M15 base 100 entre curvas líderes y rezagadas.",
+            strictGuard = "Sin rezago artificial ni ruptura obligatoria. Hueco = no evaluable.",
+            forbiddenSubstitution = "Regla protegida: nunca se sustituye por Squeeze o RSI.",
             statusBadge = "Protegido · Activo"
         ),
         EngineSpec(
             engineId = 7,
-            name = "Motor #7 · Ventana temporal y régimen",
-            role = "Cruza hora COT, calendario NYSE (EST/EDT), 24/31 dic y selector 10+10.",
-            strictGuard = "Emite BLOQUEA fuera de ventana líquida o si el activo está desactivado.",
+            name = "Guardia de Sesión",
+            role = "Cruza hora local, calendario de sesiones y selección activa de instrumentos.",
+            strictGuard = "Bloquea señales fuera de horario líquido o si el activo está pausado.",
             forbiddenSubstitution = null,
             statusBadge = "Compuerta"
         ),
         EngineSpec(
             engineId = 8,
-            name = "Motor #8 · Confirmador +8 min",
-            role = "Compuerta obligatoria previa a notification_outbox.",
-            strictGuard = "Exige ventana +8 min desde ancla y mínimo 3 velas M1 cerradas (sin huecos).",
+            name = "Arranque de Sesión",
+            role = "Valida ruptura inicial de apertura con velas M1 cerradas sin huecos.",
+            strictGuard = "Exige ventana de confirmación y mínimo 3 velas M1 cerradas.",
             forbiddenSubstitution = null,
             statusBadge = "Obligatorio"
         )

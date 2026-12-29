@@ -157,11 +157,15 @@ fun ComparatorScreen(
         }
     }
 
-    // Collect all received divergence alerts (Motor #6 or strategy mentioning Divergencia)
+    // Collect all received divergence alerts (Espejo de Mercado #6 + Efecto Arrastre #20)
     val divergenceFolios = remember(state.folios, state.liveFolioIds) {
         state.folios
             .filter { f ->
-                f.engineId == 6 || f.strategyName.contains("Divergencia", ignoreCase = true)
+                f.engineId == 6 ||
+                    f.engineId == 20 ||
+                    f.strategyName.contains("Divergencia", ignoreCase = true) ||
+                    f.strategyName.contains("Espejo", ignoreCase = true) ||
+                    f.strategyName.contains("Arrastre", ignoreCase = true)
             }
             .sortedWith(
                 compareByDescending<SignalFolio> { state.liveFolioIds.contains(it.signalId) }

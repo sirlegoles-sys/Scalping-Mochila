@@ -299,12 +299,48 @@ fun AssetDetailScreen(
 
                         var showExpandedAssetChart by remember { mutableStateOf(false) }
                         var showTradingViewAsset by remember { mutableStateOf(false) }
-                        val assetAnnotation = remember(bars, openPrice, floorPrice, ceilingPrice) {
-                            com.example.data.ChartAnnotation(
+                        val latestAlertFolio = relatedFolios.firstOrNull()
+                        val latestAlertUtc = latestAlertFolio?.bars?.lastOrNull()?.closeTimeUtc
+                        val latestAlertEntry = latestAlertFolio?.annotation?.entryRefPrice?.takeIf { it > 0.0 } ?: bars.last().close
+                        val latestAlertDir = latestAlertFolio?.direction ?: when {
+                            bars.last().close > openPrice -> SignalDirection.LONG
+                            bars.last().close < openPrice -> SignalDirection.SHORT
+                            else -> SignalDirection.NEUTRAL
+                        }
+                        val latestAlertTp = latestAlertFolio?.let {
+                            com.example.domain.RiskGate.assessViableSpot(it).takeProfitRef.takeIf { tp -> tp > 0.0 }
+                        } ?: if (latestAlertDir == SignalDirection.SHORT) floorPrice else ceilingPrice
+                        val latestAlertInv = latestAlertFolio?.annotation?.invalidationPrice?.takeIf { it > 0.0 }
+                            ?: if (latestAlertDir == SignalDirection.SHORT) ceilingPrice else floorPrice
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { showExpandedAssetChart = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_expand_live_asset_chart")
+                            ) {
+                                Text("⤢ Ampliar gráfica", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = { showTradingViewAsset = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_tradingview_live_asset")
+                            ) {
+                                Text("TradingView en vivo", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            }
+                        }
+
+                        val assetAnnotation = remember(bars, openPrice, floorPrice, ceilingPrice, latestAlertFolio) {
+                            latestAlertFolio?.annotation ?: com.example.data.ChartAnnotation(
                                 floorPrice = floorPrice,
                                 ceilingPrice = ceilingPrice,
-                                entryRefPrice = bars.last().close,
-                                invalidationPrice = floorPrice,
+                                entryRefPrice = latestAlertEntry,
+                                invalidationPrice = latestAlertInv,
                                 anchorBarIndex = (bars.size - 2).coerceAtLeast(0),
                                 confirmationBarIndex = (bars.size - 1).coerceAtLeast(0),
                                 ruleSummary = "Vista extendida del día (${bars.size} velas)",
@@ -315,18 +351,21 @@ fun AssetDetailScreen(
                             com.example.ui.components.ExpandableNativeChartDialog(
                                 bars = bars,
                                 annotation = assetAnnotation,
-                                takeProfitPrice = ceilingPrice,
-                                engineId = 109,
+                                takeProfitPrice = latestAlertTp,
+                                engineId = latestAlertFolio?.engineId ?: 109,
                                 onOpenTradingView = {
                                     showExpandedAssetChart = false
                                     showTradingViewAsset = true
                                 },
-                                onDismiss = { showExpandedAssetChart = false }
+                                onDismiss = { showExpandedAssetChart = false },
+                                direction = latestAlertDir,
+                                alertTimeUtc = latestAlertUtc
                             )
                         }
                         if (showTradingViewAsset) {
                             com.example.ui.components.TradingViewChartDialog(
                                 symbol = symbol,
+                                timezoneId = state.timezoneId,
                                 onDismiss = { showTradingViewAsset = false }
                             )
                         }
@@ -364,21 +403,17 @@ fun AssetDetailScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(firstCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Hora Colombia ($midCot)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Hora local ($midCot)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(lastCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
 
-                        val inferredDir = when {
-                            bars.last().close > openPrice -> com.example.data.SignalDirection.LONG
-                            bars.last().close < openPrice -> com.example.data.SignalDirection.SHORT
-                            else -> com.example.data.SignalDirection.NEUTRAL
-                        }
                         com.example.ui.components.ScientificProjectionCanvasCard(
                             bars = bars,
-                            direction = inferredDir,
-                            entryPrice = bars.last().close,
-                            takeProfitPrice = if (inferredDir == com.example.data.SignalDirection.SHORT) floorPrice else ceilingPrice,
-                            invalidationPrice = if (inferredDir == com.example.data.SignalDirection.SHORT) ceilingPrice else floorPrice,
+                            direction = latestAlertDir,
+                            entryPrice = latestAlertEntry,
+                            takeProfitPrice = latestAlertTp,
+                            invalidationPrice = latestAlertInv,
+                            alertTimeUtc = latestAlertUtc,
                             onExpandChart = { showExpandedAssetChart = true },
                             onOpenTradingView = { showTradingViewAsset = true }
                         )

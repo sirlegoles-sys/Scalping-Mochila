@@ -465,6 +465,7 @@ private fun AssetEffectivenessCard(
                     row.records.forEach { rec ->
                         val (vBg, vFg) = when (rec.verdict) {
                             EffectivenessVerdict.ACIERTO_5_USD -> EmeraldContainer to EmeraldOnContainer
+                            EffectivenessVerdict.SEGUIMIENTO_SWING_16H -> AmberContainer to AmberOnContainer
                             EffectivenessVerdict.FALLO -> CrimsonContainer to CrimsonOnContainer
                             EffectivenessVerdict.EN_CURSO -> AmberContainer to AmberOnContainer
                         }

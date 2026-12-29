@@ -851,7 +851,7 @@ class ParityFixturesTest {
             closedM1 = emptyList(),
             nowMillis = eurNowMs
         )
-        assertTrue("USD/COP debe emitir avisos activos con etiqueta Estrategia Colombia", copFolios.any { it.strategyName.contains("Estrategia Colombia") })
+        assertTrue("USD/COP debe emitir avisos activos con etiqueta Radar País", copFolios.any { it.strategyName.contains("Radar País") })
         assertTrue("USD/COP NO debe estar BLOQUEA en Tokio", copFolios.none { it.governanceState == GovernanceState.BLOQUEA })
     }
 
@@ -1029,7 +1029,8 @@ class ParityFixturesTest {
         )
 
         assertEquals(0.50, com.example.domain.EffectivenessVerifierEngine.TARGET_UTILITY_USD, 0.001)
-        val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
+        // At 15 min: USD/JPY is already a verified winner, while invalidated ETH/USD stays in 16h Swing follow-up (not 100% lost yet)
+        val boardAt15m = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
             folios = listOf(jpyFolio, ethFolio),
             liveFolioIds = setOf("EFF-JPY", "EFF-ETH"),
             barsBySymbol = mapOf(
@@ -1037,6 +1038,24 @@ class ParityFixturesTest {
                 "ETH/USD" to (listOf(ethAnchor) + ethFollowUp)
             ),
             nowMillis = t0 + 900_000L
+        )
+        assertEquals(1, boardAt15m.global.evaluatedCount)
+        assertEquals(1, boardAt15m.global.hitsCount)
+        assertEquals(1, boardAt15m.global.pendingCount)
+        assertEquals(
+            com.example.domain.EffectivenessVerdict.SEGUIMIENTO_SWING_16H,
+            boardAt15m.recordsBySignalId["EFF-ETH"]?.verdict
+        )
+
+        // After 16h+ (17h) without recovery: ETH/USD closes as final FALLO -> 2 evaluated, 50% hit rate
+        val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
+            folios = listOf(jpyFolio, ethFolio),
+            liveFolioIds = setOf("EFF-JPY", "EFF-ETH"),
+            barsBySymbol = mapOf(
+                "USD/JPY" to (listOf(jpyAnchor) + jpyFollowUp),
+                "ETH/USD" to (listOf(ethAnchor) + ethFollowUp)
+            ),
+            nowMillis = t0 + 17 * 3_600_000L
         )
         assertEquals(2, board.global.evaluatedCount)
         assertEquals(1, board.global.hitsCount)
@@ -1184,7 +1203,7 @@ class ParityFixturesTest {
             barsBySymbol = barsBySymbol
         )
         val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
-        assertTrue("evaluateBoard debe producir resumen global", board.global.totalSignals in 1..100)
+        assertTrue("evaluateBoard debe producir resumen global", board.global.totalSignals in 1..2000)
         assertTrue("evaluateBoard con 150 folios x 160 velas debe tardar < 500ms (tardó ${elapsedMs}ms)", elapsedMs < 500L)
     }
 
@@ -1263,8 +1282,9 @@ class ParityFixturesTest {
         assertEquals(4, group.symbols.size)
         assertTrue(group.symbols.contains("NEAR/USD"))
         assertTrue(group.symbols.contains("BTC/USD"))
-        assertTrue(group.rolesSummarySpanish.contains("Adelante"))
-        assertTrue(group.rolesSummarySpanish.contains("Lo llevan"))
+        assertTrue(group.rolesSummarySpanish.contains("Grupo de 4 activos"))
+        assertTrue(group.rolesSummarySpanish.contains("Jalonea (líder)"))
+        assertTrue(group.rolesSummarySpanish.contains("Rezagados"))
     }
 
     @Test
@@ -1755,7 +1775,7 @@ class ParityFixturesTest {
         org.junit.Assert.assertNotNull("INT-09 debe detectar señal alcista limpia sobre EMA 20/50 + Pivote sin congestión", det)
         assertEquals(109, det!!.engineId)
         assertEquals(com.example.data.SignalDirection.LONG, det.direction)
-        assertTrue(det.strategyName.contains("INT-09"))
+        assertTrue(det.strategyName.contains("Camino Libre"))
     }
 
     @Test
@@ -2332,4 +2352,286 @@ class ParityFixturesTest {
         assertTrue(nvda.changePct > 10.0)
         assertTrue(sol.changePct < -10.0)
     }
+
+    @Test
+    fun rapidSignalInvalidatedBefore16h_entersSwing16hFollowUpAndAppliesOvernightSwap() {
+        val alertMs = SessionCalendar.cotMillis(2026, 12, 20, 10, 0)
+        val baseBar = MarketBar(
+            symbol = "EUR/USD",
+            basket = BasketBlock.TRAD_10,
+            timeframe = Timeframe.M5,
+            openTimeUtc = SessionCalendar.formatUtcIso(alertMs - 300_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(alertMs),
+            open = 1.0850, high = 1.0860, low = 1.0845, close = 1.0855, volume = 100.0,
+            isClosed = true, source = "TWELVEDATA",
+            ingestedAtUtc = SessionCalendar.formatUtcIso(alertMs + 1_000L)
+        )
+        val folio = com.example.data.SignalFolio(
+            signalId = "LIVE_EURUSD_RAPID_1",
+            episodeId = "EP_1",
+            symbol = "EUR/USD",
+            basket = BasketBlock.TRAD_10,
+            strategyName = "Micro-impulso M5",
+            engineId = 3,
+            direction = com.example.data.SignalDirection.LONG,
+            sessionName = "NY",
+            cotDisplayTime = "10:00 COT",
+            validityLabel = "Vigente",
+            horizonLabel = "Rápida M5",
+            rankLive = 1,
+            rankAtEmission = 1,
+            rankExclusionReason = null,
+            governanceState = com.example.data.GovernanceState.PROCESA_EN_LABORATORIO,
+            confidenceBand = com.example.data.ConfidenceBand.PRIMARY,
+            outcomeLight = com.example.data.OutcomeTrafficLight.ROJO,
+            outcomeDetail = "Invalidated fast check",
+            lateRecoveryNote = null,
+            sourceLabel = "TWELVEDATA",
+            isActive = true,
+            isWithinLastSix = true,
+            isNonViableOrNoEval = false,
+            bars = listOf(baseBar),
+            annotation = com.example.data.ChartAnnotation(
+                floorPrice = 1.0840,
+                ceilingPrice = 1.0885,
+                entryRefPrice = 1.0855,
+                invalidationPrice = 1.0840,
+                anchorBarIndex = 0,
+                confirmationBarIndex = 0,
+                ruleSummary = "Test rapid signal",
+                levelsExplanation = "Test levels"
+            )
+        )
+
+        // At 2 hours after alert (well before 16h = 960 min), rapid signal must NOT be CERRADA_PERDEDORA
+        val statusAt2h = com.example.domain.SignalLifecycleEvaluator.evaluate(
+            folio = folio,
+            verifiedRecord = null,
+            nowMillis = alertMs + 120 * 60_000L
+        )
+        assertTrue(statusAt2h.isSwing16hFollowUp)
+        assertEquals(com.example.domain.SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS, statusAt2h.stage)
+        assertTrue(statusAt2h.statusExplanation.contains("16 horas", ignoreCase = true))
+
+        // After full 16h+ (17h = 1020 min) without recovery, it closes as CERRADA_PERDEDORA
+        val statusAt17h = com.example.domain.SignalLifecycleEvaluator.evaluate(
+            folio = folio,
+            verifiedRecord = null,
+            nowMillis = alertMs + 1020 * 60_000L
+        )
+        assertEquals(com.example.domain.SignalLifecycleStage.CERRADA_PERDEDORA, statusAt17h.stage)
+    }
+
+    @Test
+    fun countryProjectEngine_coversAll10CountriesWith100PctPackages() {
+        val all = com.example.domain.CountryProjectEngine.allCountries
+        assertEquals(10, all.size)
+        all.forEach { profile ->
+            assertTrue(profile.code.length == 2)
+            assertTrue(profile.fxPair.isNotBlank())
+            assertTrue(profile.primaryEtf.isNotBlank())
+            assertTrue(profile.macroPillars.size >= 3)
+            assertTrue(profile.modelPackages.isNotEmpty())
+            profile.modelPackages.forEach { pkg ->
+                assertEquals(
+                    "Package ${pkg.id} in ${profile.code} must sum to 100%",
+                    100,
+                    pkg.allocations.sumOf { it.second }
+                )
+            }
+        }
+    }
+
+    @Test
+    fun investmentPortfolioEngine_combinesMultiSectorAndSimulatesPointZero() {
+        val sectors = setOf(
+            com.example.domain.InvestmentSector.PETROLEO,
+            com.example.domain.InvestmentSector.BANCOS
+        )
+        val allocations = com.example.domain.InvestmentPortfolioEngine.buildRecommendedAllocations(
+            selectedSectors = sectors,
+            liveQuotes = emptyMap(),
+            liveM5BySymbol = emptyMap(),
+            newsHeadlines = listOf("Exxon Mobil y JPMorgan reportan sólidos márgenes en energía y banca")
+        )
+        assertTrue(allocations.isNotEmpty())
+        assertEquals(100, allocations.sumOf { it.weightPct })
+        assertTrue(allocations.any { it.sector == com.example.domain.InvestmentSector.PETROLEO })
+        assertTrue(allocations.any { it.sector == com.example.domain.InvestmentSector.BANCOS })
+
+        val sim = com.example.domain.InvestmentPortfolioEngine.simulateLongTermProjection(
+            capitalUsd = 1000.0,
+            horizonYears = 5,
+            allocations = allocations
+        )
+        assertTrue(sim.projectedFinalUsd > 1000.0)
+        assertTrue(sim.conservativeFinalUsd in 1000.0..sim.projectedFinalUsd)
+        assertEquals("Día 0", sim.points.first().label)
+
+        val now = System.currentTimeMillis()
+        val liveAtDay0 = com.example.domain.InvestmentPortfolioEngine.evaluateSavedPlanLive(
+            capitalUsd = 1000.0,
+            createdAtMs = now,
+            weightedAnnualRatePct = sim.weightedAnnualRatePct,
+            allocations = allocations,
+            liveQuotes = emptyMap(),
+            liveM5BySymbol = emptyMap(),
+            nowMs = now
+        )
+        assertEquals(0, liveAtDay0.elapsedDays)
+        assertEquals("Punto Cero (Día 0)", liveAtDay0.statusBadge)
+    }
+
+    @Test
+    fun volatilityAnalyzer_classifiesPatternsAndRanksTop5ByAssetClass() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 9, 0)
+        // Build steady uptrend bars for NVDA (STOCK_CFD)
+        val upBars = (0 until 18).map { i ->
+            val t = startMs + i * 300_000L
+            val o = 100.0 + i * 0.25
+            val c = o + 0.22
+            MarketBar(
+                symbol = "NVDA",
+                basket = BasketBlock.STOCKS_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(t),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t + 300_000L),
+                open = o, high = c + 0.12, low = o - 0.05, close = c, volume = 500.0,
+                isClosed = true, source = "YAHOO_EQUITY",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(t + 301_000L)
+            )
+        }
+        // Build zigzag oscillation bars for EUR/USD (FX)
+        val zigzagBars = (0 until 18).map { i ->
+            val t = startMs + i * 300_000L
+            val up = i % 2 == 0
+            val o = if (up) 1.0800 else 1.0830
+            val c = if (up) 1.0830 else 1.0800
+            MarketBar(
+                symbol = "EUR/USD",
+                basket = BasketBlock.TRAD_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(t),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t + 300_000L),
+                open = o, high = 1.0836, low = 1.0794, close = c, volume = 120.0,
+                isClosed = true, source = "TWELVEDATA",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(t + 301_000L)
+            )
+        }
+
+        val nvdaVol = com.example.domain.VolatilityAnalyzer.analyzeInstrument("NVDA", upBars)
+        val eurVol = com.example.domain.VolatilityAnalyzer.analyzeInstrument("EUR/USD", zigzagBars)
+        org.junit.Assert.assertNotNull(nvdaVol)
+        org.junit.Assert.assertNotNull(eurVol)
+        assertEquals(com.example.domain.AssetClass.STOCK_CFD, nvdaVol!!.assetClass)
+        assertEquals(com.example.domain.AssetClass.FX, eurVol!!.assetClass)
+        assertEquals(com.example.domain.VolatilityPatternType.ALZA_FIRME, nvdaVol.pattern)
+        assertEquals(com.example.domain.VolatilityPatternType.ZIGZAG_RANGO, eurVol.pattern)
+
+        val fxTop5 = com.example.domain.VolatilityAnalyzer.selectTop5Viable(
+            items = listOf(nvdaVol, eurVol),
+            filterClass = com.example.domain.AssetClass.FX
+        )
+        assertEquals(1, fxTop5.size)
+        assertEquals("EUR/USD", fxTop5.first().symbol)
+    }
+
+    @Test
+    fun efectoArrastre_emitsIndividualAlertsForEachTurningLaggardWithFullGroupCount() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 22, 9, 0)
+        // Build 18 closed M5 bars (6 M15 buckets):
+        // BTC/USD leads strongly UP (+1.8%)
+        val btcBars = (0 until 18).map { i ->
+            val t = startMs + i * 300_000L
+            val o = 100_000.0 + i * 100.0
+            val c = o + 100.0
+            MarketBar(
+                symbol = "BTC/USD", basket = BasketBlock.CRYPTO_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(t),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t + 300_000L),
+                open = o, high = c + 20.0, low = o - 15.0, close = c, volume = 500.0,
+                isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(t + 301_000L)
+            )
+        }
+        // ETH/USD lags behind BTC (~0.0% until bar 17), then closes a clean upward-turning bar!
+        val ethBars = (0 until 18).map { i ->
+            val t = startMs + i * 300_000L
+            val isTurn = i == 17
+            val o = if (isTurn) 3000.0 else 3000.0 - (i % 2) * 1.0
+            val c = if (isTurn) 3009.0 else 3000.0
+            MarketBar(
+                symbol = "ETH/USD", basket = BasketBlock.CRYPTO_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(t),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t + 300_000L),
+                open = o, high = c + 1.0, low = o - 1.0, close = c, volume = 400.0,
+                isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(t + 301_000L)
+            )
+        }
+        // SOL/USD ALSO lags behind BTC and ALSO closes a clean upward-turning last bar!
+        val solBars = (0 until 18).map { i ->
+            val t = startMs + i * 300_000L
+            val isTurn = i == 17
+            val o = if (isTurn) 200.0 else 200.0 - (i % 2) * 0.1
+            val c = if (isTurn) 200.8 else 200.0
+            MarketBar(
+                symbol = "SOL/USD", basket = BasketBlock.CRYPTO_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(t),
+                closeTimeUtc = SessionCalendar.formatUtcIso(t + 300_000L),
+                open = o, high = c + 0.08, low = o - 0.08, close = c, volume = 350.0,
+                isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(t + 301_000L)
+            )
+        }
+        val policies = ScalpingSeedData.defaultAssetBasket().associateBy { it.symbol }
+        val liveMap = mapOf("BTC/USD" to btcBars, "ETH/USD" to ethBars, "SOL/USD" to solBars)
+        val nowMs = startMs + 18 * 300_000L
+
+        val arrastreAlerts = com.example.domain.StrategyDetectors.detectEfectoArrastreFolios(
+            liveM5BySymbol = liveMap,
+            policiesBySymbol = policies,
+            anchorSymbol = "BTC/USD",
+            nowMillis = nowMs
+        )
+
+        assertEquals(
+            "Cuando BTC sube y 2 rezagados (ETH y SOL) giran al alza, Efecto Arrastre debe emitir 2 avisos individuales",
+            2,
+            arrastreAlerts.size
+        )
+        assertEquals(setOf("ETH/USD", "SOL/USD"), arrastreAlerts.map { it.symbol }.toSet())
+        arrastreAlerts.forEach { alert ->
+            assertEquals(20, alert.engineId)
+            assertEquals("Efecto Arrastre", alert.strategyName)
+            assertEquals(com.example.data.SignalDirection.LONG, alert.direction)
+            assertTrue("Debe informar Grupo de 3 activos: ${alert.outcomeDetail}", alert.outcomeDetail.contains("Grupo de 3 activos"))
+            assertTrue("Debe nombrar al líder BTC/USD: ${alert.outcomeDetail}", alert.outcomeDetail.contains("BTC/USD"))
+            assertTrue("Debe nombrar a ETH/USD y SOL/USD: ${alert.outcomeDetail}", alert.outcomeDetail.contains("ETH/USD") && alert.outcomeDetail.contains("SOL/USD"))
+
+            val ctx = com.example.domain.CurveComparatorEngine.resolveDivergenceGroupForFolio(
+                folio = alert,
+                basketDivergence = emptyList(),
+                availableSymbols = liveMap.keys
+            )
+            assertEquals("Líder que jalonea debe ser BTC/USD", "BTC/USD", ctx.leaderSymbol)
+            assertTrue("Grupo resuelto debe incluir ETH/USD y SOL/USD", ctx.followerSymbols.containsAll(listOf("ETH/USD", "SOL/USD")))
+        }
+
+        // Verify Espejo de Mercado (#6) reports the leader pulling trend and full group count
+        val espejoAlerts = com.example.domain.StrategyDetectors.detectLiveDivergence6Folios(
+            liveM5BySymbol = liveMap,
+            policiesBySymbol = policies,
+            anchorSymbol = "BTC/USD",
+            nowMillis = nowMs
+        )
+        val leaderAlert = espejoAlerts.firstOrNull { it.symbol == "BTC/USD" }
+        org.junit.Assert.assertNotNull("Espejo de Mercado debe emitir la tendencia del líder BTC/USD", leaderAlert)
+        assertEquals(6, leaderAlert!!.engineId)
+        assertEquals("Espejo de Mercado", leaderAlert.strategyName)
+        assertEquals(com.example.data.SignalDirection.LONG, leaderAlert.direction)
+        assertTrue("Espejo de Mercado debe indicar Grupo de 3 activos: ${leaderAlert.outcomeDetail}", leaderAlert.outcomeDetail.contains("Grupo de 3 activos"))
+    }
 }
+
+

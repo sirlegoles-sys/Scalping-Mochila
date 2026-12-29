@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -23,13 +26,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,10 +55,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ChartAnnotation
 import com.example.data.MarketBar
+import com.example.data.SignalDirection
 import com.example.domain.InstrumentCatalog
 
 /**
- * Maps internal Radar Pro symbols to official TradingView widget ticker identifiers.
+ * Maps internal Radar Pro symbols to official TradingView ticker identifiers and web URLs.
  */
 object TradingViewSymbolMapper {
     private val explicitMap = mapOf(
@@ -67,7 +75,10 @@ object TradingViewSymbolMapper {
         "LINK/USD" to "BINANCE:LINKUSDT",
         "DOT/USD" to "BINANCE:DOTUSDT",
         "LTC/USD" to "BINANCE:LTCUSDT",
-        // Forex & Gold
+        "NEAR/USD" to "BINANCE:NEARUSDT",
+        "UNI/USD" to "BINANCE:UNIUSDT",
+        "ZEC/USD" to "BINANCE:ZECUSDT",
+        // Forex & LatAm & Gold
         "EUR/USD" to "FX:EURUSD",
         "GBP/USD" to "FX:GBPUSD",
         "USD/JPY" to "FX:USDJPY",
@@ -78,11 +89,16 @@ object TradingViewSymbolMapper {
         "EUR/GBP" to "FX:EURGBP",
         "EUR/JPY" to "FX:EURJPY",
         "GBP/JPY" to "FX:GBPJPY",
+        "AUD/JPY" to "FX:AUDJPY",
         "USD/MXN" to "FX:USDMXN",
         "USD/COP" to "FX_IDC:USDCOP",
+        "USD/BRL" to "FX_IDC:USDBRL",
+        "USD/CLP" to "FX_IDC:USDCLP",
+        "USD/PEN" to "FX_IDC:USDPEN",
+        "USD/ARS" to "FX_IDC:USDARS",
         "XAU/USD" to "OANDA:XAUUSD",
         "XAG/USD" to "OANDA:XAGUSD",
-        // Major Stock CFDs
+        // Major Stock CFDs & Country ETFs
         "NVDA" to "NASDAQ:NVDA",
         "AAPL" to "NASDAQ:AAPL",
         "TSLA" to "NASDAQ:TSLA",
@@ -95,7 +111,23 @@ object TradingViewSymbolMapper {
         "PLTR" to "NASDAQ:PLTR",
         "COIN" to "NASDAQ:COIN",
         "JPM" to "NYSE:JPM",
-        "BAC" to "NYSE:BAC"
+        "BAC" to "NYSE:BAC",
+        "XOM" to "NYSE:XOM",
+        "CVX" to "NYSE:CVX",
+        "EC" to "NYSE:EC",
+        "CIB" to "NYSE:CIB",
+        "GXG" to "NYSEARCA:GXG",
+        "AVAL" to "NYSE:AVAL",
+        "NU" to "NYSE:NU",
+        "EWW" to "NYSEARCA:EWW",
+        "ECH" to "BATS:ECH",
+        "ARGT" to "NYSEARCA:ARGT",
+        "EWZ" to "NYSEARCA:EWZ",
+        "EPU" to "NYSEARCA:EPU",
+        "EWP" to "NYSEARCA:EWP",
+        "VOO" to "AMEX:VOO",
+        "QQQ" to "NASDAQ:QQQ",
+        "GLD" to "AMEX:GLD"
     )
 
     fun toTradingViewSymbol(symbol: String): String {
@@ -104,7 +136,7 @@ object TradingViewSymbolMapper {
         if (clean.contains("/")) {
             val base = clean.substringBefore("/")
             val quote = clean.substringAfter("/")
-            return if (base in setOf("BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE", "AVAX", "LINK", "DOT", "LTC")) {
+            return if (base in setOf("BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE", "AVAX", "LINK", "DOT", "LTC", "NEAR", "UNI", "ZEC")) {
                 "BINANCE:${base}USDT"
             } else {
                 "FX:$base$quote"
@@ -112,20 +144,28 @@ object TradingViewSymbolMapper {
         }
         return "NASDAQ:$clean"
     }
+
+    fun externalChartUrl(symbol: String): String {
+        val tvSym = toTradingViewSymbol(symbol)
+        return "https://es.tradingview.com/chart/?symbol=${Uri.encode(tvSym)}"
+    }
 }
 
 /**
- * Full-screen interactive TradingView Advanced Real-Time Chart Dialog (Spanish UI, Colombia COT timezone,
- * dark/light sync, EMA + VWAP + RSI + Bollinger indicators, full zoom/pan/drawing support).
+ * Full-screen interactive TradingView Advanced Real-Time Chart Dialog using TradingView's official
+ * embed-widget-advanced-chart.js plus an instant external TradingView App/Browser launcher button.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun TradingViewChartDialog(
     symbol: String,
+    timezoneId: String = "America/Bogota",
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val tvSymbol = remember(symbol) { TradingViewSymbolMapper.toTradingViewSymbol(symbol) }
+    val externalUrl = remember(symbol) { TradingViewSymbolMapper.externalChartUrl(symbol) }
     val title = remember(symbol) { InstrumentCatalog.displayName(symbol) }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var selectedInterval by remember { mutableStateOf("5") }
@@ -138,9 +178,10 @@ fun TradingViewChartDialog(
         "D" to "1D"
     )
 
-    val htmlContent = remember(tvSymbol, selectedInterval, isDark) {
+    val htmlContent = remember(tvSymbol, selectedInterval, isDark, timezoneId) {
         val themeStr = if (isDark) "dark" else "light"
         val bgHex = if (isDark) "#0B0F17" else "#FFFFFF"
+        val tz = timezoneId.ifBlank { "America/Bogota" }
         """
         <!DOCTYPE html>
         <html>
@@ -148,36 +189,36 @@ fun TradingViewChartDialog(
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
           <style>
-            html, body, #tv_chart_container { margin: 0; padding: 0; width: 100%; height: 100%; background: $bgHex; overflow: hidden; }
+            html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: $bgHex; overflow: hidden; }
+            .tradingview-widget-container { width: 100%; height: 100%; }
           </style>
         </head>
         <body>
-          <div id="tv_chart_container"></div>
-          <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
-          <script type="text/javascript">
-            new TradingView.widget({
+          <div class="tradingview-widget-container">
+            <div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>
+            <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js" async>
+            {
               "autosize": true,
               "symbol": "$tvSymbol",
               "interval": "$selectedInterval",
-              "timezone": "America/Bogota",
+              "timezone": "$tz",
               "theme": "$themeStr",
               "style": "1",
               "locale": "es",
-              "toolbar_bg": "$bgHex",
-              "enable_publishing": false,
+              "backgroundColor": "$bgHex",
               "allow_symbol_change": true,
-              "hide_top_toolbar": false,
-              "hide_side_toolbar": false,
+              "calendar": false,
               "withdateranges": true,
+              "hide_side_toolbar": false,
               "studies": [
-                "MAExp@tv-basicstudies",
-                "VWAP@tv-basicstudies",
-                "RSI@tv-basicstudies",
-                "BB@tv-basicstudies"
+                "STD;EMA",
+                "STD;VWAP",
+                "STD;RSI"
               ],
-              "container_id": "tv_chart_container"
-            });
-          </script>
+              "support_host": "https://www.tradingview.com"
+            }
+            </script>
+          </div>
         </body>
         </html>
         """.trimIndent()
@@ -221,7 +262,7 @@ fun TradingViewChartDialog(
                                 maxLines = 1
                             )
                             Text(
-                                text = "$tvSymbol · Hora Colombia (COT) · Zoom y herramientas interactivas",
+                                text = "$tvSymbol · Interactiva en vivo · Zoom y dibujo",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
@@ -236,7 +277,7 @@ fun TradingViewChartDialog(
                     }
                 }
 
-                // Timeframe selector pills
+                // Timeframe selector pills + direct external TradingView app/web fallback
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -250,6 +291,22 @@ fun TradingViewChartDialog(
                             onClick = { selectedInterval = code },
                             label = { Text(label, style = MaterialTheme.typography.labelSmall) }
                         )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)))
+                            }
+                        },
+                        modifier = Modifier.testTag("btn_open_tradingview_external")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Abrir en App / Web", style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
@@ -265,13 +322,17 @@ fun TradingViewChartDialog(
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 webViewClient = WebViewClient()
+                                webChromeClient = WebChromeClient()
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.databaseEnabled = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 settings.loadWithOverviewMode = true
                                 settings.useWideViewPort = true
                                 settings.cacheMode = WebSettings.LOAD_DEFAULT
                                 loadDataWithBaseURL(
-                                    "https://s3.tradingview.com",
+                                    "https://www.tradingview.com/",
                                     htmlContent,
                                     "text/html",
                                     "UTF-8",
@@ -281,7 +342,7 @@ fun TradingViewChartDialog(
                         },
                         update = { webView ->
                             webView.loadDataWithBaseURL(
-                                "https://s3.tradingview.com",
+                                "https://www.tradingview.com/",
                                 htmlContent,
                                 "text/html",
                                 "UTF-8",
@@ -296,8 +357,89 @@ fun TradingViewChartDialog(
 }
 
 /**
- * Full-screen Expandable Native Chart Dialog with zoom presets (Última hora / 4 horas / Todo el día)
- * plus direct 1-tap switch to TradingView interactive mode.
+ * Reusable Full-Screen Modal Dialog for enlarging ANY graph/chart/calendar in the entire app
+ * (Resultados, Volatilidad, Calendario 30 días, Planes de Inversión, Proyección, Curva en vivo).
+ */
+@Composable
+fun ExpandableVisualDialog(
+    title: String,
+    subtitle: String,
+    onDismiss: () -> Unit,
+    onOpenTradingView: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .testTag("generic_expanded_visual_dialog"),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInFull,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("btn_close_generic_expanded")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Cerrar vista ampliada")
+                    }
+                }
+                if (onOpenTradingView != null) {
+                    Button(
+                        onClick = onOpenTradingView,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.ShowChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Abrir también en TradingView en vivo")
+                    }
+                }
+                content()
+            }
+        }
+    }
+}
+
+/**
+ * Full-screen Expandable Native Chart Dialog with zoom presets (Última hora / 4 horas / Todo el día),
+ * prominent red/black Alert Point overlay + drawdown/profit zones + direct 1-tap switch to TradingView.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -307,11 +449,13 @@ fun ExpandableNativeChartDialog(
     takeProfitPrice: Double?,
     engineId: Int,
     onOpenTradingView: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    direction: SignalDirection = SignalDirection.LONG,
+    alertTimeUtc: String? = null
 ) {
     val symbol = bars.firstOrNull()?.symbol ?: "ACTIVO"
     val title = remember(symbol) { InstrumentCatalog.displayName(symbol) }
-    var rangeMode by remember { mutableStateOf(0) } // 0 = Todo el día, 1 = Últimas 4h (48 velas), 2 = Última 1h (12 velas)
+    var rangeMode by remember { mutableStateOf(0) } // 0 = Todo el día, 1 = Últimas 4h, 2 = Última 1h
     val visibleBars = remember(bars, rangeMode) {
         when (rangeMode) {
             2 -> bars.takeLast(minOf(bars.size, 18))
@@ -361,7 +505,7 @@ fun ExpandableNativeChartDialog(
                                 maxLines = 1
                             )
                             Text(
-                                text = "${visibleBars.size} velas visibles · Toca o arrastra sobre la gráfica para inspeccionar precio exacto",
+                                text = "${visibleBars.size} velas visibles · Círculo rojo/negro = punto exacto del aviso",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -414,6 +558,19 @@ fun ExpandableNativeChartDialog(
                             )
                         }
                     }
+                }
+
+                // Enlarged Projection & Alert-Point/Drawdown/Profit Curve right at top when alert exists
+                if (visibleBars.size >= 4 && annotation.entryRefPrice > 0.0) {
+                    ScientificProjectionCanvasCard(
+                        bars = visibleBars,
+                        direction = direction,
+                        entryPrice = annotation.entryRefPrice,
+                        takeProfitPrice = takeProfitPrice,
+                        invalidationPrice = annotation.invalidationPrice.takeIf { it > 0.0 },
+                        alertTimeUtc = alertTimeUtc,
+                        chartHeightDp = 300
+                    )
                 }
 
                 CandlestickChart(

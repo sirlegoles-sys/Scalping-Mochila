@@ -121,7 +121,7 @@ fun InternetStrategiesPackSection(
                 }
 
                 Text(
-                    text = "Analizamos tus ${InternetStrategiesEngine.totalCatalogedVideos} videos de YouTube, confrontamos cada técnica contra nuestras estrategias #1–#17 y creamos ${InternetStrategiesEngine.allStrategies.size} detectores numerados (INT-01 a ${InternetStrategiesEngine.allStrategies.last().code}) que ya están ACTIVOS escaneando en vivo y midiendo su efectividad.",
+                    text = "Analizamos tus ${InternetStrategiesEngine.totalCatalogedVideos} videos de YouTube, los comparamos con nuestras estrategias base y activamos ${InternetStrategiesEngine.allStrategies.size} estrategias Internet escaneando en vivo y midiendo su efectividad.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -191,7 +191,7 @@ private fun InternetStrategyItemCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     SemanticPill(
-                        text = spec.code,
+                        text = "Internet",
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )

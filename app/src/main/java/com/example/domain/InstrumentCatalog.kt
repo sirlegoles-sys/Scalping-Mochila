@@ -2,6 +2,12 @@ package com.example.domain
 
 import com.example.data.BasketBlock
 
+enum class AssetClass {
+    FX,
+    STOCK_CFD,
+    CRYPTO
+}
+
 /**
  * Full human-readable XTB-style instrument names, asset classes, and target capital brackets.
  * Ensures every notification, card, and chart shows BOTH the full name and the XTB ticker/code
@@ -24,6 +30,19 @@ data class InstrumentMeta(
 }
 
 object InstrumentCatalog {
+
+    fun assetClass(symbol: String): AssetClass {
+        return when (metaFor(symbol).basket) {
+            BasketBlock.TRAD_10 -> AssetClass.FX
+            BasketBlock.STOCKS_10 -> AssetClass.STOCK_CFD
+            BasketBlock.CRYPTO_10 -> AssetClass.CRYPTO
+            BasketBlock.OBSERVATION_LAB -> when {
+                symbol.contains("/") && (symbol.startsWith("BTC") || symbol.startsWith("ETH") || symbol.startsWith("SOL") || symbol.startsWith("XRP") || symbol.startsWith("DOGE")) -> AssetClass.CRYPTO
+                symbol.contains("/") -> AssetClass.FX
+                else -> AssetClass.STOCK_CFD
+            }
+        }
+    }
 
     val topStockCfdSymbols: List<String> = listOf(
         "NVDA", "TSLA", "AMD", "META", "AAPL",

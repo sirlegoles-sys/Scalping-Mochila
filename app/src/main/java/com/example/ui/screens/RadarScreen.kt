@@ -271,7 +271,7 @@ fun RadarScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Comparación en vivo · Motor #6 (M15)",
+                                text = "Comparación en vivo · Espejo de Mercado (M15)",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -477,7 +477,7 @@ fun FolioRowCard(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${folio.strategyName} · ${folio.cotDisplayTime.substringAfter(" ")}",
+                            text = "${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)} · ${folio.cotDisplayTime.substringAfter(" ")}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

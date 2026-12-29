@@ -209,7 +209,7 @@ fun RadarMessageCard(
                 )
 
                 Text(
-                    text = folio.strategyName,
+                    text = com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,

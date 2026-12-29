@@ -29,145 +29,213 @@ data class ImprovementItem(
 
 object StrategyCatalog {
 
+    /**
+     * Converts any raw or legacy strategy name (including old cached Room alerts containing
+     * "Motor #3", "(#12)", "INT-02", etc.) into its clean, commercial brand name.
+     */
+    fun cleanDisplayName(rawName: String, engineId: Int = 0): String {
+        val ratifSuffix = Regex("\\s*·\\s*Ratif\\..*$").find(rawName)?.value ?: ""
+        val baseRaw = rawName.removeSuffix(ratifSuffix).trim()
+        val isCountryPrefix = baseRaw.startsWith("Estrategia Colombia", ignoreCase = true) ||
+            baseRaw.startsWith("Radar País", ignoreCase = true)
+        val coreRaw = baseRaw
+            .removePrefix("Estrategia Colombia ·")
+            .removePrefix("Radar País ·")
+            .trim()
+
+        val canonical = when {
+            engineId == 101 || coreRaw.contains("INT-01", true) -> "Quiebre Diagonal"
+            engineId == 102 || coreRaw.contains("INT-02", true) -> "Salto Institucional"
+            engineId == 103 || coreRaw.contains("INT-03", true) -> "Respiro Dorado"
+            engineId == 104 || coreRaw.contains("INT-04", true) -> "Golpe de Apertura"
+            engineId == 105 || coreRaw.contains("INT-05", true) -> "Fuerza Explosiva"
+            engineId == 106 || coreRaw.contains("INT-06", true) -> "Vuelta en U"
+            engineId == 107 || coreRaw.contains("INT-07", true) -> "Despertar Volátil"
+            engineId == 108 || coreRaw.contains("INT-08", true) -> "Zona Clave"
+            engineId == 109 || coreRaw.contains("INT-09", true) -> "Camino Libre"
+            engineId == 1 -> "Muro y Rebote"
+            engineId == 2 -> "Rompe Techos"
+            engineId == 11 -> "Caza Stops"
+            engineId == 3 && coreRaw.contains("Giro", true) ->
+                if (coreRaw.contains("alza", true)) "Giro al Alza" else "Giro a la Baja"
+            engineId == 3 -> "Ola Turbo"
+            engineId == 4 && coreRaw.contains("Piso", true) -> "Ruta Swing · Piso Firme"
+            engineId == 4 && coreRaw.contains("Techo", true) -> "Ruta Swing · Techo Firme"
+            engineId == 4 -> "Ruta Swing"
+            engineId == 5 -> "Rebote Zigzag"
+            engineId == 6 -> "Espejo de Mercado"
+            engineId == 8 -> "Arranque de Sesión"
+            engineId == 12 -> "Cruce Maestro"
+            engineId == 13 -> "Triple Impulso"
+            engineId == 14 -> "Ciclo de 9 Días"
+            engineId == 15 -> if (coreRaw.contains("Burbuja", true)) "Pulso Burbuja" else "Pulso Pánico"
+            engineId == 16 -> "Radar País"
+            engineId == 17 -> "Velocidad de Apertura"
+            engineId == 18 -> "Giro Relámpago"
+            engineId == 19 -> "Tendencia Firme"
+            engineId == 20 -> "Efecto Arrastre"
+            else -> coreRaw
+                .replace(Regex("Motores?\\s*#\\d+(?:/#\\d+)*\\s*[·:\\-]?\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("Internet\\s*INT-\\d+\\s*[·:\\-]?\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s*\\([^)]*#\\d+[^)]*\\)"), "")
+                .replace(Regex("\\s*#\\d+\\b"), "")
+                .trim()
+                .ifBlank { "Señal Activa" }
+        }
+
+        val prefix = if (isCountryPrefix && !canonical.startsWith("Radar País")) "Radar País · " else ""
+        return "$prefix$canonical$ratifSuffix"
+    }
+
     val allFamilies: List<StrategyFamilyEntry> = listOf(
         StrategyFamilyEntry(
             idCode = "#1",
-            title = "Techos, suelos y rupturas",
-            mappingNote = "Absorbe #2 (Ruptura) y #11 (Barrido). Familia raíz de nivel y reacción.",
+            title = "Muro y Rebote",
+            mappingNote = "Niveles clave de soporte y resistencia congelados antes del toque.",
             category = "ACTIVA",
-            horizon = "Rápida (+30 min)",
-            acceptanceRule = "Congelar piso/techo antes del toque M5. El toque aislado no es viabilidad; exige reacción cerrada.",
-            forbiddenNote = "Prohibido validar con una mecha sola o reescribir el nivel tras el toque.",
+            horizon = "Rápida · Scalping",
+            acceptanceRule = "Congela el piso o techo antes del toque en M5. El toque aislado no basta: exige reacción con vela cerrada.",
+            forbiddenNote = "No se valida con una mecha sola ni se mueve el nivel después del toque.",
             scientificRef = "Osler (2000) · Chung y Bellotti (2021)"
         ),
         StrategyFamilyEntry(
             idCode = "#2",
-            title = "Ruptura de máximos/mínimos",
-            mappingNote = "ACTIVA en paralelo junto a #1. Retiene prueba y enlace propio.",
+            title = "Rompe Techos",
+            mappingNote = "Ruptura limpia de máximos y mínimos previos con contexto M15.",
             category = "ACTIVA",
-            horizon = "Rápida (+30 min)",
-            acceptanceRule = "Cierre M5 fuera de nivel previo con contexto M15; en cripto exige 2 cierres M5 consecutivos.",
-            forbiddenNote = "Reingreso dentro del rango invalida inmediatamente.",
+            horizon = "Rápida · Scalping",
+            acceptanceRule = "Cierre M5 limpio fuera del nivel previo con contexto M15; en cripto exige 2 cierres M5 consecutivos.",
+            forbiddenNote = "Si el precio reingresa dentro del rango se invalida al instante.",
             scientificRef = "Curcio y Goodhart · Osler (2000)"
         ),
         StrategyFamilyEntry(
             idCode = "#11 / #7v",
-            title = "Barrido de liquidez y giro",
-            mappingNote = "ACTIVA en paralelo (#11 histórico / #7 de vista).",
+            title = "Caza Stops",
+            mappingNote = "Barrido de liquidez en extremos seguido de giro con fuerza.",
             category = "ACTIVA",
-            horizon = "Rápida (+30 min)",
-            acceptanceRule = "Excursión fuera del extremo congelado seguida de recuperación cerrada dentro y vela M5 confirmando salida.",
-            forbiddenNote = "Una mecha aislada describe precio, no prueba stops ejecutados.",
+            horizon = "Rápida · Scalping",
+            acceptanceRule = "Salida breve fuera del extremo congelado seguida de recuperación cerrada dentro y vela M5 confirmando giro.",
+            forbiddenNote = "Una mecha aislada describe precio, no basta sin vela cerrada de recuperación.",
             scientificRef = "Osler (NY Fed SR125) · Cont et al. (2014)"
         ),
         StrategyFamilyEntry(
             idCode = "#3",
-            title = "Impulso y continuidad",
-            mappingNote = "ACTIVA en paralelo: absorbe #7 original (Giro tras rebote), #9 (EMA50/ADX) y #10 (Envolvente/EMA200).",
+            title = "Ola Turbo",
+            mappingNote = "Impulso veloz y giros tempranos con respaldo real de volumen.",
             category = "ACTIVA",
-            horizon = "Rápida (+30 min) · +8 min",
-            acceptanceRule = "Primera M5 completa + 3 primeras M1 cerradas en la siguiente M5 (+8 min) con volumen comparable superior a la media.",
-            forbiddenNote = "No usar cuarta M1 ni vela M1 parcial. No sustituir por cruces genéricos de EMA.",
+            horizon = "Rápida · Scalping",
+            acceptanceRule = "Primera M5 completa + 3 primeras M1 cerradas en la siguiente M5 con volumen comparable superior a la media.",
+            forbiddenNote = "No usa velas abiertas ni cruces genéricos sin fuerza.",
             scientificRef = "Gao et al. (2018) · Cont et al. (2014)"
         ),
         StrategyFamilyEntry(
             idCode = "#4",
-            title = "Tendencia a largo plazo intradía",
-            mappingNote = "ACTIVA en paralelo: sigue la tendencia de toda la jornada (30m–12h) + pisos ascendentes lentos tras rebote.",
+            title = "Ruta Swing",
+            mappingNote = "Tendencia sostenida de toda la jornada y pisos ascendentes ordenados.",
             category = "ACTIVA",
-            horizon = "Sesión completa (30m–12h)",
-            acceptanceRule = "Escalera de % desde apertura + M5/M15/H1 cerrados o 3–4 tramos M15 elevando suelo real sin mechas trampa.",
-            forbiddenNote = "No cerrar como fallida a +30 min ni confundir una mecha con tendencia.",
+            horizon = "Día completo · Swing",
+            acceptanceRule = "Avance porcentual sostenido desde apertura + M5/M15/H1 alineados elevando suelo real sin mechas trampa.",
+            forbiddenNote = "No se evalúa como rápida de 30 min; acompaña la jornada completa.",
             scientificRef = "Gao et al. (2018) · NYSE NY Fed SR246"
         ),
         StrategyFamilyEntry(
             idCode = "#5",
-            title = "Volatilidad zigzag",
-            mappingNote = "ACTIVA en paralelo y protegida: blindada contra sustitución por RSI o squeeze (ERR-03 / ING-07).",
+            title = "Rebote Zigzag",
+            mappingNote = "Oscilación pura entre piso y techo congelados dentro de un rango amplio.",
             category = "ACTIVA · PROTEGIDA",
-            horizon = "Rápida (+30 min)",
-            acceptanceRule = "Zigzag entre el MISMO piso y techo congelados: >=2 toques alternados y 2 cierres M5 avanzando dentro del valle.",
-            forbiddenNote = "PROHIBIDO sustituir por RSI, estocástico, ATR o squeeze Bollinger/Keltner.",
+            horizon = "Rápida · Scalping",
+            acceptanceRule = "Zigzag limpio entre el mismo piso y techo congelados: mínimo 2 toques alternados y 2 cierres M5 avanzando dentro del canal.",
+            forbiddenNote = "Regla protegida: nunca se reemplaza por RSI, estocástico o squeeze.",
             scientificRef = "Chung y Bellotti (2021) · Lo et al. (2000)"
         ),
         StrategyFamilyEntry(
             idCode = "#6",
-            title = "Divergencia",
-            mappingNote = "ACTIVA en paralelo y protegida: compara curvas M15 base 100 multi-ancla (BTC, ETH, EUR/USD, USD/JPY, USD/COP).",
+            title = "Espejo de Mercado",
+            mappingNote = "Define la tendencia del activo líder que jalonea al grupo (2 a 4 activos) y mide la brecha M15 base 100.",
             category = "ACTIVA · PROTEGIDA",
-            horizon = "Divergencia M15 (+30m / sesión)",
-            acceptanceRule = "Comparación geométrica base 100 de forma y sentido entre curvas M15 sincronizadas sin huecos (indica qué activo jalonea a cuál).",
-            forbiddenNote = "PROHIBIDO exigir rezago, RSI o sustituir por squeeze. Hueco = no evaluable.",
+            horizon = "Día completo · Swing",
+            acceptanceRule = "Compara en base 100 M15 al líder que va adelante contra los 1 a 3 activos rezagados, mostrando exactamente cuántos activos forman el grupo, quién jalonea y quiénes vienen detrás.",
+            forbiddenNote = "Regla protegida: sin RSI ni rezagos artificiales. Si hay hueco en velas no se evalúa.",
             scientificRef = "Gatev et al. · Lo, Mamaysky y Wang (2000)"
         ),
         StrategyFamilyEntry(
+            idCode = "#20",
+            title = "Efecto Arrastre",
+            mappingNote = "Emite un aviso individual por cada activo rezagado justo cuando gira para seguir al líder que lo jalonea.",
+            category = "ACTIVA · PROTEGIDA",
+            horizon = "Rápida / Intradía · Divergencia",
+            acceptanceRule = "Cuando 1 líder (ej. BTC o EUR/USD) ya marca tendencia clara y 1, 2 o 3 activos vienen rezagados, dispara un aviso individual por cada rezagado en el instante en que gira en la misma dirección del líder (ej. 2 rezagados girando = 2 avisos).",
+            forbiddenNote = "Nunca entra contra el líder ni sin vela cerrada de giro; siempre informa cuántos activos forman la divergencia y quién jalonea.",
+            scientificRef = "Lead-Lag Cross-Asset Momentum · Gatev et al."
+        ),
+        StrategyFamilyEntry(
             idCode = "#8",
-            title = "Ruptura de apertura (ORB) + Confirmador",
-            mappingNote = "ACTIVA en paralelo: ruptura de rango de apertura + compuerta +8 min.",
+            title = "Arranque de Sesión",
+            mappingNote = "Ruptura del rango inicial al abrir Londres, Nueva York o Tokio.",
             category = "ACTIVA",
-            horizon = "Apertura sesión / +8 min",
-            acceptanceRule = "Congela rango inicial de apertura, exige cierre M5 fuera y >=3 M1 cerradas sin huecos (mismo instrumento).",
-            forbiddenNote = "No aplicar VWAP/volumen de otro proveedor ni emitir con vela abierta.",
+            horizon = "Rápida · Apertura",
+            acceptanceRule = "Congela el rango inicial de apertura, exige cierre M5 fuera y al menos 3 velas M1 cerradas sin huecos.",
+            forbiddenNote = "Nunca emite con vela abierta ni mezcla volumen de otro proveedor.",
             scientificRef = "Holmberg, Lönnbark y Lundström · Crabel (1990)"
         ),
         StrategyFamilyEntry(
             idCode = "#12",
-            title = "Cruce del canal ALMA-EMA",
-            mappingNote = "ACTIVA en paralelo sobre M5 cerrado con filtro anti-mecha y confrontación M15/H1.",
+            title = "Cruce Maestro",
+            mappingNote = "Cruce rápido sin retraso ALMA contra EMA con filtro anti-mecha.",
             category = "ACTIVA",
-            horizon = "Rápida (+30 min)",
+            horizon = "Rápida · Scalping",
             acceptanceRule = "Cruce confirmado de media gaussiana ALMA(9) contra EMA(13) en cierre M5 real con cuerpo limpio.",
-            forbiddenNote = "Bloqueada si hay mecha larga de rechazo o contradice tendencia H1+M15.",
+            forbiddenNote = "Bloqueada si aparece mecha larga de rechazo o contradice M15/H1.",
             scientificRef = "Sullivan, Timmermann y White (1999)"
         ),
         StrategyFamilyEntry(
             idCode = "#13",
-            title = "Ruptura local con triple EMA",
-            mappingNote = "ACTIVA en paralelo sobre M5 cerrado con filtro anti-mecha y tope de presupuesto.",
+            title = "Triple Impulso",
+            mappingNote = "Abanico ordenado de tres medias rápidas con aceleración limpia.",
             category = "ACTIVA",
-            horizon = "Rápida (+30 min)",
-            acceptanceRule = "Alineación ordenada EMA(5)/EMA(10)/EMA(21) tras cruce reciente con cuerpo limpio y espacio libre.",
-            forbiddenNote = "Sin entradas tardías si el movimiento ya se estiró desde apertura.",
+            horizon = "Rápida · Scalping",
+            acceptanceRule = "Alineación ordenada EMA(5)/EMA(10)/EMA(21) tras cruce reciente con cuerpo firme y espacio libre.",
+            forbiddenNote = "Evita entradas tardías si el movimiento ya se estiró demasiado.",
             scientificRef = "Sullivan, Timmermann y White (1999)"
         ),
         StrategyFamilyEntry(
             idCode = "#14",
-            title = "Seguimiento multidía (9 Días · 3+3+3)",
-            mappingNote = "ACTIVA en segundo plano para divisas extendidas (USD/BRL, USD/COP, USD/MXN) y estudio de planes.",
+            title = "Ciclo de 9 Días",
+            mappingNote = "Protocolo de estudio 3+3+3 para seguimiento de activos a largo plazo.",
             category = "ACTIVA",
-            horizon = "Multidía / Largo plazo",
-            acceptanceRule = "Captura continua de datos en divisas extendidas (ej. Real Brasileño) + protocolo 3+3+3 en pestaña Estudio 9 Días.",
-            forbiddenNote = "Separa horizonte multidía del scalping intradía rápido.",
+            horizon = "Seguimiento · Largo plazo",
+            acceptanceRule = "3 días de ubicación, 3 días de seguimiento y 3 días de simulación para validar si conviene operar a largo plazo.",
+            forbiddenNote = "Exclusiva de análisis de inversión; no se mezcla con scalping rápido.",
             scientificRef = "Observación histórica local"
         ),
         StrategyFamilyEntry(
             idCode = "#15",
-            title = "Burbuja y Pánico (FED/BCE + M5)",
-            mappingNote = "ACTIVA en paralelo: lee RSS oficiales de Reserva Federal y BCE + detector M5 de agotamiento (|Z|≥2.6 y vol ≥1.8×).",
+            title = "Pulso Extremo",
+            mappingNote = "Detecta burbujas, pánico y agotamiento estadístico con noticias FED y BCE.",
             category = "ACTIVA",
-            horizon = "Intradía / Catalizadores",
-            acceptanceRule = "Señal técnica por choque estadístico M5 (|Z-Score(20)|≥2.6 + vol≥1.8× + vela de giro cerrada) contextualizada con RSS FED/BCE cada 15 min.",
-            forbiddenNote = "Sin atribución causal automática ni invención de noticias; no garantiza techo/suelo definitivo.",
+            horizon = "Seguimiento · Catalizadores",
+            acceptanceRule = "Choque estadístico M5 (|Z-Score| ≥ 2.6 + volumen ≥ 1.8× + vela de giro cerrada) contextualizado con comunicados FED y BCE.",
+            forbiddenNote = "No inventa noticias ni entra contra la explosión sin vela de giro cerrada.",
             scientificRef = "FRED / ALFRED / BIS / FED & ECB RSS"
         ),
         StrategyFamilyEntry(
             idCode = "#16",
-            title = "Estrategia Colombia · USD/COP",
-            mappingNote = "ACTIVA en paralelo dedicada exclusivamente al Dólar / Peso Colombiano (USDCOP) proyectando todos los motores.",
+            title = "Radar País",
+            mappingNote = "Seguimiento dedicado a tu moneda local (USD/COP y pares Latam).",
             category = "ACTIVA",
-            horizon = "Intradía y sesión Colombia (COT)",
-            acceptanceRule = "Aplica #1–#15 en vivo sobre USDCOP + seguimiento macro (BanRep, TRM, reservas, acciones Colombia en pestaña Inversión).",
-            forbiddenNote = "Cotización FX indicativa (verifica spread y horario en XTB).",
+            horizon = "Día completo · Sesión local",
+            acceptanceRule = "Proyecta todos los detectores en vivo sobre la divisa local junto con seguimiento macro y acciones regionales.",
+            forbiddenNote = "Cotización FX indicativa: verifica siempre spread y horario en tu bróker.",
             scientificRef = "Banco de la República / BCE"
         ),
         StrategyFamilyEntry(
             idCode = "#17",
-            title = "Tendencia % desde Apertura (Ritmo Histórico)",
-            mappingNote = "ACTIVA en paralelo: evalúa exclusivamente la evolución porcentual desde la apertura en tramos de 15, 30, 45 y 60 minutos comparada contra el ritmo histórico propio de cada instrumento.",
+            title = "Velocidad de Apertura",
+            mappingNote = "Mide la escalera porcentual desde la apertura a 15, 30, 45 y 60 minutos.",
             category = "ACTIVA",
-            horizon = "Mediana (45 min) · Confirmada (60 min)",
-            acceptanceRule = "Marca Tendencia Mediana a los 45 min cuando 3 tramos de 15 min avanzan parejos sobre el promedio histórico del activo (y confirma a los 60 min o con salto ≥15% respecto a apertura).",
-            forbiddenNote = "No dispara con una mecha aislada ni en mercados quietos sin avance constante.",
+            horizon = "Día completo · Swing",
+            acceptanceRule = "Marca tendencia mediana a los 45 min cuando 3 tramos de 15 min avanzan parejos sobre su ritmo histórico y confirma a los 60 min.",
+            forbiddenNote = "No dispara con una mecha aislada ni en días quietos sin avance constante.",
             scientificRef = "Análisis porcentual de apertura y velocidad histórica de velas"
         )
     )

@@ -23,10 +23,17 @@ val PlusJakartaFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
-// Backwards-compatible aliases pointing to the new friendly fintech typography
+// Tabular monospace font for live prices, percentages, and tickers (TradingView / Webull standard)
+val JetBrainsMonoFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
+
+// Backwards-compatible aliases pointing to our fintech typography
 val SpaceGroteskFontFamily = OutfitFontFamily
 val IbmPlexSansFontFamily = PlusJakartaFontFamily
-val JetBrainsMonoFontFamily = PlusJakartaFontFamily
 
 val Typography = Typography(
     displaySmall = TextStyle(

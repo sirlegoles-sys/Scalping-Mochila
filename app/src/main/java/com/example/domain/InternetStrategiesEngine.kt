@@ -30,11 +30,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-01",
             engineId = 101,
-            name = "Quiebre + Retesteo de Línea de Tendencia Exacta",
+            name = "Quiebre Diagonal",
             status = "ACTIVA EN VIVO",
-            marketCondition = "ALZA / BAJA (Quiebre diagonal)",
+            marketCondition = "Alza / Baja · Quiebre diagonal",
             indicatorsUsed = listOf("Línea de tendencia exacta (pivotes)", "ADX(14) ≥ 20", "Cuerpo limpio M5"),
-            confrontedWith = "Refina #1/#2: agrega quiebres exactos de líneas diagonales de pivotes (no solo techos/pisos horizontales) y filtra falsos quiebres con ADX.",
+            confrontedWith = "Complementa Muro y Rebote: detecta quiebres limpios de líneas diagonales de pivotes y filtra falsas rupturas con ADX.",
             plainSpanishGuide = "Traza la línea exacta sobre los pisos o techos inclinados; cuando una vela cerrada la rompe con fuerza (sin mecha trampa) y ADX ≥ 20, avisa al instante.",
             sourceVideoIds = listOf("E31hEmws14A", "195d-YlEw2g", "LAR17FcMtio", "9rQydAoxGzA"),
             sourceChannelsLabel = "Frankz Trades · Strategy CC · Acción del Precio"
@@ -42,11 +42,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-02",
             engineId = 102,
-            name = "Imbalance Institucional (FVG) + Barrido de Liquidez",
+            name = "Salto Institucional",
             status = "ACTIVA EN VIVO",
-            marketCondition = "INSTITUCIONAL (ALZA / BAJA)",
+            marketCondition = "Institucional · Alza / Baja",
             indicatorsUsed = listOf("Fair Value Gap (FVG 3 velas)", "Estructura M5", "ATR(14)", "VWAP"),
-            confrontedWith = "Eleva #11 (Barrido): exige un hueco real de liquidez (FVG) creado por impulso fuerte + continuación limpia alineada al VWAP.",
+            confrontedWith = "Potencia Caza Stops: exige un hueco real de liquidez (FVG) creado por impulso fuerte y continuación limpia alineada al VWAP.",
             plainSpanishGuide = "Detecta el salto brusco que deja un hueco (FVG) entre la mecha de la vela 1 y la vela 3, señal de entrada institucional fuerte.",
             sourceVideoIds = listOf("P_umQyzK3qM", "61TeRNQoCfM", "WCwrhFkMNd0", "PAZBV1tsZE4", "ztq5-UmQz1I"),
             sourceChannelsLabel = "BE LIKE THE ALGO · MDTAcademy · Instituto del Trading"
@@ -54,11 +54,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-03",
             engineId = 103,
-            name = "Pullback Dinámico EMA 9/21 sobre VWAP (Multitemporal)",
+            name = "Respiro Dorado",
             status = "ACTIVA EN VIVO",
-            marketCondition = "ALZA / BAJA (Continuación temprana)",
+            marketCondition = "Continuación temprana",
             indicatorsUsed = listOf("EMA 9", "EMA 21", "EMA 50", "VWAP", "ADX(14) ≥ 22"),
-            confrontedWith = "Mejora #4 y #13: en vez de entrar tarde cuando el precio ya se alejó, espera el respiro exacto sobre EMA 9/21 a favor del VWAP y M15/H1.",
+            confrontedWith = "Refina Ruta Swing y Triple Impulso: en vez de entrar tarde cuando el precio ya se alejó, espera el respiro exacto sobre EMA 9/21 a favor del VWAP.",
             plainSpanishGuide = "Cuando la tendencia es clara (EMA 9 > 21 > 50 sobre VWAP), espera un pequeño descanso hasta la EMA y avisa apenas retoma el rumbo.",
             sourceVideoIds = listOf("8LQsR7B2vQ0", "GGCvtT6BHEU", "l90QtxULIkE", "1pc0Hehh7kQ"),
             sourceChannelsLabel = "The Trading Geek · Alex Ruiz / TradingLab · Master Traders"
@@ -66,11 +66,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-04",
             engineId = 104,
-            name = "Rango de Apertura NY/Londres + Flujo VWAP",
+            name = "Golpe de Apertura",
             status = "ACTIVA EN VIVO",
-            marketCondition = "APERTURA DE SESIÓN (ALZA / BAJA)",
+            marketCondition = "Apertura de sesión",
             indicatorsUsed = listOf("Rango de apertura congelado", "VWAP", "ATR(14)", "Volumen relativo"),
-            confrontedWith = "Fortalece #8 (ORB): suma filtro obligatorio de VWAP a favor y control ATR para evitar rupturas agotadas en la primera hora.",
+            confrontedWith = "Fortalece Arranque de Sesión: suma filtro obligatorio de VWAP a favor y control ATR para evitar rupturas agotadas en la primera hora.",
             plainSpanishGuide = "Marca el techo y piso de la apertura; si el precio sale con cuerpo limpio del lado correcto del VWAP y volumen real, emite la señal.",
             sourceVideoIds = listOf("i3083I8HkwU", "svipsRXTcNw", "JLKFfd6G7GI", "qprCDXH3LdE"),
             sourceChannelsLabel = "Sesión NY 9:30 · Scalping 10–15 min/día"
@@ -78,11 +78,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-05",
             engineId = 105,
-            name = "Aceleración de Impulso (Volumen + MACD + ADX)",
+            name = "Fuerza Explosiva",
             status = "ACTIVA EN VIVO",
-            marketCondition = "IMPULSO RÁPIDO (ALZA / BAJA)",
+            marketCondition = "Impulso rápido",
             indicatorsUsed = listOf("MACD(12,26,9) Histograma", "Volumen ≥ 1.25×", "ADX(14) ≥ 20", "EMA 9"),
-            confrontedWith = "Complementa #3 (Impulso): confirma con aceleración real del histograma MACD + volumen superior al promedio para descartar falsas velas.",
+            confrontedWith = "Complementa Ola Turbo: confirma con aceleración real del histograma MACD y volumen superior al promedio para descartar falsas velas.",
             plainSpanishGuide = "Avisa cuando el impulso del precio, el volumen real y el histograma MACD aceleran al mismo tiempo en la misma dirección.",
             sourceVideoIds = listOf("ZnIC5lV96DU", "rHCnQupk7Mo", "Y98EnZ-VZjQ", "2E3cfjSwojI"),
             sourceChannelsLabel = "Fabio Valentini · IBLV Trading · BELIKETHEALGO"
@@ -90,11 +90,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-06",
             engineId = 106,
-            name = "Giro Confirmado en Extremo M15 (Envolvente + MACD)",
+            name = "Vuelta en U",
             status = "ACTIVA EN VIVO",
-            marketCondition = "GIRO ESTRUCTURAL (Reversión limpia)",
+            marketCondition = "Giro estructural",
             indicatorsUsed = listOf("Extremos M15 congelados", "Vela envolvente cerrada", "MACD giro", "Bandas ATR"),
-            confrontedWith = "Refina #3b (Giro): exige que el giro ocurra en un extremo real de M15 o banda ATR con vela envolvente cerrada (cero giros en mitad de la nada).",
+            confrontedWith = "Refina los giros tempranos: exige que el giro ocurra en un extremo real de M15 o banda ATR con vela envolvente cerrada.",
             plainSpanishGuide = "Detecta cuando el precio toca un piso o techo importante de M15 y la siguiente vela cerrada lo envuelve por completo cambiando el rumbo.",
             sourceVideoIds = listOf("RIfafvLAv1A", "OcZTeLHmQYE", "Rf9_37-PRj0", "dhSb8CHnhQE"),
             sourceChannelsLabel = "Frank Z Trades · Profit Trading FD · Toni Maura"
@@ -102,11 +102,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-07",
             engineId = 107,
-            name = "Despertar de Volatilidad (Compresión → Expansión ATR)",
+            name = "Despertar Volátil",
             status = "ACTIVA EN VIVO",
-            marketCondition = "VOLATILIDAD (Salida de mercado llano)",
+            marketCondition = "Salida de mercado plano",
             indicatorsUsed = listOf("ATR(14) expansión ≥ 1.30×", "Bandas ATR", "ADX subiendo", "Cuerpo ≥ 50%"),
-            confrontedWith = "Cubre el puente entre #5 (Zigzag) y #2 (Ruptura): detecta el instante exacto en que un mercado llano despierta con expansión real de ATR.",
+            confrontedWith = "Conecta Rebote Zigzag con Rompe Techos: detecta el instante exacto en que un mercado tranquilo despierta con expansión real de volatilidad.",
             plainSpanishGuide = "Vigila activos tranquilos que de repente rompen la banda de volatilidad ATR con vela llena y fuerza nueva.",
             sourceVideoIds = listOf("y32LCoCj9MU", "omEXiOg5F4o", "fAL7iMJ-zvQ", "oqgMJuQasBs", "HyKLE0gz05U"),
             sourceChannelsLabel = "MDTAcademy · Trader Nocturno · 3-Step Scalping"
@@ -114,11 +114,11 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-08",
             engineId = 108,
-            name = "Bloque de Orden (Order Block) + Rebote Estructural",
+            name = "Zona Clave",
             status = "ACTIVA EN VIVO",
-            marketCondition = "LLANO / REBOTE INSTITUCIONAL",
+            marketCondition = "Rebote institucional",
             indicatorsUsed = listOf("Order Block M5", "Estructura de pivotes", "ATR(14)", "Cuerpo limpio ≥ 48%"),
-            confrontedWith = "Complementa #1 y #5 (sin tocar la regla protegida de #5): valida el retesteo de la última vela contraria antes de un impulso fuerte.",
+            confrontedWith = "Complementa Muro y Rebote: valida el retesteo de la última vela contraria donde nació un impulso fuerte (Order Block).",
             plainSpanishGuide = "Cuando el precio regresa a la zona donde nació un impulso previo y rebota con cuerpo firme, confirma continuación limpia.",
             sourceVideoIds = listOf("rz_c6svoe9M", "GtlkHdStcCg", "1cGhXfGp59A", "0SP3fbavM2c", "NTDnDC2xT9I", "TtvTLMbolXk", "RvdV2FcS9vA", "ixC0N9HIwAU"),
             sourceChannelsLabel = "SMC / Order Blocks · Liquidity Zones · Zigzag"
@@ -126,12 +126,12 @@ object InternetStrategiesEngine {
         InternetStrategySpec(
             code = "INT-09",
             engineId = 109,
-            name = "2 Indicadores: Medias Móviles (EMA 20/50) + Puntos de Pivote",
+            name = "Camino Libre",
             status = "ACTIVA EN VIVO",
-            marketCondition = "ALZA / BAJA (Filtro anti-congestión)",
+            marketCondition = "Filtro anti-congestión",
             indicatorsUsed = listOf("EMA 20", "EMA 50", "Puntos de Pivote (PP, R1, S1, R2, S2)", "Espacio libre al siguiente pivote"),
-            confrontedWith = "Refina #1/#2 e INT-03 con la regla del video: usar solo Medias Móviles + Puntos de Pivote y NO entrar al alza justo contra R1/R2 ni a la baja justo sobre S1/S2 (ganar por lo que se evita perder).",
-            plainSpanishGuide = "Solo usa dos guías simples: EMA 20/50 para saber la tendencia y Puntos de Pivote (PP, R1, S1) como muros de la sesión anterior. Avisa únicamente cuando el precio rebota o rompe un pivote a favor de la EMA y tiene camino libre sin chocar con el siguiente techo o piso.",
+            confrontedWith = "Usa solo Medias Móviles + Puntos de Pivote y evita entrar al alza justo contra R1/R2 o a la baja justo sobre S1/S2.",
+            plainSpanishGuide = "Solo usa dos guías simples: EMA 20/50 para saber la tendencia y Puntos de Pivote (PP, R1, S1) como muros. Avisa únicamente cuando el precio tiene camino libre sin chocar con el siguiente techo o piso.",
             sourceVideoIds = listOf("_VOopnj2HlE"),
             sourceChannelsLabel = "TradingLab / 2 Indicadores (EMA + Pivot Points)"
         )
@@ -199,26 +199,26 @@ object InternetStrategiesEngine {
             brokeResUp -> EngineDetection(
                 engineId = 101,
                 familyId = 101,
-                strategyName = "Internet INT-01 · Quiebre línea tendencia",
+                strategyName = "Quiebre Diagonal",
                 detectorKey = "INT01_EXACT_TRENDLINE_BREAK",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, last.close + atr * 2.0),
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(last.low, resLine!!.projectedLastPrice - atr * 0.5),
-                ruleSummary = "INT-01: Quiebre limpio sobre línea de tendencia exacta (${resLine.touches} toques) · ADX ${"%.0f".format(Locale.US, ind.adx14)} · EMA9/VWAP."
+                ruleSummary = "Quiebre limpio sobre línea de tendencia exacta (${resLine.touches} toques) · ADX ${"%.0f".format(Locale.US, ind.adx14)} · EMA9/VWAP."
             )
             brokeSupDown -> EngineDetection(
                 engineId = 101,
                 familyId = 101,
-                strategyName = "Internet INT-01 · Quiebre línea tendencia",
+                strategyName = "Quiebre Diagonal",
                 detectorKey = "INT01_EXACT_TRENDLINE_BREAK",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, last.close - atr * 2.0),
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(last.high, supLine!!.projectedLastPrice + atr * 0.5),
-                ruleSummary = "INT-01: Quiebre limpio bajo línea de tendencia exacta (${supLine.touches} toques) · ADX ${"%.0f".format(Locale.US, ind.adx14)} · EMA9/VWAP."
+                ruleSummary = "Quiebre limpio bajo línea de tendencia exacta (${supLine.touches} toques) · ADX ${"%.0f".format(Locale.US, ind.adx14)} · EMA9/VWAP."
             )
             else -> null
         }
@@ -257,26 +257,26 @@ object InternetStrategiesEngine {
             validBullFvg -> EngineDetection(
                 engineId = 102,
                 familyId = 102,
-                strategyName = "Internet INT-02 · Imbalance FVG",
+                strategyName = "Salto Institucional",
                 detectorKey = "INT02_INSTITUTIONAL_FVG",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, b2.close + atr * 2.0),
                 entryRefPrice = b2.close,
                 invalidationPrice = b0.high - atr * 0.25,
-                ruleSummary = "INT-02: Hueco institucional FVG alcista (brecha ${"%.2f".format(Locale.US, bullGap / atr)}×ATR) confirmado sobre VWAP."
+                ruleSummary = "Hueco institucional FVG alcista (brecha ${"%.2f".format(Locale.US, bullGap / atr)}×ATR) confirmado sobre VWAP."
             )
             validBearFvg -> EngineDetection(
                 engineId = 102,
                 familyId = 102,
-                strategyName = "Internet INT-02 · Imbalance FVG",
+                strategyName = "Salto Institucional",
                 detectorKey = "INT02_INSTITUTIONAL_FVG",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, b2.close - atr * 2.0),
                 ceilingPrice = ceiling,
                 entryRefPrice = b2.close,
                 invalidationPrice = b0.low + atr * 0.25,
-                ruleSummary = "INT-02: Hueco institucional FVG bajista (brecha ${"%.2f".format(Locale.US, bearGap / atr)}×ATR) confirmado bajo VWAP."
+                ruleSummary = "Hueco institucional FVG bajista (brecha ${"%.2f".format(Locale.US, bearGap / atr)}×ATR) confirmado bajo VWAP."
             )
             else -> null
         }
@@ -321,26 +321,26 @@ object InternetStrategiesEngine {
             bullPullback -> EngineDetection(
                 engineId = 103,
                 familyId = 103,
-                strategyName = "Internet INT-03 · Pullback EMA 9/21 + VWAP",
+                strategyName = "Respiro Dorado",
                 detectorKey = "INT03_EMA_VWAP_PULLBACK",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, last.close + atr * 2.0),
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(e21 - atr * 0.3, last.low - atr * 0.2),
-                ruleSummary = "INT-03: Pullback exacto a EMA 9/21 sobre VWAP · ADX ${"%.0f".format(Locale.US, ind.adx14)} · continuación limpia."
+                ruleSummary = "Pullback exacto a EMA 9/21 sobre VWAP · ADX ${"%.0f".format(Locale.US, ind.adx14)} · continuación limpia."
             )
             bearPullback -> EngineDetection(
                 engineId = 103,
                 familyId = 103,
-                strategyName = "Internet INT-03 · Pullback EMA 9/21 + VWAP",
+                strategyName = "Respiro Dorado",
                 detectorKey = "INT03_EMA_VWAP_PULLBACK",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, last.close - atr * 2.0),
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(e21 + atr * 0.3, last.high + atr * 0.2),
-                ruleSummary = "INT-03: Pullback exacto a EMA 9/21 bajo VWAP · ADX ${"%.0f".format(Locale.US, ind.adx14)} · continuación bajista."
+                ruleSummary = "Pullback exacto a EMA 9/21 bajo VWAP · ADX ${"%.0f".format(Locale.US, ind.adx14)} · continuación bajista."
             )
             else -> null
         }
@@ -378,26 +378,26 @@ object InternetStrategiesEngine {
             longBreak -> EngineDetection(
                 engineId = 104,
                 familyId = 104,
-                strategyName = "Internet INT-04 · Apertura NY/Londres + VWAP",
+                strategyName = "Golpe de Apertura",
                 detectorKey = "INT04_SESSION_ORB_VWAP",
                 direction = SignalDirection.LONG,
                 floorPrice = orbLow,
                 ceilingPrice = maxOf(orbHigh, last.close + atr * 1.8),
                 entryRefPrice = last.close,
                 invalidationPrice = orbHigh - atr * 0.65,
-                ruleSummary = "INT-04: Ruptura de apertura confirmada sobre VWAP con extensión controlada (≤1.4×ATR)."
+                ruleSummary = "Ruptura de apertura confirmada sobre VWAP con extensión controlada (≤1.4×ATR)."
             )
             shortBreak -> EngineDetection(
                 engineId = 104,
                 familyId = 104,
-                strategyName = "Internet INT-04 · Apertura NY/Londres + VWAP",
+                strategyName = "Golpe de Apertura",
                 detectorKey = "INT04_SESSION_ORB_VWAP",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(orbLow, last.close - atr * 1.8),
                 ceilingPrice = orbHigh,
                 entryRefPrice = last.close,
                 invalidationPrice = orbLow + atr * 0.65,
-                ruleSummary = "INT-04: Ruptura bajista de apertura confirmada bajo VWAP con extensión controlada (≤1.4×ATR)."
+                ruleSummary = "Ruptura bajista de apertura confirmada bajo VWAP con extensión controlada (≤1.4×ATR)."
             )
             else -> null
         }
@@ -440,26 +440,26 @@ object InternetStrategiesEngine {
             bullAccel -> EngineDetection(
                 engineId = 105,
                 familyId = 105,
-                strategyName = "Internet INT-05 · Impulso MACD + Volumen",
+                strategyName = "Fuerza Explosiva",
                 detectorKey = "INT05_MACD_VOLUME_IMPULSE",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, last.close + atr * 1.8),
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(prev.low, last.low) - atr * 0.25,
-                ruleSummary = "INT-05: Aceleración de histograma MACD + volumen ≥1.25× + ADX ${"%.0f".format(Locale.US, ind.adx14)} sobre EMA 9."
+                ruleSummary = "Aceleración de histograma MACD + volumen ≥1.25× + ADX ${"%.0f".format(Locale.US, ind.adx14)} sobre EMA 9."
             )
             bearAccel -> EngineDetection(
                 engineId = 105,
                 familyId = 105,
-                strategyName = "Internet INT-05 · Impulso MACD + Volumen",
+                strategyName = "Fuerza Explosiva",
                 detectorKey = "INT05_MACD_VOLUME_IMPULSE",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, last.close - atr * 1.8),
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(prev.high, last.high) + atr * 0.25,
-                ruleSummary = "INT-05: Aceleración bajista MACD + volumen ≥1.25× + ADX ${"%.0f".format(Locale.US, ind.adx14)} bajo EMA 9."
+                ruleSummary = "Aceleración bajista MACD + volumen ≥1.25× + ADX ${"%.0f".format(Locale.US, ind.adx14)} bajo EMA 9."
             )
             else -> null
         }
@@ -502,26 +502,26 @@ object InternetStrategiesEngine {
             bullEngulfAtLow -> EngineDetection(
                 engineId = 106,
                 familyId = 106,
-                strategyName = "Internet INT-06 · Giro envolvente en extremo M15",
+                strategyName = "Vuelta en U",
                 detectorKey = "INT06_M15_EXTREME_ENGULFING",
                 direction = SignalDirection.LONG,
                 floorPrice = minOf(floor, prev.low),
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(prev.low, last.low) - atr * 0.25,
-                ruleSummary = "INT-06: Vela envolvente alcista en piso M15 + giro positivo en histograma MACD."
+                ruleSummary = "Vela envolvente alcista en piso M15 + giro positivo en histograma MACD."
             )
             bearEngulfAtHigh -> EngineDetection(
                 engineId = 106,
                 familyId = 106,
-                strategyName = "Internet INT-06 · Giro envolvente en extremo M15",
+                strategyName = "Vuelta en U",
                 detectorKey = "INT06_M15_EXTREME_ENGULFING",
                 direction = SignalDirection.SHORT,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, prev.high),
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(prev.high, last.high) + atr * 0.25,
-                ruleSummary = "INT-06: Vela envolvente bajista en techo M15 + giro negativo en histograma MACD."
+                ruleSummary = "Vela envolvente bajista en techo M15 + giro negativo en histograma MACD."
             )
             else -> null
         }
@@ -558,26 +558,26 @@ object InternetStrategiesEngine {
             breakUp -> EngineDetection(
                 engineId = 107,
                 familyId = 107,
-                strategyName = "Internet INT-07 · Expansión ATR",
+                strategyName = "Despertar Volátil",
                 detectorKey = "INT07_ATR_VOLATILITY_BREAK",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, last.close + atrNow * 2.0),
                 entryRefPrice = last.close,
                 invalidationPrice = ind.ema21.last(),
-                ruleSummary = "INT-07: Despertar de volatilidad (${"%.1f".format(Locale.US, lastRange / priorAtrAvg)}×ATR) rompiendo banda superior ATR."
+                ruleSummary = "Despertar de volatilidad (${"%.1f".format(Locale.US, lastRange / priorAtrAvg)}×ATR) rompiendo banda superior ATR."
             )
             breakDown -> EngineDetection(
                 engineId = 107,
                 familyId = 107,
-                strategyName = "Internet INT-07 · Expansión ATR",
+                strategyName = "Despertar Volátil",
                 detectorKey = "INT07_ATR_VOLATILITY_BREAK",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, last.close - atrNow * 2.0),
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = ind.ema21.last(),
-                ruleSummary = "INT-07: Despertar de volatilidad bajista (${"%.1f".format(Locale.US, lastRange / priorAtrAvg)}×ATR) rompiendo banda inferior ATR."
+                ruleSummary = "Despertar de volatilidad bajista (${"%.1f".format(Locale.US, lastRange / priorAtrAvg)}×ATR) rompiendo banda inferior ATR."
             )
             else -> null
         }
@@ -634,26 +634,26 @@ object InternetStrategiesEngine {
             bullRetest -> EngineDetection(
                 engineId = 108,
                 familyId = 108,
-                strategyName = "Internet INT-08 · Order Block + Rebote",
+                strategyName = "Zona Clave",
                 detectorKey = "INT08_ORDER_BLOCK_RETEST",
                 direction = SignalDirection.LONG,
                 floorPrice = floor,
                 ceilingPrice = maxOf(ceiling, last.close + atr * 1.8),
                 entryRefPrice = last.close,
                 invalidationPrice = bullObLow!! - atr * 0.2,
-                ruleSummary = "INT-08: Retesteo exacto de Order Block alcista con rebote de cuerpo firme (≥48%) y respaldo ATR."
+                ruleSummary = "Retesteo exacto de Order Block alcista con rebote de cuerpo firme (≥48%) y respaldo ATR."
             )
             bearRetest -> EngineDetection(
                 engineId = 108,
                 familyId = 108,
-                strategyName = "Internet INT-08 · Order Block + Rebote",
+                strategyName = "Zona Clave",
                 detectorKey = "INT08_ORDER_BLOCK_RETEST",
                 direction = SignalDirection.SHORT,
                 floorPrice = minOf(floor, last.close - atr * 1.8),
                 ceilingPrice = ceiling,
                 entryRefPrice = last.close,
                 invalidationPrice = bearObHigh!! + atr * 0.2,
-                ruleSummary = "INT-08: Retesteo exacto de Order Block bajista con giro de cuerpo firme (≥48%) y respaldo ATR."
+                ruleSummary = "Retesteo exacto de Order Block bajista con giro de cuerpo firme (≥48%) y respaldo ATR."
             )
             else -> null
         }
@@ -715,26 +715,26 @@ object InternetStrategiesEngine {
             validBull -> EngineDetection(
                 engineId = 109,
                 familyId = 109,
-                strategyName = "Internet INT-09 · EMA 20/50 + Pivotes",
+                strategyName = "Camino Libre",
                 detectorKey = "INT09_MA_PIVOT_POINTS",
                 direction = SignalDirection.LONG,
                 floorPrice = minOf(pivots.s1, pivots.pp),
                 ceilingPrice = if (last.close < pivots.r1) pivots.r1 else pivots.r2,
                 entryRefPrice = last.close,
                 invalidationPrice = minOf(last.low, e20) - atr * 0.25,
-                ruleSummary = "INT-09: Tendencia alcista EMA 20>50 + rebote limpio sobre Pivote PP/EMA con camino libre hacia R1/R2 (sin congestión)."
+                ruleSummary = "Tendencia alcista EMA 20>50 + rebote limpio sobre Pivote PP/EMA con camino libre hacia R1/R2."
             )
             validBear -> EngineDetection(
                 engineId = 109,
                 familyId = 109,
-                strategyName = "Internet INT-09 · EMA 20/50 + Pivotes",
+                strategyName = "Camino Libre",
                 detectorKey = "INT09_MA_PIVOT_POINTS",
                 direction = SignalDirection.SHORT,
                 floorPrice = if (last.close > pivots.s1) pivots.s1 else pivots.s2,
                 ceilingPrice = maxOf(pivots.r1, pivots.pp),
                 entryRefPrice = last.close,
                 invalidationPrice = maxOf(last.high, e20) + atr * 0.25,
-                ruleSummary = "INT-09: Tendencia bajista EMA 20<50 + rechazo limpio en Pivote PP/R1 con camino libre hacia S1/S2 (sin congestión)."
+                ruleSummary = "Tendencia bajista EMA 20<50 + rechazo limpio en Pivote PP/R1 con camino libre hacia S1/S2."
             )
             else -> null
         }

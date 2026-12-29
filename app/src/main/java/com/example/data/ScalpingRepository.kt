@@ -482,7 +482,7 @@ class ScalpingRepository(
                                 }
                                 val title = "$tag $arrow · $fullDisplay$scoreTxt"
                                 val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
-                                val body = "${emitted.strategyName} · Hora Colombia: $cotNowShort\n" +
+                                val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} · Hora Colombia: $cotNowShort\n" +
                                     "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
                                     "Mín/Máx: $minTxt / $maxTxt · ${viableSpot.budgetLabel}\n" +
                                     "Toca para abrir gráfica en vivo y verificación 3/3."
@@ -526,7 +526,7 @@ class ScalpingRepository(
             }
         }
 
-        // 2. Motor #6 full-basket M15 base-100 overlay + LIVE Multi-Anchor Crypto Divergence (#6: BTC + ETH)
+        // 2. Espejo de Mercado (#6) + Efecto Arrastre (#20) — Multi-Anchor Crypto Divergence (BTC + ETH)
         val btcBars = liveM5BySymbol["BTC/USD"]
         val ethBars = liveM5BySymbol["ETH/USD"]
         val comparison = if (!btcBars.isNullOrEmpty() && !ethBars.isNullOrEmpty()) {
@@ -535,7 +535,17 @@ class ScalpingRepository(
             null
         }
         val liveCryptoDivFolios = (
-            StrategyDetectors.detectLiveDivergence6Folios(
+            StrategyDetectors.detectEfectoArrastreFolios(
+                liveM5BySymbol = liveM5BySymbol,
+                policiesBySymbol = policiesBySymbol,
+                anchorSymbol = "BTC/USD",
+                nowMillis = nowMs
+            ) + StrategyDetectors.detectEfectoArrastreFolios(
+                liveM5BySymbol = liveM5BySymbol,
+                policiesBySymbol = policiesBySymbol,
+                anchorSymbol = "ETH/USD",
+                nowMillis = nowMs
+            ) + StrategyDetectors.detectLiveDivergence6Folios(
                 liveM5BySymbol = liveM5BySymbol,
                 policiesBySymbol = policiesBySymbol,
                 anchorSymbol = "BTC/USD",
@@ -584,11 +594,11 @@ class ScalpingRepository(
                         val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE ≥80% ✓" else "ARCHIVADA"
                         val title = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
                         val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
-                        val body = "${emitted.strategyName} · Hora Colombia: $cotNowShort\n" +
+                        val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} (${emitted.horizonLabel}) · Hora Colombia: $cotNowShort\n" +
                             "Aviso: ${"%.4f".format(java.util.Locale.US, emitted.annotation.entryRefPrice)} · " +
                             "Recoger: ${"%.4f".format(java.util.Locale.US, viableSpot.takeProfitRef)} · " +
                             "Quiebra: ${"%.4f".format(java.util.Locale.US, emitted.annotation.invalidationPrice)}\n" +
-                            "${viableSpot.budgetLabel} · Toca para ver gráficas."
+                            "${viableSpot.budgetLabel} · Toca para ver grupo y gráficas."
                         val outboxId = "out_${emitted.episodeId}"
                         dao.insertOutboxIgnoreDuplicate(
                             OutboxEntity(
@@ -761,7 +771,7 @@ class ScalpingRepository(
                                     }
                                     val title = "$tag $arrow · $fullDisplay$scoreTxt"
                                     val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
-                                    val body = "${emitted.strategyName} · Hora Colombia: $cotNowShort\n" +
+                                    val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} · Hora Colombia: $cotNowShort\n" +
                                         "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
                                         "Mín/Máx: $minTxt / $maxTxt · ${viableSpot.budgetLabel}\n" +
                                         "Toca para abrir gráfica en vivo y verificación 3/3."
@@ -824,9 +834,24 @@ class ScalpingRepository(
                     }
                 )
             )
-            // Motor #6 live Multi-Anchor FX Divergence (EUR/USD + USD/JPY + GBP/USD vs FX peers including USD/COP)
+            // Espejo de Mercado (#6) + Efecto Arrastre (#20) live Multi-Anchor FX Divergence (EUR/USD + USD/JPY + GBP/USD vs FX peers)
             val liveFxDivFolios = (
-                StrategyDetectors.detectLiveDivergence6Folios(
+                StrategyDetectors.detectEfectoArrastreFolios(
+                    liveM5BySymbol = liveFxM5BySymbol,
+                    policiesBySymbol = policiesBySymbol,
+                    anchorSymbol = "EUR/USD",
+                    nowMillis = nowMs
+                ) + StrategyDetectors.detectEfectoArrastreFolios(
+                    liveM5BySymbol = liveFxM5BySymbol,
+                    policiesBySymbol = policiesBySymbol,
+                    anchorSymbol = "USD/JPY",
+                    nowMillis = nowMs
+                ) + StrategyDetectors.detectEfectoArrastreFolios(
+                    liveM5BySymbol = liveFxM5BySymbol,
+                    policiesBySymbol = policiesBySymbol,
+                    anchorSymbol = "GBP/USD",
+                    nowMillis = nowMs
+                ) + StrategyDetectors.detectLiveDivergence6Folios(
                     liveM5BySymbol = liveFxM5BySymbol,
                     policiesBySymbol = policiesBySymbol,
                     anchorSymbol = "EUR/USD",
@@ -835,6 +860,11 @@ class ScalpingRepository(
                     liveM5BySymbol = liveFxM5BySymbol,
                     policiesBySymbol = policiesBySymbol,
                     anchorSymbol = "USD/JPY",
+                    nowMillis = nowMs
+                ) + StrategyDetectors.detectLiveDivergence6Folios(
+                    liveM5BySymbol = liveFxM5BySymbol,
+                    policiesBySymbol = policiesBySymbol,
+                    anchorSymbol = "GBP/USD",
                     nowMillis = nowMs
                 )
             ).distinctBy { it.symbol to it.direction }
@@ -875,9 +905,9 @@ class ScalpingRepository(
                         val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE FX DIV ≥80% ✓" else "ARCHIVADA FX DIV"
                         val title = "$tag $arrow · $fullDisplay$scoreTxt"
                         val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
-                        val body = "${emitted.strategyName} · Hora Colombia: $cotNowShort\n" +
+                        val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} (${emitted.horizonLabel}) · Hora Colombia: $cotNowShort\n" +
                             "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
-                            "${viableSpot.budgetLabel} · Toca para abrir gráficas y verificación 3/3."
+                            "${viableSpot.budgetLabel} · Toca para abrir grupo de divergencia y gráficas."
                         dao.insertOutboxIgnoreDuplicate(
                             OutboxEntity(
                                 outboxId = outboxId,
@@ -1020,7 +1050,7 @@ class ScalpingRepository(
                                     }
                                     val title = "$tag $arrow · $fullDisplay$scoreTxt"
                                     val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
-                                    val body = "${emitted.strategyName} · Hora Colombia: $cotNowShort\n" +
+                                    val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} · Hora Colombia: $cotNowShort\n" +
                                         "Aviso: $$refTxt · Recoger: $$tpTxt · Quiebra: $$invTxt\n" +
                                         "${viableSpot.budgetLabel} · Toca para abrir gráfica, indicadores y cruces."
                                     dao.insertOutboxIgnoreDuplicate(
@@ -1060,6 +1090,114 @@ class ScalpingRepository(
                 } else {
                     stockM5Errors++
                     lastStockErrReason = "${stPolicy.symbol}:${stRes.reasonCode}"
+                }
+            }
+            // Espejo de Mercado (#6) + Efecto Arrastre (#20) live Multi-Anchor Stock CFDs Divergence (NVDA + AAPL)
+            if (liveStockM5BySymbol.size >= 2) {
+                val liveStockDivFolios = (
+                    StrategyDetectors.detectEfectoArrastreFolios(
+                        liveM5BySymbol = liveStockM5BySymbol,
+                        policiesBySymbol = policiesBySymbol,
+                        anchorSymbol = "NVDA",
+                        nowMillis = nowMs
+                    ) + StrategyDetectors.detectEfectoArrastreFolios(
+                        liveM5BySymbol = liveStockM5BySymbol,
+                        policiesBySymbol = policiesBySymbol,
+                        anchorSymbol = "AAPL",
+                        nowMillis = nowMs
+                    ) + StrategyDetectors.detectLiveDivergence6Folios(
+                        liveM5BySymbol = liveStockM5BySymbol,
+                        policiesBySymbol = policiesBySymbol,
+                        anchorSymbol = "NVDA",
+                        nowMillis = nowMs
+                    ) + StrategyDetectors.detectLiveDivergence6Folios(
+                        liveM5BySymbol = liveStockM5BySymbol,
+                        policiesBySymbol = policiesBySymbol,
+                        anchorSymbol = "AAPL",
+                        nowMillis = nowMs
+                    )
+                ).distinctBy { it.symbol to it.direction }
+                liveStockDivFolios.forEach { divFolio ->
+                    val existingEntity = dao.findActiveLiveFolioBySymbol(divFolio.symbol)
+                    val decision = SignalConsolidator.decideRatificationOrNew(existingEntity?.toDomain(), divFolio)
+                    if (decision is ConsolidationDecision.EmitFresh) {
+                        if (decision.deactivateOpposite) {
+                            dao.deactivateOppositeDirectionLiveFolios(divFolio.symbol, divFolio.direction.name)
+                        }
+                        if (dao.insertFolioIgnoreDuplicate(decision.folio.toEntity(isLiveCaptured = true, createdAtUtc = nowIso)) != -1L) {
+                            val emitted = decision.folio
+                            newFolios++
+                            val stPol = policiesBySymbol[emitted.symbol]
+                            val outboxId = "out_${emitted.episodeId}"
+                            val riskCheck = RiskGate.assessFolio(
+                                folio = emitted,
+                                riskBaseUsd = RiskGate.FIXED_RISK_BASE_USD,
+                                spreadVerified = false,
+                                assetCircuitOpen = stPol?.circuitBreakerOpen ?: false,
+                                allowSpotCandidateAlert = !viableOnlyNotifications
+                            )
+                            val viableSpot = RiskGate.assessViableSpot(
+                                folio = emitted,
+                                assetCircuitOpen = stPol?.circuitBreakerOpen ?: false
+                            )
+                            val shouldNotify = allowStocksNotifications && viableSpot.meetsNotificationThreshold
+                            val arrow = when (emitted.direction) {
+                                SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+                                SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+                                SignalDirection.NEUTRAL -> "EN OBSERVACIÓN ↔"
+                            }
+                            val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
+                            val refTxt = "%.2f".format(java.util.Locale.US, emitted.annotation.entryRefPrice)
+                            val tpTxt = "%.2f".format(java.util.Locale.US, viableSpot.takeProfitRef)
+                            val invTxt = "%.2f".format(java.util.Locale.US, emitted.annotation.invalidationPrice)
+                            val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE ACCIÓN DIV ≥80% ✓" else "ARCHIVADA ACCIÓN DIV"
+                            val title = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
+                            val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
+                            val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} (${emitted.horizonLabel}) · Hora Colombia: $cotNowShort\n" +
+                                "Aviso: $$refTxt · Recoger: $$tpTxt · Quiebra: $$invTxt\n" +
+                                "${viableSpot.budgetLabel} · Toca para abrir grupo de divergencia y gráficas."
+                            dao.insertOutboxIgnoreDuplicate(
+                                OutboxEntity(
+                                    outboxId = outboxId,
+                                    signalId = emitted.signalId,
+                                    symbol = emitted.symbol,
+                                    title = title,
+                                    body = body,
+                                    channel = OutboxChannel.LAB_UI.name,
+                                    status = if (shouldNotify) OutboxStatus.PENDING.name else OutboxStatus.SUPPRESSED.name,
+                                    reason = if (viableSpot.isViableSpot) viableSpot.whyText else riskCheck.reason,
+                                    createdAtUtc = nowIso
+                                )
+                            )
+                            if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                                val receipt = notifier.dispatchAlert(
+                                    notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
+                                    title = title,
+                                    body = body,
+                                    signalId = emitted.signalId
+                                )
+                                if (receipt.acceptedByOs) alertsAccepted++
+                                if (receipt.shownInStatusBar) alertsShown++
+                                dao.updateOutboxReceipt(
+                                    outboxId = outboxId,
+                                    status = if (receipt.acceptedByOs) OutboxStatus.SENT.name else OutboxStatus.FAILED.name,
+                                    acceptedAtUtc = if (receipt.acceptedByOs) SessionCalendar.formatUtcIso(System.currentTimeMillis()) else null,
+                                    shown = receipt.shownInStatusBar,
+                                    reason = receipt.statusDetail
+                                )
+                            }
+                        }
+                    } else if (decision is ConsolidationDecision.RatifySilently) {
+                        val updated = decision.updatedFolio
+                        dao.ratifyLiveFolio(
+                            signalId = updated.signalId,
+                            strategyName = updated.strategyName,
+                            cotDisplayTime = updated.cotDisplayTime,
+                            rankLive = updated.rankLive ?: 60,
+                            outcomeDetail = updated.outcomeDetail,
+                            annotationJson = updated.toEntity(isLiveCaptured = true, createdAtUtc = nowIso).annotationJson
+                        )
+                    }
                 }
             }
             if (stockPolicies.isNotEmpty()) {

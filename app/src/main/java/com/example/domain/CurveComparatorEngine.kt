@@ -657,8 +657,9 @@ object CurveComparatorEngine {
         fallbackPeers.forEach { if (ordered.size < 4) ordered.add(it) }
 
         val finalSymbols = ordered.take(4)
-        // Determine who is pulling ahead ("el que va adelante") vs followers ("los que lo llevan")
+        // Determine who is pulling ahead ("el que jalonea") vs lagging followers ("los rezagados")
         val leader = when {
+            folio.engineId == 20 -> anchorSym // Efecto Arrastre: anchor is always the leader pulling the lagging follower!
             directRow != null && directRow.spreadPp > 0.05 -> folio.symbol
             directRow != null && directRow.spreadPp < -0.05 -> directRow.anchorSymbol
             else -> finalSymbols.first()
@@ -666,7 +667,7 @@ object CurveComparatorEngine {
         val followers = finalSymbols.filter { it != leader }
         val leaderName = InstrumentCatalog.shortFullName(leader)
         val followersText = followers.joinToString(", ") { InstrumentCatalog.shortFullName(it) }
-        val rolesSummary = "Adelante (jalonea): $leaderName · Lo llevan / siguen: $followersText"
+        val rolesSummary = "Grupo de ${finalSymbols.size} activos · Jalonea (líder): $leaderName · Rezagados (${followers.size}): $followersText"
 
         return DivergenceGroupContext(
             symbols = finalSymbols,

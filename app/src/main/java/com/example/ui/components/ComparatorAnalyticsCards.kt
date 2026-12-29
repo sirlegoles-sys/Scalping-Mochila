@@ -969,7 +969,7 @@ fun LinkedDivergenceAlertCard(
             }
 
             Text(
-                text = "${folio.strategyName} · ${viable.whyText}",
+                text = "${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)} · ${viable.whyText}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1134,7 +1134,7 @@ fun DivergenceAlertsHubCard(
                                 )
                             }
                             Text(
-                                text = "${folio.strategyName} · ${folio.cotDisplayTime}",
+                                text = "${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)} · ${folio.cotDisplayTime}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

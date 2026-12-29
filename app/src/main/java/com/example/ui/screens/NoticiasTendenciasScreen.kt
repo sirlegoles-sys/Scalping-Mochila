@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.CountryProjectEngine
 import com.example.domain.DedicatedInstrumentNewsItem
 import com.example.domain.LiveAssetEventBulletin
 import com.example.domain.MarketNewsTrendEngine
@@ -61,19 +62,18 @@ import com.example.ui.theme.EmeraldOnContainer
 
 private enum class NewsMarketFilter(val label: String) {
     TODOS("Todos"),
+    PAIS("Mi País"),
     ACCIONES("Acciones CFD"),
     CRIPTO("Cripto"),
     DIVISAS("Divisas"),
-    COLOMBIA("Colombia / LatAm"),
     MACRO("Macro Global")
 }
 
 /**
- * Dedicated "Noticias y Tendencias" screen (100% Spanish, Colombia time):
+ * Dedicated "Noticias y Tendencias" screen (100% Spanish, adapts to user's selected country):
  * - Weekly & Next-Week Outlook Card (Alza / Baja / Alta Volatilidad / Mercado Tranquilo)
- * - Instrument-dedicated live Spanish news feed showing exact affected asset + expected direction
- * - Real-time Asset Event Bulletins ("qué activo cayó X%, tocó piso/techo o va tranquilo")
- * - 1-tap on any mentioned instrument opens its live interactive chart.
+ * - Prioritizes news & instruments relevant to the user's selected country (Proyecto País)
+ * - Real-time Asset Event Bulletins + 1-tap jump to interactive live chart.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,6 +86,7 @@ fun NoticiasTendenciasScreen(
 ) {
     var selectedFilter by remember { mutableStateOf(NewsMarketFilter.TODOS) }
     var viewTab by remember { mutableStateOf(0) } // 0 = Noticias dedicadas, 1 = Eventos en vivo por activo
+    val countryProfile = remember(state.countryCode) { CountryProjectEngine.profileFor(state.countryCode) }
 
     val report = remember(state.macroSnapshot, state.liveM5BySymbol) {
         MarketNewsTrendEngine.buildReport(
@@ -94,25 +95,46 @@ fun NoticiasTendenciasScreen(
         )
     }
 
-    val filteredNews = remember(report.dedicatedNews, selectedFilter) {
+    fun matchesSelectedCountry(item: DedicatedInstrumentNewsItem): Boolean {
+        val hay = "${item.title} ${item.plainImpactNote} ${item.impactedSymbol.orEmpty()} ${item.marketGroup}".lowercase()
+        val kwMatch = countryProfile.newsKeywords.any { kw -> hay.contains(kw.lowercase()) }
+        val symMatch = item.impactedSymbol != null && countryProfile.trackedSymbols.any {
+            it.equals(item.impactedSymbol, ignoreCase = true)
+        }
+        return kwMatch || symMatch || (countryProfile.code == "CO" && item.marketGroup == "Colombia / LatAm")
+    }
+
+    val prioritizedNews = remember(report.dedicatedNews, countryProfile.code) {
+        report.dedicatedNews.sortedByDescending { matchesSelectedCountry(it) }
+    }
+
+    val filteredNews = remember(prioritizedNews, selectedFilter, countryProfile.code) {
         when (selectedFilter) {
-            NewsMarketFilter.TODOS -> report.dedicatedNews
-            NewsMarketFilter.ACCIONES -> report.dedicatedNews.filter { it.marketGroup == "Acciones CFD" }
-            NewsMarketFilter.CRIPTO -> report.dedicatedNews.filter { it.marketGroup == "Cripto" }
-            NewsMarketFilter.DIVISAS -> report.dedicatedNews.filter { it.marketGroup == "Divisas" }
-            NewsMarketFilter.COLOMBIA -> report.dedicatedNews.filter { it.marketGroup == "Colombia / LatAm" }
-            NewsMarketFilter.MACRO -> report.dedicatedNews.filter { it.marketGroup == "Macro Global" }
+            NewsMarketFilter.TODOS -> prioritizedNews
+            NewsMarketFilter.PAIS -> prioritizedNews.filter(::matchesSelectedCountry)
+            NewsMarketFilter.ACCIONES -> prioritizedNews.filter { it.marketGroup == "Acciones CFD" }
+            NewsMarketFilter.CRIPTO -> prioritizedNews.filter { it.marketGroup == "Cripto" }
+            NewsMarketFilter.DIVISAS -> prioritizedNews.filter { it.marketGroup == "Divisas" }
+            NewsMarketFilter.MACRO -> prioritizedNews.filter { it.marketGroup == "Macro Global" }
         }
     }
 
-    val filteredBulletins = remember(report.liveAssetBulletins, selectedFilter) {
+    val filteredBulletins = remember(report.liveAssetBulletins, selectedFilter, countryProfile.code) {
+        val prioritized = report.liveAssetBulletins.sortedByDescending { b ->
+            countryProfile.trackedSymbols.any { it.equals(b.symbol, ignoreCase = true) } ||
+                b.symbol.equals(countryProfile.fxPair, ignoreCase = true)
+        }
         when (selectedFilter) {
-            NewsMarketFilter.TODOS -> report.liveAssetBulletins
-            NewsMarketFilter.ACCIONES -> report.liveAssetBulletins.filter { it.marketGroup == "Acciones CFD" }
-            NewsMarketFilter.CRIPTO -> report.liveAssetBulletins.filter { it.marketGroup == "Cripto" }
-            NewsMarketFilter.DIVISAS -> report.liveAssetBulletins.filter { it.marketGroup == "Divisas" }
-            NewsMarketFilter.COLOMBIA -> report.liveAssetBulletins.filter { it.marketGroup == "Colombia / LatAm" }
-            NewsMarketFilter.MACRO -> report.liveAssetBulletins
+            NewsMarketFilter.TODOS -> prioritized
+            NewsMarketFilter.PAIS -> prioritized.filter { b ->
+                countryProfile.trackedSymbols.any { it.equals(b.symbol, ignoreCase = true) } ||
+                    b.symbol.equals(countryProfile.fxPair, ignoreCase = true) ||
+                    b.marketGroup == "Colombia / LatAm"
+            }
+            NewsMarketFilter.ACCIONES -> prioritized.filter { it.marketGroup == "Acciones CFD" }
+            NewsMarketFilter.CRIPTO -> prioritized.filter { it.marketGroup == "Cripto" }
+            NewsMarketFilter.DIVISAS -> prioritized.filter { it.marketGroup == "Divisas" }
+            NewsMarketFilter.MACRO -> prioritized
         }
     }
 
@@ -253,7 +275,7 @@ fun NoticiasTendenciasScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "• ${report.colombiaSummary}",
+                            text = "• ${countryProfile.flag} Proyecto País (${countryProfile.nameEs}): ${countryProfile.fxPair} y ETF ${countryProfile.primaryEtf} · ${report.colombiaSummary}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -270,7 +292,7 @@ fun NoticiasTendenciasScreen(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Última lectura en español: $lastUpdatedCot",
+                            text = "Prioridad país: ${countryProfile.flag} ${countryProfile.nameEs} · Última lectura: $lastUpdatedCot",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -308,10 +330,15 @@ fun NoticiasTendenciasScreen(
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(NewsMarketFilter.entries) { filter ->
+                    val chipText = if (filter == NewsMarketFilter.PAIS) {
+                        "${countryProfile.flag} ${countryProfile.nameEs}"
+                    } else {
+                        filter.label
+                    }
                     FilterChip(
                         selected = selectedFilter == filter,
                         onClick = { selectedFilter = filter },
-                        label = { Text(filter.label) }
+                        label = { Text(chipText) }
                     )
                 }
             }

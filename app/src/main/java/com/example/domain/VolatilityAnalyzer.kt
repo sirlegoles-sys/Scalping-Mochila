@@ -5,6 +5,14 @@ import com.example.data.MarketBar
 import java.util.Locale
 import kotlin.math.abs
 
+enum class VolatilityPatternType(val labelEs: String) {
+    ALZA_FIRME("Alza firme"),
+    BAJA_FIRME("Baja firme"),
+    ZIGZAG_RANGO("Zigzag / Rango"),
+    PICOS_TENDENCIA_ALCISTA("Picos con tendencia alcista"),
+    PICOS_TENDENCIA_BAJISTA("Picos con tendencia bajista")
+}
+
 data class DailyVolatilityItem(
     val symbol: String,
     val displayName: String,
@@ -21,14 +29,17 @@ data class DailyVolatilityItem(
     val estimatedEntryUsd: Double,
     val withinBudget: Boolean,
     val recommendedToStart: Boolean,
-    val recommendationReason: String
+    val recommendationReason: String,
+    val assetClass: AssetClass = InstrumentCatalog.assetClass(symbol),
+    val pattern: VolatilityPatternType = VolatilityPatternType.ZIGZAG_RANGO,
+    val patternJustificationEs: String = ""
 )
 
 /**
  * Real intraday volatility analyzer across M1, M5, M15, and synthesized M30 bars.
- * Ranks instruments by clean tradable oscillations ("muchas subidas y bajadas constantes"
- * confirmed up to M30) and highlights the best budget-friendly ($2-$10 FX, <=$25 Crypto)
- * instruments to start the session with.
+ * Classifies every asset by clean tradable structure (Alza firme, Baja firme, Zigzag/Rango,
+ * Picos con tendencia alcista, Picos con tendencia bajista) with explicit Spanish justification,
+ * separated cleanly across Divisas, Acciones, and Cripto.
  */
 object VolatilityAnalyzer {
 
@@ -41,6 +52,7 @@ object VolatilityAnalyzer {
         if (m5.size < 10) return null
 
         val meta = InstrumentCatalog.metaFor(symbol)
+        val assetClass = InstrumentCatalog.assetClass(symbol)
         val firstOpen = m5.first().open.takeIf { it > 0.0 } ?: return null
         val lastClose = m5.last().close
         val highAll = m5.maxOf { it.high }
@@ -65,18 +77,27 @@ object VolatilityAnalyzer {
                 grp.last().close
             )
         }
+        val isFx = assetClass == AssetClass.FX
+        val isStock = assetClass == AssetClass.STOCK_CFD
         val m30Dir = if (m30Blocks.size >= 2) {
-            val prev = m30Blocks[m30Blocks.size - 2]
             val curr = m30Blocks.last()
             val currBodyPct = if (curr.first > 0.0) (curr.third - curr.first) / curr.first * 100.0 else 0.0
             val currRangePct = if (curr.first > 0.0) curr.second / curr.first * 100.0 else 0.0
-            val isFx = meta.basket == BasketBlock.TRAD_10
-            val activeRangeMin = if (isFx) 0.08 else 0.30
+            val activeRangeMin = when {
+                isFx -> 0.08
+                isStock -> 0.22
+                else -> 0.30
+            }
             val confirmed = currRangePct >= activeRangeMin
+            val bodyMin = when {
+                isFx -> 0.04
+                isStock -> 0.10
+                else -> 0.15
+            }
             val label = when {
                 !confirmed -> "M30 plano (${"%.2f".format(Locale.US, currRangePct)}%)"
-                currBodyPct > (if (isFx) 0.04 else 0.15) -> "M30 alcista activo (+${"%.2f".format(Locale.US, currBodyPct)}%)"
-                currBodyPct < -(if (isFx) 0.04 else 0.15) -> "M30 bajista activo (${"%.2f".format(Locale.US, currBodyPct)}%)"
+                currBodyPct > bodyMin -> "M30 alcista activo (+${"%.2f".format(Locale.US, currBodyPct)}%)"
+                currBodyPct < -bodyMin -> "M30 bajista activo (${"%.2f".format(Locale.US, currBodyPct)}%)"
                 else -> "M30 zigzag activo (rango ${"%.2f".format(Locale.US, currRangePct)}%)"
             }
             confirmed to label
@@ -84,13 +105,12 @@ object VolatilityAnalyzer {
             false to "M30 acumulando velas"
         }
 
-        val isFx = meta.basket == BasketBlock.TRAD_10
         val avgBarPct = m5.takeLast(12).map { b ->
             if (b.open > 0.0) (b.high - b.low) / b.open * 100.0 else 0.0
         }.average().takeIf { !it.isNaN() } ?: 0.0
 
         // Estimated entry budget required for a typical 2-bar stop
-        val estStopPct = (avgBarPct * 1.6).coerceAtLeast(if (isFx) 0.08 else 0.30)
+        val estStopPct = (avgBarPct * 1.6).coerceAtLeast(if (isFx) 0.08 else if (isStock) 0.22 else 0.30)
         val estEntryUsd = if (isFx) {
             (estStopPct * 22.0).coerceAtLeast(meta.minBudgetUsd)
         } else {
@@ -98,21 +118,35 @@ object VolatilityAnalyzer {
         }
         val withinBudget = estEntryUsd <= meta.maxBudgetUsd
 
+        // Classify directional/oscillation pattern clearly for the trader
+        val (pattern, patternJust) = classifyPattern(
+            dayRangePct = dayRangePct,
+            openReturnPct = openReturnPct,
+            m5Swings = m5Swings,
+            m15Swings = m15Swings,
+            isFx = isFx,
+            isStock = isStock
+        )
+
         // Score 0..100 combining daily range, active swings (M1/M5/M15), M30 confirmation, and budget efficiency
-        val rangeTarget = if (isFx) 0.45 else 1.80
+        val rangeTarget = when {
+            isFx -> 0.45
+            isStock -> 1.35
+            else -> 1.80
+        }
         val rangeScore = ((dayRangePct / rangeTarget) * 40.0).coerceIn(0.0, 42.0)
         val swingScore = (m5Swings * 3.0 + m15Swings * 5.0 + (m1Swings * 1.2)).coerceIn(0.0, 32.0)
         val m30Bonus = if (m30Dir.first) 16.0 else 0.0
         val budgetBonus = if (withinBudget) 10.0 else -12.0
         val totalScore = (rangeScore + swingScore + m30Bonus + budgetBonus).toInt().coerceIn(5, 100)
 
-        val recommended = totalScore >= 62 && m30Dir.first && withinBudget && (m5Swings >= 4 || abs(openReturnPct) >= (if (isFx) 0.25 else 0.90))
+        val recommended = totalScore >= 60 && m30Dir.first && withinBudget &&
+            (m5Swings >= 4 || abs(openReturnPct) >= (if (isFx) 0.22 else if (isStock) 0.65 else 0.90))
         val reason = when {
-            !withinBudget -> "Volátil pero stop actual requiere ~$${"%.0f".format(Locale.US, estEntryUsd)} (supera tu tope de $${"%.0f".format(Locale.US, meta.maxBudgetUsd)})."
-            recommended && m5Swings >= 6 -> "Recomendado para arrancar: oscilación constante (${m5Swings} giros M5 / ${m15Swings} M15), ${m30Dir.second}, entrada est. $${"%.0f".format(Locale.US, estEntryUsd)}."
-            recommended -> "Recomendado por impulso sostenido (${"%+.2f".format(Locale.US, openReturnPct)}% día), ${m30Dir.second}, entrada est. $${"%.0f".format(Locale.US, estEntryUsd)}."
-            !m30Dir.first -> "Movimiento todavía corto en M30; esperar expansión antes de operar."
-            else -> "Volatilidad moderada (${"%.2f".format(Locale.US, dayRangePct)}% hoy · $m5Swings giros M5)."
+            !withinBudget -> "Volátil (${pattern.labelEs}), pero stop actual requiere ~$${"%.0f".format(Locale.US, estEntryUsd)} (supera tu tope de $${"%.0f".format(Locale.US, meta.maxBudgetUsd)})."
+            recommended -> "${pattern.labelEs} · $patternJust · Entrada est. $${"%.0f".format(Locale.US, estEntryUsd)}."
+            !m30Dir.first -> "${pattern.labelEs} aún corto en M30; esperar expansión antes de operar."
+            else -> "${pattern.labelEs} (${"%.2f".format(Locale.US, dayRangePct)}% hoy · $m5Swings giros M5)."
         }
 
         return DailyVolatilityItem(
@@ -131,8 +165,68 @@ object VolatilityAnalyzer {
             estimatedEntryUsd = estEntryUsd,
             withinBudget = withinBudget,
             recommendedToStart = recommended,
-            recommendationReason = reason
+            recommendationReason = reason,
+            assetClass = assetClass,
+            pattern = pattern,
+            patternJustificationEs = patternJust
         )
+    }
+
+    /**
+     * Selects the Top 5 most viable volatile picks (prioritizing recommendedToStart + withinBudget + volatilityScore).
+     */
+    fun selectTop5Viable(
+        items: List<DailyVolatilityItem>,
+        filterClass: AssetClass? = null
+    ): List<DailyVolatilityItem> {
+        val scoped = if (filterClass == null) items else items.filter { it.assetClass == filterClass }
+        return scoped.sortedWith(
+            compareByDescending<DailyVolatilityItem> { it.recommendedToStart }
+                .thenByDescending { it.withinBudget }
+                .thenByDescending { it.m30Confirmed }
+                .thenByDescending { it.volatilityScore }
+                .thenByDescending { it.dayRangePct }
+        ).take(5)
+    }
+
+    private fun classifyPattern(
+        dayRangePct: Double,
+        openReturnPct: Double,
+        m5Swings: Int,
+        m15Swings: Int,
+        isFx: Boolean,
+        isStock: Boolean
+    ): Pair<VolatilityPatternType, String> {
+        val dirThreshold = when {
+            isFx -> 0.14
+            isStock -> 0.45
+            else -> 0.65
+        }
+        val absRet = abs(openReturnPct)
+        val rangeToNetRatio = if (absRet > 0.02) dayRangePct / absRet else 99.0
+
+        return when {
+            absRet < dirThreshold || (m5Swings >= 7 && rangeToNetRatio >= 2.6) -> {
+                VolatilityPatternType.ZIGZAG_RANGO to
+                    "Múltiples subidas y bajadas ($m5Swings giros M5, $m15Swings M15) con rango de ${"%.2f".format(Locale.US, dayRangePct)}% y retorno neto corto (${"%+.2f".format(Locale.US, openReturnPct)}%); ideal para rebotes en extremos."
+            }
+            openReturnPct > 0.0 && (m5Swings >= 5 || rangeToNetRatio >= 1.75) -> {
+                VolatilityPatternType.PICOS_TENDENCIA_ALCISTA to
+                    "Hace picos de ida y vuelta ($m5Swings giros M5) manteniendo mínimos crecientes (${"%+.2f".format(Locale.US, openReturnPct)}% desde apertura)."
+            }
+            openReturnPct < 0.0 && (m5Swings >= 5 || rangeToNetRatio >= 1.75) -> {
+                VolatilityPatternType.PICOS_TENDENCIA_BAJISTA to
+                    "Presenta picos/rebotes ($m5Swings giros M5) pero con presión neta bajista (${"%+.2f".format(Locale.US, openReturnPct)}% desde apertura); cuidar entradas en contra."
+            }
+            openReturnPct > 0.0 -> {
+                VolatilityPatternType.ALZA_FIRME to
+                    "Impulso alcista limpio (+${"%.2f".format(Locale.US, openReturnPct)}% hoy) con retrocesos ordenados y rango de ${"%.2f".format(Locale.US, dayRangePct)}%."
+            }
+            else -> {
+                VolatilityPatternType.BAJA_FIRME to
+                    "Caída direccional sostenida (${"%.2f".format(Locale.US, openReturnPct)}% hoy) con rango de ${"%.2f".format(Locale.US, dayRangePct)}%."
+            }
+        }
     }
 
     private fun countBodySwings(bars: List<MarketBar>): Int {

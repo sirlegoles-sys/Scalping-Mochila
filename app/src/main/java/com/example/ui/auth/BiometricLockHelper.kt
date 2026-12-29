@@ -40,7 +40,7 @@ object BiometricLockHelper {
 
     fun authenticate(
         context: Context,
-        title: String = "Desbloquear Radar Pro",
+        title: String = "Desbloquear Scalping Mochila",
         subtitle: String = "Verifica tu huella digital o clave del dispositivo para continuar",
         onSuccess: () -> Unit,
         onError: (String) -> Unit

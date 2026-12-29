@@ -174,3 +174,144 @@ fun signOutUser(
         }
     }
 }
+
+/**
+ * Registers or signs in with Email + Password in Firebase Auth and sends a REAL verification link
+ * email to the user's inbox in the user's chosen/default language (ES, EN, PT, FR).
+ * Access is only granted once `user.isEmailVerified == true`.
+ */
+fun registerOrSendEmailVerificationLink(
+    context: Context,
+    email: String,
+    password: String,
+    displayName: String,
+    languageCode: String = java.util.Locale.getDefault().language,
+    onAlreadyVerified: (uid: String, email: String, name: String) -> Unit,
+    onVerificationEmailSent: (String) -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val lang = com.example.domain.AppLanguage.fromCode(languageCode)
+    if (!isFirebaseConfigured(context)) {
+        onError(
+            when (lang) {
+                com.example.domain.AppLanguage.EN -> "This build does not have active Firebase Auth for automated verification emails."
+                com.example.domain.AppLanguage.PT -> "Esta compilação não inclui Firebase Auth ativo para envio automático de verificação."
+                com.example.domain.AppLanguage.FR -> "Cette version ne dispose pas de Firebase Auth actif pour l'envoi automatique de vérification."
+                com.example.domain.AppLanguage.ES -> "Esta compilación no incluye Firebase Auth activo para envío automático de correo de verificación."
+            }
+        )
+        return
+    }
+    scope.launch {
+        try {
+            val auth = Firebase.auth
+            val cleanEmail = email.trim()
+            val result = try {
+                auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            } catch (_: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+                auth.signInWithEmailAndPassword(cleanEmail, password).await()
+            }
+            val user = result.user ?: run {
+                onError(
+                    when (lang) {
+                        com.example.domain.AppLanguage.EN -> "Could not create or recover your email account."
+                        com.example.domain.AppLanguage.PT -> "Não foi possível criar ou recuperar sua conta de e-mail."
+                        com.example.domain.AppLanguage.FR -> "Impossible de créer ou récupérer votre compte e-mail."
+                        com.example.domain.AppLanguage.ES -> "No se pudo crear o recuperar tu cuenta de correo."
+                    }
+                )
+                return@launch
+            }
+            if (displayName.isNotBlank() && user.displayName.isNullOrBlank()) {
+                runCatching {
+                    val req = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                        .setDisplayName(displayName.trim())
+                        .build()
+                    user.updateProfile(req).await()
+                }
+            }
+            user.reload().await()
+            if (user.isEmailVerified) {
+                onAlreadyVerified(user.uid, user.email ?: cleanEmail, user.displayName ?: displayName)
+            } else {
+                auth.setLanguageCode(lang.code)
+                user.sendEmailVerification().await()
+                onVerificationEmailSent(
+                    when (lang) {
+                        com.example.domain.AppLanguage.EN ->
+                            "We sent an automated verification link in English to $cleanEmail. Open your email, tap the approval link, then tap «I approved the link»."
+                        com.example.domain.AppLanguage.PT ->
+                            "Enviamos um link automático de verificação em português para $cleanEmail. Abra seu e-mail, toque no link de aprovação e depois pressione «Já aprovei o link»."
+                        com.example.domain.AppLanguage.FR ->
+                            "Nous avons envoyé un lien de vérification automatique en français à $cleanEmail. Ouvrez votre e-mail, appuyez sur le lien d'approbation puis sur «J'ai validé le lien»."
+                        com.example.domain.AppLanguage.ES ->
+                            "Enviamos un enlace de verificación automático en español a $cleanEmail. Abre tu correo, toca el enlace de aprobación y luego presiona «Ya aprobé el enlace»."
+                    }
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.localizedMessage.orEmpty()
+            val friendly = when {
+                msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ||
+                    msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ->
+                    "El proveedor Correo/Contraseña aún no está activado en Firebase Console. Usa «Continuar con cuenta de Google» (verificación inmediata) o activa Email/Password en Firebase Authentication."
+                msg.contains("WRONG_PASSWORD", ignoreCase = true) ||
+                    msg.contains("INVALID_CREDENTIAL", ignoreCase = true) ->
+                    "La contraseña no coincide con la cuenta registrada para este correo."
+                msg.contains("WEAK_PASSWORD", ignoreCase = true) ->
+                    "La contraseña debe tener al menos 6 caracteres."
+                else -> msg.ifBlank { "No se pudo enviar el correo de verificación." }
+            }
+            onError(friendly)
+        }
+    }
+}
+
+/**
+ * Reloads the signed-in Firebase user to confirm whether they clicked the email verification approval link.
+ */
+fun checkEmailVerificationConfirmed(
+    languageCode: String = java.util.Locale.getDefault().language,
+    onVerified: (uid: String, email: String, name: String) -> Unit,
+    onStillPending: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val lang = com.example.domain.AppLanguage.fromCode(languageCode)
+    scope.launch {
+        try {
+            val user = Firebase.auth.currentUser
+            if (user == null) {
+                onStillPending(
+                    when (lang) {
+                        com.example.domain.AppLanguage.EN -> "First request the verification link by entering your email and password."
+                        com.example.domain.AppLanguage.PT -> "Primeiro solicite o link de verificação informando seu e-mail e senha."
+                        com.example.domain.AppLanguage.FR -> "Demandez d'abord le lien de vérification en saisissant votre e-mail et mot de passe."
+                        com.example.domain.AppLanguage.ES -> "Primero solicita el enlace de verificación ingresando tu correo y contraseña."
+                    }
+                )
+                return@launch
+            }
+            user.reload().await()
+            if (user.isEmailVerified) {
+                onVerified(user.uid, user.email.orEmpty(), user.displayName.orEmpty())
+            } else {
+                onStillPending(
+                    when (lang) {
+                        com.example.domain.AppLanguage.EN -> "Your email (${user.email}) is still pending. Check your inbox or spam folder, tap the link, and press this button again."
+                        com.example.domain.AppLanguage.PT -> "Seu e-mail (${user.email}) ainda está pendente. Verifique sua caixa de entrada ou spam, toque no link e tente novamente."
+                        com.example.domain.AppLanguage.FR -> "Votre e-mail (${user.email}) est toujours en attente. Vérifiez votre boîte de réception ou spam, cliquez sur le lien puis réessayez."
+                        com.example.domain.AppLanguage.ES -> "Tu correo (${user.email}) aún figura pendiente. Revisa tu bandeja de entrada o spam, toca el enlace de aprobación y vuelve a presionar este botón."
+                    }
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onStillPending(e.localizedMessage ?: "No se pudo comprobar el estado de verificación.")
+        }
+    }
+}
+

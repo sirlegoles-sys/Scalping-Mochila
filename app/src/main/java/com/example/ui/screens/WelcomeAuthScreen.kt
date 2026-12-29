@@ -70,12 +70,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import com.example.R
 import com.example.data.LocalUserAccountState
 import com.example.data.UserAccountStore
+import com.example.domain.CountryProjectEngine
 import com.example.ui.auth.BiometricLockHelper
 import com.example.ui.auth.attemptAutoSignIn
+import com.example.ui.auth.checkEmailVerificationConfirmed
 import com.example.ui.auth.onGoogleSignInClicked
+import com.example.ui.auth.registerOrSendEmailVerificationLink
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import java.io.File
@@ -84,13 +98,18 @@ import java.io.File
  * Mandatory User Login, Profile Face/Avatar Setup, Biometric Fingerprint Activation,
  * Legal Financial Responsibility Shield & Personal Data Authorization Screen.
  *
- * Works BOTH when Firebase Google Sign-In is available AND in standalone APK builds
- * (always requires creating/signing into a user profile with name + email or Google).
+ * Supports:
+ * 1) Google Sign-In (instant verified Google account), AND
+ * 2) Email + Password with REAL automated Firebase verification link (sendEmailVerification + reload check).
  */
 @Composable
 fun WelcomeAuthScreen(
     firebaseAvailable: Boolean = true,
     onAuthSuccess: (LocalUserAccountState) -> Unit,
+    initialCountryCode: String = "CO",
+    onSelectCountry: (String) -> Unit = {},
+    initialLanguageCode: String = java.util.Locale.getDefault().language,
+    onSelectLanguage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -104,6 +123,14 @@ fun WelcomeAuthScreen(
     var autoChecking by remember { mutableStateOf(firebaseAvailable) }
     var displayName by remember { mutableStateOf(initialAccount.displayName) }
     var emailInput by remember { mutableStateOf(initialAccount.email) }
+    var passwordInput by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var verificationLinkSent by remember { mutableStateOf(false) }
+    var infoBanner by remember { mutableStateOf<String?>(null) }
+    var selectedCountry by remember { mutableStateOf(initialCountryCode) }
+    var selectedLanguage by remember {
+        mutableStateOf(com.example.domain.AppLanguage.fromCode(initialLanguageCode).code)
+    }
     var avatarLocalPath by remember { mutableStateOf(initialAccount.avatarLocalPath) }
     var enableBiometric by remember { mutableStateOf(initialAccount.biometricEnabled) }
     var disclaimerAccepted by remember { mutableStateOf(false) }
@@ -187,33 +214,34 @@ fun WelcomeAuthScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Brand Header
+            // Brand Header with bold Scalping Mochila Shield Emblem
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF10B981).copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f))
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF05111F),
+                    border = BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
+                    modifier = Modifier.size(52.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoGraph,
-                        contentDescription = null,
-                        tint = Color(0xFF34D399),
-                        modifier = Modifier.padding(10.dp).size(22.dp)
+                    AsyncImage(
+                        model = R.drawable.scalping_mochila_pro_logo_1798571202860,
+                        contentDescription = "Logo Scalping Mochila",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 Column {
                     Text(
-                        text = "Radar Pro · Acceso de Usuario",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        text = "Scalping Mochila",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color(0xFFF8FAFC)
                     )
                     Text(
-                        text = "Cuenta personal · Protección legal y huella",
+                        text = "Scalping & Swing · Acceso seguro y huella",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8)
+                        color = Color(0xFF34D399)
                     )
                 }
             }
@@ -358,7 +386,7 @@ fun WelcomeAuthScreen(
 
                     OutlinedTextField(
                         value = emailInput,
-                        onValueChange = { emailInput = it; errorMessage = null },
+                        onValueChange = { emailInput = it; errorMessage = null; infoBanner = null },
                         label = { Text("Correo electrónico") },
                         placeholder = { Text("tu.correo@gmail.com", color = Color(0xFF64748B)) },
                         leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
@@ -369,6 +397,95 @@ fun WelcomeAuthScreen(
                             .fillMaxWidth()
                             .testTag("auth_email_input")
                     )
+
+                    if (firebaseAvailable) {
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it; errorMessage = null },
+                            label = { Text("Contraseña (mín. 6 caracteres, para correo)") },
+                            placeholder = { Text("Tu clave segura", color = Color(0xFF64748B)) },
+                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "Mostrar u ocultar contraseña",
+                                        tint = Color(0xFF94A3B8)
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_password_input")
+                        )
+                    }
+
+                    // Country quick selector for Proyecto País
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Tu país (adapta Proyecto País, noticias e inversión)",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color(0xFFCBD5E1)
+                            )
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(CountryProjectEngine.allCountries) { profile ->
+                                FilterChip(
+                                    selected = selectedCountry.equals(profile.code, ignoreCase = true),
+                                    onClick = {
+                                        selectedCountry = profile.code
+                                        onSelectCountry(profile.code)
+                                    },
+                                    label = { Text("${profile.flag} ${profile.nameEs}", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        // Preferred language selector (also sets automatic verification email language!)
+                        Text(
+                            text = "Idioma predeterminado (app y correo de verificación)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color(0xFFCBD5E1),
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(com.example.domain.AppLanguage.entries) { lang ->
+                                FilterChip(
+                                    selected = selectedLanguage.equals(lang.code, ignoreCase = true),
+                                    onClick = {
+                                        selectedLanguage = lang.code
+                                        onSelectLanguage(lang.code)
+                                    },
+                                    label = {
+                                        val langFlag = when (lang) {
+                                            com.example.domain.AppLanguage.ES -> "🇪🇸"
+                                            com.example.domain.AppLanguage.EN -> "🇺🇸"
+                                            com.example.domain.AppLanguage.PT -> "🇧🇷"
+                                            com.example.domain.AppLanguage.FR -> "🇫🇷"
+                                        }
+                                        Text("$langFlag ${lang.nativeLabel}", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                )
+                            }
+                        }
+                    }
 
                     // Optional Biometric Fingerprint Activation right during login
                     Surface(
@@ -441,6 +558,33 @@ fun WelcomeAuthScreen(
                 checkTag = "auth_privacy_checkbox"
             )
 
+            if (infoBanner != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0A3229),
+                    border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.7f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MarkEmailRead,
+                            contentDescription = null,
+                            tint = Color(0xFF34D399),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = infoBanner ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFD1FAE5)
+                        )
+                    }
+                }
+            }
+
             if (errorMessage != null) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -472,6 +616,7 @@ fun WelcomeAuthScreen(
                             credentialManager = credentialManager,
                             onAuthSuccess = {
                                 isLoading = false
+                                onSelectCountry(selectedCountry)
                                 val fbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
                                 val synced = accountStore.syncGoogleSignInProfile(
                                     uid = fbUser?.uid ?: "google_user",
@@ -511,7 +656,7 @@ fun WelcomeAuthScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = if (autoChecking) "Verificando sesión..." else "Conectando con Google...",
+                            text = if (autoChecking) "Verificando sesión..." else "Conectando...",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     } else {
@@ -535,7 +680,7 @@ fun WelcomeAuthScreen(
                 ) {
                     HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF1E293B))
                     Text(
-                        text = "o ingresa con tu correo",
+                        text = "o verifica tu correo con enlace automático",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFF94A3B8)
                     )
@@ -543,7 +688,7 @@ fun WelcomeAuthScreen(
                 }
             }
 
-            // Primary / Secondary CTA 2: Create / Sign In with Name + Email (always works!)
+            // Primary / Secondary CTA 2: Email + Real Verification Link (Firebase) or Local Profile (standalone)
             val submitEmailLogin = {
                 val cleanName = displayName.trim()
                 val cleanEmail = emailInput.trim()
@@ -557,8 +702,47 @@ fun WelcomeAuthScreen(
                     !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches() -> {
                         errorMessage = "Ingresa un correo electrónico válido (ejemplo@correo.com)."
                     }
+                    firebaseAvailable && passwordInput.length < 6 -> {
+                        errorMessage = "Crea o ingresa una contraseña de al menos 6 caracteres para enviarte el enlace de verificación al correo."
+                    }
+                    firebaseAvailable -> {
+                        errorMessage = null
+                        infoBanner = null
+                        isLoading = true
+                        registerOrSendEmailVerificationLink(
+                            context = context,
+                            email = cleanEmail,
+                            password = passwordInput,
+                            displayName = cleanName,
+                            languageCode = selectedLanguage,
+                            onAlreadyVerified = { _, verifiedEmail, verifiedName ->
+                                isLoading = false
+                                onSelectCountry(selectedCountry)
+                                onSelectLanguage(selectedLanguage)
+                                val saved = accountStore.signInWithEmailProfile(
+                                    displayName = verifiedName.ifBlank { cleanName },
+                                    email = verifiedEmail.ifBlank { cleanEmail },
+                                    avatarLocalPath = avatarLocalPath,
+                                    enableBiometric = enableBiometric
+                                )
+                                onAuthSuccess(saved)
+                            },
+                            onVerificationEmailSent = { msg ->
+                                isLoading = false
+                                verificationLinkSent = true
+                                infoBanner = msg
+                            },
+                            onError = { err ->
+                                isLoading = false
+                                errorMessage = err
+                            },
+                            scope = scope
+                        )
+                    }
                     else -> {
                         errorMessage = null
+                        onSelectCountry(selectedCountry)
+                        onSelectLanguage(selectedLanguage)
                         val saved = accountStore.signInWithEmailProfile(
                             displayName = cleanName,
                             email = cleanEmail,
@@ -584,10 +768,56 @@ fun WelcomeAuthScreen(
                     Icon(Icons.Rounded.Email, contentDescription = null, tint = Color(0xFF34D399))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Crear / Iniciar sesión con correo",
+                        text = if (verificationLinkSent) "Reenviar enlace de verificación" else "Enviar enlace de verificación al correo",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color(0xFF34D399)
                     )
+                }
+
+                if (verificationLinkSent) {
+                    Button(
+                        onClick = {
+                            isLoading = true
+                            errorMessage = null
+                            checkEmailVerificationConfirmed(
+                                languageCode = selectedLanguage,
+                                onVerified = { _, verifiedEmail, verifiedName ->
+                                    isLoading = false
+                                    onSelectCountry(selectedCountry)
+                                    onSelectLanguage(selectedLanguage)
+                                    val saved = accountStore.signInWithEmailProfile(
+                                        displayName = verifiedName.ifBlank { displayName.trim() },
+                                        email = verifiedEmail.ifBlank { emailInput.trim() },
+                                        avatarLocalPath = avatarLocalPath,
+                                        enableBiometric = enableBiometric
+                                    )
+                                    onAuthSuccess(saved)
+                                },
+                                onStillPending = { msg ->
+                                    isLoading = false
+                                    errorMessage = msg
+                                },
+                                scope = scope
+                            )
+                        },
+                        enabled = !isLoading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("btn_check_email_verified"),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF38BDF8),
+                            contentColor = Color(0xFF041C2B)
+                        )
+                    ) {
+                        Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Ya aprobé el enlace en mi correo · Entrar",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
                 }
             } else {
                 Button(
@@ -653,7 +883,7 @@ fun BiometricUnlockGateScreen(
         BiometricLockHelper.authenticate(
             context = context,
             title = "Hola, ${account.displayName.ifBlank { "Trader" }}",
-            subtitle = "Confirma tu huella digital o clave del dispositivo para abrir Radar Pro",
+            subtitle = "Confirma tu huella digital o clave del dispositivo para abrir Scalping Mochila",
             onSuccess = onUnlocked,
             onError = { err -> errorMsg = err }
         )
@@ -706,7 +936,7 @@ fun BiometricUnlockGateScreen(
                 }
             }
             Text(
-                text = account.displayName.ifBlank { "Usuario Radar Pro" },
+                text = account.displayName.ifBlank { "Usuario Scalping Mochila" },
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = Color.White
             )

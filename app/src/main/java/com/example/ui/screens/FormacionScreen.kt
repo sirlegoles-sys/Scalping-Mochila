@@ -400,7 +400,7 @@ fun FormacionScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    listOf("TODAS" to "Todas (${FormationCatalog.strategies.size})", "BASE" to "Base #1–#17", "INTERNET" to "Internet INT-01–09").forEach { (key, label) ->
+                                    listOf("TODAS" to "Todas (${FormationCatalog.strategies.size})", "BASE" to "Estrategias Base", "INTERNET" to "Estrategias Internet").forEach { (key, label) ->
                                         FilterChip(
                                             selected = strategyGroupFilter == key,
                                             onClick = { strategyGroupFilter = key },
@@ -568,7 +568,7 @@ private fun StrategyLessonCard(lesson: FormationStrategyLesson) {
                     modifier = Modifier.weight(1f)
                 ) {
                     SemanticPill(
-                        text = lesson.code,
+                        text = if (lesson.group == "INTERNET") "Internet" else "Base",
                         containerColor = if (lesson.group == "INTERNET") MaterialTheme.colorScheme.primary else EmeraldContainer,
                         contentColor = if (lesson.group == "INTERNET") MaterialTheme.colorScheme.onPrimary else EmeraldOnContainer
                     )

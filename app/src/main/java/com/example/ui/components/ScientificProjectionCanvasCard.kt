@@ -76,6 +76,7 @@ fun ScientificProjectionCanvasCard(
     takeProfitPrice: Double?,
     invalidationPrice: Double?,
     alertTimeUtc: String? = null,
+    chartHeightDp: Int = 225,
     onExpandChart: (() -> Unit)? = null,
     onOpenTradingView: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -257,22 +258,22 @@ fun ScientificProjectionCanvasCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(225.dp)
+                    .height(chartHeightDp.dp)
                     .background(chartBg, RoundedCornerShape(14.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
                     .padding(10.dp)
             ) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(205.dp)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height((chartHeightDp - 20).dp)) {
                     val w = size.width
                     val h = size.height
-                    val topPad = 10f
-                    val botPad = 14f
+                    val topPad = 12f
+                    val botPad = 16f
                     val usableH = h - topPad - botPad
                     fun priceToY(p: Double): Float =
                         topPad + ((padMax - p) / padRange).toFloat().coerceIn(0f, 1f) * usableH
 
-                    // Split canvas: Left 62% real intraday history (pre-alert -> Punto Aviso -> Punto Actual) -> Right 38% dotted +30 min projection
-                    val nowX = w * 0.62f
+                    // Split canvas: Left 64% real intraday history (pre-alert -> Punto Aviso -> Punto Actual) -> Right 36% dotted +30 min projection
+                    val nowX = w * 0.64f
                     val forecastW = w - nowX - 8f
 
                     // Shaded forecast background zone (starts from Punto Actual)
@@ -300,34 +301,137 @@ fun ScientificProjectionCanvasCard(
                         )
                     }
 
+                    // 1. Real intraday history path up to nowX (Punto Actual)
+                    val histCount = displayedHistory.size
+                    val stepHistX = if (histCount > 1) nowX / (histCount - 1) else nowX
+                    val alertX = alertIdx * stepHistX
+                    val alertY = priceToY(alertAnchorPrice)
+                    val currentY = priceToY(currentPrice)
+
+                    // Horizontal reference line at exact Alert Entry Price
+                    drawLine(
+                        color = Color(0xFFDC2626).copy(alpha = 0.45f),
+                        start = Offset(alertX, alertY),
+                        end = Offset(nowX, alertY),
+                        strokeWidth = 1.5f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))
+                    )
+
                     // Reference horizontal lines: Take Profit (green dashed) & Invalidation (red dashed)
                     takeProfitPrice?.takeIf { it > 0.0 }?.let { tp ->
                         val y = priceToY(tp)
                         drawLine(
-                            color = EmeraldPrimary.copy(alpha = 0.75f),
-                            start = Offset(nowX, y),
+                            color = EmeraldPrimary.copy(alpha = 0.78f),
+                            start = Offset(alertX, y),
                             end = Offset(w, y),
-                            strokeWidth = 1.6f,
+                            strokeWidth = 1.8f,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
                         )
                     }
                     invalidationPrice?.takeIf { it > 0.0 }?.let { inv ->
                         val y = priceToY(inv)
                         drawLine(
-                            color = CrimsonBlocked.copy(alpha = 0.75f),
-                            start = Offset(nowX, y),
+                            color = CrimsonBlocked.copy(alpha = 0.78f),
+                            start = Offset(alertX, y),
                             end = Offset(w, y),
-                            strokeWidth = 1.6f,
+                            strokeWidth = 1.8f,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
                         )
                     }
 
-                    // 1. Draw real intraday history path up to nowX (Punto Actual)
-                    val histCount = displayedHistory.size
-                    val stepHistX = if (histCount > 1) nowX / (histCount - 1) else nowX
-                    val alertX = alertIdx * stepHistX
-                    val alertY = priceToY(alertAnchorPrice)
-                    val currentY = priceToY(currentPrice)
+                    // Shaded RED drawdown enclosure (holding loss) & GREEN profit enclosure (gaining/won) after alertX!
+                    if (hasPostAlertProgress) {
+                        var drawdownStartX: Float? = null
+                        var drawdownEndX = alertX
+                        var drawdownMinY = alertY
+                        var drawdownMaxY = alertY
+                        var profitStartX: Float? = null
+                        var profitEndX = alertX
+                        var profitMinY = alertY
+                        var profitMaxY = alertY
+                        var winPointOffset: Offset? = null
+
+                        for (idx in alertIdx..displayedHistory.lastIndex) {
+                            val b = displayedHistory[idx]
+                            val x = idx * stepHistX
+                            val yClose = priceToY(b.close)
+                            val favorable = when (direction) {
+                                SignalDirection.LONG -> b.close >= alertAnchorPrice
+                                SignalDirection.SHORT -> b.close <= alertAnchorPrice
+                                SignalDirection.NEUTRAL -> true
+                            }
+                            if (favorable) {
+                                if (profitStartX == null) profitStartX = x
+                                profitEndX = x
+                                profitMinY = minOf(profitMinY, yClose, alertY)
+                                profitMaxY = maxOf(profitMaxY, yClose, alertY)
+                                val hitTp = takeProfitPrice?.let { tp ->
+                                    when (direction) {
+                                        SignalDirection.LONG -> b.high >= tp
+                                        SignalDirection.SHORT -> b.low <= tp
+                                        SignalDirection.NEUTRAL -> false
+                                    }
+                                } ?: false
+                                if (hitTp && winPointOffset == null) {
+                                    winPointOffset = Offset(x, priceToY(takeProfitPrice!!))
+                                }
+                            } else {
+                                if (drawdownStartX == null) drawdownStartX = x
+                                drawdownEndX = x
+                                drawdownMinY = minOf(drawdownMinY, yClose, alertY)
+                                drawdownMaxY = maxOf(drawdownMaxY, yClose, alertY)
+                            }
+                        }
+
+                        // Red enclosure around drawdown / swing-hold loss zone
+                        drawdownStartX?.let { sx ->
+                            val rx = (sx - 4f).coerceAtLeast(alertX)
+                            val rw = (drawdownEndX - rx + 6f).coerceAtLeast(10f)
+                            val ry = (drawdownMinY - 6f).coerceAtLeast(topPad)
+                            val rh = (drawdownMaxY - ry + 8f).coerceAtLeast(14f)
+                            drawRoundRect(
+                                color = CrimsonBlocked.copy(alpha = 0.17f),
+                                topLeft = Offset(rx, ry),
+                                size = androidx.compose.ui.geometry.Size(rw, rh),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
+                            )
+                            drawRoundRect(
+                                color = CrimsonBlocked.copy(alpha = 0.72f),
+                                topLeft = Offset(rx, ry),
+                                size = androidx.compose.ui.geometry.Size(rw, rh),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
+                                style = Stroke(width = 1.6f)
+                            )
+                        }
+
+                        // Green enclosure around profit / winning zone
+                        profitStartX?.let { sx ->
+                            val px = (sx - 4f).coerceAtLeast(alertX)
+                            val pw = (profitEndX - px + 6f).coerceAtLeast(10f)
+                            val py = (profitMinY - 6f).coerceAtLeast(topPad)
+                            val ph = (profitMaxY - py + 8f).coerceAtLeast(14f)
+                            drawRoundRect(
+                                color = EmeraldPrimary.copy(alpha = 0.17f),
+                                topLeft = Offset(px, py),
+                                size = androidx.compose.ui.geometry.Size(pw, ph),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
+                            )
+                            drawRoundRect(
+                                color = EmeraldPrimary.copy(alpha = 0.78f),
+                                topLeft = Offset(px, py),
+                                size = androidx.compose.ui.geometry.Size(pw, ph),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f),
+                                style = Stroke(width = 1.8f)
+                            )
+                        }
+
+                        // Mark exact Winning Target Hit point with vivid Emerald beacon
+                        winPointOffset?.let { wp ->
+                            drawCircle(color = EmeraldPrimary.copy(alpha = 0.30f), radius = 14f, center = wp)
+                            drawCircle(color = EmeraldPrimary, radius = 7f, center = wp)
+                            drawCircle(color = Color.White, radius = 2.8f, center = wp)
+                        }
+                    }
 
                     // Pre-alert real curve (solid neutral)
                     val preAlertPath = Path()
@@ -353,15 +457,15 @@ fun ScientificProjectionCanvasCard(
                         path = histFillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                CyanLab.copy(alpha = 0.14f),
+                                CyanLab.copy(alpha = 0.12f),
                                 Color.Transparent
                             )
                         )
                     )
                     drawPath(
                         path = preAlertPath,
-                        color = historyLineColor.copy(alpha = 0.78f),
-                        style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+                        color = historyLineColor.copy(alpha = 0.80f),
+                        style = Stroke(width = 2.5f, cap = StrokeCap.Round)
                     )
 
                     // Post-alert real curve from Punto del Aviso -> Punto Actual (bold emerald or crimson)
@@ -375,23 +479,23 @@ fun ScientificProjectionCanvasCard(
                         drawPath(
                             path = postPath,
                             color = if (postAlertFavorable) EmeraldPrimary else CrimsonBlocked,
-                            style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+                            style = Stroke(width = 3.4f, cap = StrokeCap.Round)
                         )
                     }
 
-                    // 2a. Vertical guide line at exact "Punto del Aviso"
+                    // 2a. Bold vertical guide line at exact "Punto del Aviso"
                     drawLine(
-                        color = CyanLab.copy(alpha = 0.85f),
+                        color = Color(0xFFDC2626),
                         start = Offset(alertX, 0f),
                         end = Offset(alertX, h),
-                        strokeWidth = 1.8f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
+                        strokeWidth = 2.4f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))
                     )
 
                     // 2b. Vertical guide line at "Punto Actual (AHORA)" if different from alertX
                     if (hasPostAlertProgress) {
                         drawLine(
-                            color = Color(0xFFF59E0B).copy(alpha = 0.85f),
+                            color = Color(0xFFF59E0B).copy(alpha = 0.88f),
                             start = Offset(nowX, 0f),
                             end = Offset(nowX, h),
                             strokeWidth = 1.8f,
@@ -438,7 +542,7 @@ fun ScientificProjectionCanvasCard(
                         path = projPath,
                         color = accentColor,
                         style = Stroke(
-                            width = 3.4f,
+                            width = 3.5f,
                             cap = StrokeCap.Round,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 7f))
                         )
@@ -450,34 +554,44 @@ fun ScientificProjectionCanvasCard(
                     drawCircle(color = accentColor.copy(alpha = 0.30f), radius = 10f, center = Offset(endX, endY))
                     drawCircle(color = accentColor, radius = 5f, center = Offset(endX, endY))
 
-                    // Exact Alert Point dot (● Aviso)
-                    drawCircle(color = CyanLab.copy(alpha = 0.30f), radius = 10f, center = Offset(alertX, alertY))
-                    drawCircle(color = CyanLab, radius = 5.5f, center = Offset(alertX, alertY))
+                    // LARGE, UNMISTAKABLE RED & BLACK ALERT POINT CIRCLE (● AVISO)
+                    drawCircle(color = Color(0xFFDC2626).copy(alpha = 0.26f), radius = 22f, center = Offset(alertX, alertY))
+                    drawCircle(color = Color.Black, radius = 13.5f, center = Offset(alertX, alertY))
+                    drawCircle(color = Color(0xFFEF4444), radius = 9.5f, center = Offset(alertX, alertY))
+                    drawCircle(color = Color.White, radius = 3.8f, center = Offset(alertX, alertY))
 
                     // Current Point dot (● Actual) — distinct Amber/Gold ring when price moved since alert
                     if (hasPostAlertProgress) {
-                        drawCircle(color = Color(0xFFF59E0B).copy(alpha = 0.32f), radius = 10f, center = Offset(nowX, currentY))
-                        drawCircle(color = Color(0xFFF59E0B), radius = 5.5f, center = Offset(nowX, currentY))
+                        drawCircle(color = Color(0xFFF59E0B).copy(alpha = 0.32f), radius = 11f, center = Offset(nowX, currentY))
+                        drawCircle(color = Color(0xFFF59E0B), radius = 6f, center = Offset(nowX, currentY))
+                        drawCircle(color = Color.Black, radius = 6f, center = Offset(nowX, currentY), style = Stroke(width = 1.6f))
                     }
                 }
             }
 
-            // Explicit 3-Point Timeline Legend: ● Aviso -> ● Actual -> ⋯ Proyección +30m
+            // Explicit Legend: ⭕ AVISO (red/black circle) · 🟥 Aguante pérdida · 🟩 Zona ganancia · ● Actual · ⋯ Proyección +30m
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "● Aviso $alertCot (${fmtProjPrice(alertAnchorPrice)})",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = CyanLab
+                    text = "🔴 AVISO $alertCot (${fmtProjPrice(alertAnchorPrice)})",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = CrimsonBlocked
                 )
                 Text(
                     text = "● Actual $currentCot (${fmtProjPrice(currentPrice)} · ${"%+.2f".format(Locale.US, moveSinceAlertPct)}%)",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color(0xFFD97706)
                 )
+                if (hasPostAlertProgress) {
+                    Text(
+                        text = "🟥 Aguante pérdida · 🟩 Zona ganancia",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
                     text = "⋯ Proyección +30m → ${fmtProjPrice(report.expectedPrice30m)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

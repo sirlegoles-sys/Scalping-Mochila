@@ -1,28 +1,41 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -36,27 +49,56 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.SavedInvestmentPlan
+import com.example.data.SavedPlanMode
 import com.example.data.network.InvestmentInstrumentSnapshot
-import com.example.data.network.InvestmentMarketClient
+import com.example.domain.CountryProjectEngine
+import com.example.domain.InvestmentPortfolioEngine
+import com.example.domain.InvestmentSector
+import com.example.domain.PlannedAllocationItem
+import com.example.domain.PortfolioProjectionSimulation
+import com.example.domain.SessionCalendar
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.ExpandableVisualDialog
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.CyanContainer
+import com.example.ui.theme.CyanLab
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import com.example.ui.theme.EmeraldPrimary
 import java.util.Locale
 
+private enum class SavedPlansFilterTab(val label: String) {
+    TODOS("Todos"),
+    REALES("Reales"),
+    SIMULADOS("Simulados (Demo)")
+}
+
 /**
- * Dedicated "Planes de Inversión" tab with 2 sub-tabs:
- * 1) Global · ETFs, Acciones y Armador de Paquetes (real Yahoo Finance 1D/3M/1A + volatility)
- * 2) Solo Colombia (USDCOP, GXG, CIB, EC, AVAL, NU + Radiografía BanRep/Turismo/Seguridad/Clima + RSS real)
+ * Complete Multi-Sector, Multi-Country & Persistent Saved Investment Plans Suite:
+ * 1) Armador Multi-Sector: Pick 1 or multiple sectors (Tech, Cripto, Divisas, Bancos, Petróleo, Metales,
+ *    Agricultura, Medios, ETFs) + "Quiero tu sugerencia" vs "Ármalo tú" + news/trend justification +
+ *    Weighted Long-Term Projection Curve (expandable!) + Save as Real or Simulado (Point Zero = Day 0).
+ * 2) Plan País: Dynamic country project (adapts to user's selected country: CO, MX, CL, AR, BR, PE, US, ES, EC, PA).
+ * 3) Mis Guardados: Todos | Reales | Simulados + quantity range selector (10 / 25 / 50 / 100 / Todos) +
+ *    continuous live monitor vs projected curve from Creation = Point Zero!
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -64,46 +106,140 @@ fun InvestmentPlansScreen(
     state: ScalpingUiState,
     onRefresh: () -> Unit,
     onSavePlanToJournal: (String, String) -> Unit,
+    onSaveStructuredPlan: (
+        name: String,
+        mode: SavedPlanMode,
+        countryCode: String,
+        sectors: List<String>,
+        capitalUsd: Double,
+        horizonYears: Int,
+        weightedAnnualRatePct: Double,
+        allocations: List<PlannedAllocationItem>
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onDeleteSavedPlan: (String) -> Unit = {},
+    onSelectCountry: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var subTab by remember { mutableIntStateOf(0) } // 0 = Global ETFs/Acciones, 1 = Solo Colombia
-    var selectedPkgId by remember { mutableStateOf(InvestmentMarketClient.modelPackages.first().id) }
-    var budgetInput by remember { mutableStateOf("200") }
-    var savedBanner by remember { mutableStateOf<String?>(null) }
+    var subTab by remember { mutableIntStateOf(0) } // 0 = Armador Multi-Sector, 1 = Plan País, 2 = Mis Guardados
 
-    // Solo Colombia Plan & ETF Builder state
-    var selectedCoPkgId by remember { mutableStateOf(InvestmentMarketClient.colombiaModelPackages.first().id) }
-    var coCustomMode by remember { mutableStateOf(false) }
-    var coSelectedTickers by remember { mutableStateOf(setOf("USD/COP", "GXG", "CIB", "EC")) }
-    var coUseCopCurrency by remember { mutableStateOf(true) }
-    var coBudgetInput by remember { mutableStateOf("1000000") }
-    var coSavedBanner by remember { mutableStateOf<String?>(null) }
+    // Multi-Sector Builder state
+    var selectedSectors by remember { mutableStateOf(setOf(InvestmentSector.TECNOLOGICAS, InvestmentSector.FONDOS_ETF)) }
+    var builderAutoSuggest by remember { mutableStateOf(true) } // true = Quiero tu sugerencia, false = Ármalo tú
+    var customTickers by remember { mutableStateOf(setOf("NVDA", "VOO", "BTC/USD")) }
+    var planNameInput by remember { mutableStateOf("") }
+    var budgetInput by remember { mutableStateOf("500") }
+    var horizonYears by remember { mutableIntStateOf(3) }
+    var saveMode by remember { mutableStateOf(SavedPlanMode.SIMULADO) }
+    var savedBanner by remember { mutableStateOf<String?>(null) }
+    var expandProjectionDialog by remember { mutableStateOf(false) }
+
+    // Country Plan state (dynamic Proyecto País)
+    var activeCountryCode by remember(state.countryCode) { mutableStateOf(state.countryCode) }
+    val countryProfile = remember(activeCountryCode) { CountryProjectEngine.profileFor(activeCountryCode) }
+    var selectedCountryPkgId by remember(activeCountryCode) { mutableStateOf(countryProfile.modelPackages.first().id) }
+    var countryBudgetInput by remember { mutableStateOf("300") }
+    var countryHorizonYears by remember { mutableIntStateOf(3) }
+    var countrySaveMode by remember { mutableStateOf(SavedPlanMode.SIMULADO) }
+    var countrySavedBanner by remember { mutableStateOf<String?>(null) }
+
+    // Saved Plans Monitor state
+    var savedFilterTab by remember { mutableStateOf(SavedPlansFilterTab.TODOS) }
+    var savedQtyLimit by remember { mutableIntStateOf(25) }
+    var savedQtyMenuExpanded by remember { mutableStateOf(false) }
+    var expandedSavedPlan by remember { mutableStateOf<SavedInvestmentPlan?>(null) }
 
     val board = state.investmentBoard
     val allQuotes = remember(board) {
         (board.globalInstruments + board.colombiaInstruments + board.extendedFxTrends)
             .associateBy { it.ticker }
     }
-    val selectedPkg = InvestmentMarketClient.modelPackages.firstOrNull { it.id == selectedPkgId }
-        ?: InvestmentMarketClient.modelPackages.first()
-    val capitalUsd = budgetInput.toDoubleOrNull()?.coerceAtLeast(10.0) ?: 200.0
+    val headlines = remember(board, state.macroSnapshot) {
+        board.colombiaHeadlines.map { it.title } +
+            state.macroSnapshot?.headlines.orEmpty().map { it.title }
+    }
 
-    val selectedCoPkg = InvestmentMarketClient.colombiaModelPackages.firstOrNull { it.id == selectedCoPkgId }
-        ?: InvestmentMarketClient.colombiaModelPackages.first()
-    val liveUsdCop = allQuotes["USD/COP"]?.lastPrice?.takeIf { it > 1000.0 }
-    val coRateForCalc = liveUsdCop ?: 4100.0
-    val coRawAmount = coBudgetInput.toDoubleOrNull()?.coerceAtLeast(1.0)
-        ?: if (coUseCopCurrency) 1_000_000.0 else 200.0
-    val coCapitalCop = if (coUseCopCurrency) coRawAmount else coRawAmount * coRateForCalc
-    val coCapitalUsd = if (coUseCopCurrency) coRawAmount / coRateForCalc else coRawAmount
-    val coAllAvailableTickers = listOf("USD/COP", "GXG", "CIB", "EC", "AVAL", "NU")
-    val coActiveAllocations: List<Pair<String, Int>> = if (!coCustomMode) {
-        selectedCoPkg.allocations
-    } else {
-        val chosen = coAllAvailableTickers.filter { it in coSelectedTickers }.ifEmpty { listOf("GXG", "USD/COP") }
-        val base = 100 / chosen.size
-        val rem = 100 - base * chosen.size
-        chosen.mapIndexed { idx, ticker -> ticker to (base + if (idx < rem) 1 else 0) }
+    val capitalUsd = budgetInput.toDoubleOrNull()?.coerceAtLeast(10.0) ?: 500.0
+    val availableSectorAssets = remember(selectedSectors) {
+        InvestmentPortfolioEngine.assetsForSectors(selectedSectors)
+    }
+    val activeAllocations = remember(selectedSectors, builderAutoSuggest, customTickers, allQuotes, state.liveM5BySymbol, headlines) {
+        if (builderAutoSuggest) {
+            InvestmentPortfolioEngine.buildRecommendedAllocations(
+                selectedSectors = selectedSectors,
+                liveQuotes = allQuotes,
+                liveM5BySymbol = state.liveM5BySymbol,
+                newsHeadlines = headlines
+            )
+        } else {
+            val validTickers = availableSectorAssets.map { it.ticker }.filter { it in customTickers }
+                .ifEmpty { availableSectorAssets.take(3).map { it.ticker } }
+            InvestmentPortfolioEngine.buildCustomAllocations(
+                selectedTickers = validTickers,
+                customWeightMap = emptyMap(),
+                liveQuotes = allQuotes,
+                liveM5BySymbol = state.liveM5BySymbol
+            )
+        }
+    }
+    val projectionSim = remember(capitalUsd, horizonYears, activeAllocations) {
+        InvestmentPortfolioEngine.simulateLongTermProjection(
+            capitalUsd = capitalUsd,
+            horizonYears = horizonYears,
+            allocations = activeAllocations
+        )
+    }
+
+    val filteredSavedPlans = remember(state.savedInvestmentPlans, savedFilterTab, savedQtyLimit) {
+        val scoped = when (savedFilterTab) {
+            SavedPlansFilterTab.TODOS -> state.savedInvestmentPlans
+            SavedPlansFilterTab.REALES -> state.savedInvestmentPlans.filter { it.mode == SavedPlanMode.REAL }
+            SavedPlansFilterTab.SIMULADOS -> state.savedInvestmentPlans.filter { it.mode == SavedPlanMode.SIMULADO }
+        }
+        if (savedQtyLimit == Int.MAX_VALUE) scoped else scoped.take(savedQtyLimit)
+    }
+
+    // Fullscreen Projection Simulation Dialog
+    if (expandProjectionDialog) {
+        ExpandableVisualDialog(
+            title = "Proyección Ponderada a $horizonYears ${if (horizonYears == 1) "Año" else "Años"}",
+            subtitle = "Capital $${"%.0f".format(Locale.US, capitalUsd)} USD · Tasa base ${"%.1f".format(Locale.US, projectionSim.weightedAnnualRatePct)}% anual",
+            onDismiss = { expandProjectionDialog = false }
+        ) {
+            ProjectionSimulationCard(
+                sim = projectionSim,
+                chartHeightDp = 260,
+                onExpand = null
+            )
+        }
+    }
+
+    // Fullscreen Saved Plan Real vs Projected Monitor Dialog
+    expandedSavedPlan?.let { plan ->
+        val liveStatus = InvestmentPortfolioEngine.evaluateSavedPlanLive(
+            capitalUsd = plan.capitalUsd,
+            createdAtMs = plan.createdAtMs,
+            weightedAnnualRatePct = plan.weightedAnnualRatePct,
+            allocations = plan.allocations,
+            liveQuotes = allQuotes,
+            liveM5BySymbol = state.liveM5BySymbol
+        )
+        val sim = InvestmentPortfolioEngine.simulateLongTermProjection(
+            capitalUsd = plan.capitalUsd,
+            horizonYears = plan.horizonYears,
+            allocations = plan.allocations
+        )
+        ExpandableVisualDialog(
+            title = "${plan.name} (${plan.mode.labelEs})",
+            subtitle = "Seguimiento desde Punto Cero · Día ${liveStatus.elapsedDays} · Vivo: $${"%.2f".format(Locale.US, liveStatus.currentValueUsd)} USD",
+            onDismiss = { expandedSavedPlan = null }
+        ) {
+            ProjectionSimulationCard(
+                sim = sim,
+                realCurrentUsd = liveStatus.currentValueUsd,
+                chartHeightDp = 260,
+                onExpand = null
+            )
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -131,8 +267,8 @@ fun InvestmentPlansScreen(
                     )
                 }
                 Text(
-                    text = board.updatedAtLabel?.let { "Datos reales al $it · Informativo" }
-                        ?: "ETFs, acciones y apartado exclusivo Colombia (largo plazo)",
+                    text = board.updatedAtLabel?.let { "Datos reales al $it · Multi-sector y Punto Cero" }
+                        ?: "Armador multi-sector · Plan País · Seguimiento real vs proyectado",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -158,19 +294,27 @@ fun InvestmentPlansScreen(
             Tab(
                 selected = subTab == 0,
                 onClick = { subTab = 0 },
-                text = { Text("ETFs y Paquetes", maxLines = 1) },
+                text = { Text("Multi-Sector", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("tab_invest_global")
             )
             Tab(
                 selected = subTab == 1,
                 onClick = { subTab = 1 },
-                text = { Text("Solo Colombia", maxLines = 1) },
+                text = { Text("${countryProfile.flag} Plan País", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.testTag("tab_invest_colombia")
+            )
+            Tab(
+                selected = subTab == 2,
+                onClick = { subTab = 2 },
+                text = { Text("Guardados (${state.savedInvestmentPlans.size})", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.testTag("tab_invest_saved")
             )
         }
 
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -191,415 +335,543 @@ fun InvestmentPlansScreen(
                 }
             }
 
-            if (subTab == 0) {
-                // Interactive Package Builder ("Armar paquetes de planes de inversión")
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+            when (subTab) {
+                0 -> {
+                    // =========================================================================
+                    // TAB 1: ARMADOR MULTI-SECTOR (1 o varios sectores, Sugerido vs Ármalo tú)
+                    // =========================================================================
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                         ) {
-                            Text(
-                                text = "Armador de paquetes (ETFs + Acciones)",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                InvestmentMarketClient.modelPackages.forEach { pkg ->
-                                    FilterChip(
-                                        selected = pkg.id == selectedPkg.id,
-                                        onClick = { selectedPkgId = pkg.id; savedBanner = null },
-                                        label = { Text(pkg.name.substringAfter("Paquete "), style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "${selectedPkg.name} · Perfil: ${selectedPkg.riskProfile} · Horizonte: ${selectedPkg.horizon}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = selectedPkg.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            OutlinedTextField(
-                                value = budgetInput,
-                                onValueChange = { raw -> budgetInput = raw.filter { it.isDigit() || it == '.' } },
-                                label = { Text("Aporte a distribuir (USD)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            selectedPkg.allocations.forEach { (ticker, weightPct) ->
-                                val usdPart = capitalUsd * weightPct / 100.0
-                                val snap = allQuotes[ticker]
-                                val ret1y = snap?.change1yPct?.let { "${"%+.1f".format(Locale.US, it)}% 1A" } ?: "—"
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "$ticker · ${snap?.name ?: ticker}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "$weightPct% ($${"%.0f".format(Locale.US, usdPart)}) · $ret1y",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-
-                            Button(
-                                onClick = {
-                                    val detail = selectedPkg.allocations.joinToString(", ") { (t, w) ->
-                                        "$t $w% ($${"%.0f".format(Locale.US, capitalUsd * w / 100.0)})"
-                                    }
-                                    onSavePlanToJournal(
-                                        selectedPkg.name,
-                                        "Plan $${"%.0f".format(Locale.US, capitalUsd)} USD · $detail"
-                                    )
-                                    savedBanner = "Paquete guardado en tu Bitácora local."
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("btn_save_investment_pkg")
-                            ) {
-                                Text("Guardar paquete en mi Bitácora")
-                            }
-                            savedBanner?.let { msg ->
-                                Text(msg, style = MaterialTheme.typography.labelSmall, color = EmeraldOnContainer)
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Text(
-                        text = "ETFs y Acciones en vivo (1D · 3M · 1A · Volatilidad)",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                }
-
-                items(board.globalInstruments, key = { it.ticker }) { inst ->
-                    InvestmentAssetCard(inst)
-                }
-            } else {
-                // =========================================================
-                // SUB-TAB 2: SOLO COLOMBIA — PLANES DE INVERSIÓN, ETF GXG, DIVISA USD/COP Y ADRs
-                // =========================================================
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Armador de Planes y ETFs · Solo Colombia",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                            )
-                            Text(
-                                text = "Arma paquetes 100% Colombia con divisa USD/COP, ETF país (GXG) y acciones colombianas (Bancolombia, Ecopetrol, Aval, Nu) en Pesos (COP) o USD.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            // Mode toggle: Paquetes modelo vs Armar propio
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = !coCustomMode,
-                                    onClick = { coCustomMode = false; coSavedBanner = null },
-                                    label = { Text("Paquetes Modelo Colombia", style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.testTag("chip_co_mode_model")
-                                )
-                                FilterChip(
-                                    selected = coCustomMode,
-                                    onClick = { coCustomMode = true; coSavedBanner = null },
-                                    label = { Text("Personalizar activos", style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.testTag("chip_co_mode_custom")
-                                )
-                            }
-
-                            if (!coCustomMode) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    InvestmentMarketClient.colombiaModelPackages.forEach { pkg ->
-                                        FilterChip(
-                                            selected = pkg.id == selectedCoPkg.id,
-                                            onClick = { selectedCoPkgId = pkg.id; coSavedBanner = null },
-                                            label = {
-                                                Text(
-                                                    pkg.name.substringAfter("Plan Colombia "),
-                                                    style = MaterialTheme.typography.labelSmall
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
                                 Text(
-                                    text = "${selectedCoPkg.name} · ${selectedCoPkg.riskProfile} · Horizonte: ${selectedCoPkg.horizon}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = "1. Elige 1 o combina varios sectores",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
-                                    text = selectedCoPkg.description,
+                                    text = "Puedes invertir en un solo sector (ej. solo Petróleo) o combinar varios (ej. Petróleo + Bancos + Tecnológicas).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            } else {
-                                Text(
-                                    text = "Elige tus divisas/ETF/acciones colombianas (se balancean al 100%):",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
                                 FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    coAllAvailableTickers.forEach { ticker ->
-                                        val isOn = ticker in coSelectedTickers
+                                    InvestmentSector.entries.forEach { sec ->
+                                        val isOn = sec in selectedSectors
                                         FilterChip(
                                             selected = isOn,
                                             onClick = {
-                                                val next = if (isOn && coSelectedTickers.size > 1) {
-                                                    coSelectedTickers - ticker
+                                                selectedSectors = if (isOn && selectedSectors.size > 1) {
+                                                    selectedSectors - sec
                                                 } else {
-                                                    coSelectedTickers + ticker
+                                                    selectedSectors + sec
                                                 }
-                                                coSelectedTickers = next
-                                                coSavedBanner = null
+                                                savedBanner = null
                                             },
-                                            label = { Text(ticker, style = MaterialTheme.typography.labelSmall) }
+                                            label = { Text(sec.labelEs, style = MaterialTheme.typography.labelSmall) },
+                                            modifier = Modifier.testTag("sector_chip_${sec.name.lowercase()}")
                                         )
                                     }
                                 }
-                            }
 
-                            // Currency toggle COP / USD
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                FilterChip(
-                                    selected = coUseCopCurrency,
-                                    onClick = {
-                                        if (!coUseCopCurrency) {
-                                            coUseCopCurrency = true
-                                            coBudgetInput = "1000000"
-                                            coSavedBanner = null
-                                        }
-                                    },
-                                    label = { Text("Aporte en Pesos (COP)") },
-                                    modifier = Modifier.testTag("chip_co_currency_cop")
+                                // Mode: Quiero tu sugerencia vs Ármalo tú
+                                Text(
+                                    text = "2. ¿Cómo deseas armarlo?",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
-                                FilterChip(
-                                    selected = !coUseCopCurrency,
-                                    onClick = {
-                                        if (coUseCopCurrency) {
-                                            coUseCopCurrency = false
-                                            coBudgetInput = "200"
-                                            coSavedBanner = null
-                                        }
-                                    },
-                                    label = { Text("Aporte en USD") },
-                                    modifier = Modifier.testTag("chip_co_currency_usd")
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = coBudgetInput,
-                                onValueChange = { raw -> coBudgetInput = raw.filter { it.isDigit() || it == '.' } },
-                                label = {
-                                    Text(
-                                        if (coUseCopCurrency) "Aporte Solo Colombia (COP)" else "Aporte Solo Colombia (USD)"
-                                    )
-                                },
-                                supportingText = {
-                                    val trmLabel = if (liveUsdCop != null) {
-                                        "TRM ref. en vivo: ${"%.1f".format(Locale.US, liveUsdCop)} COP/USD"
-                                    } else {
-                                        "Ref. estimada ${"%.0f".format(Locale.US, coRateForCalc)} COP/USD (pulsa actualizar arriba para TRM en vivo)"
-                                    }
-                                    Text(
-                                        "Equivalente: ${"%,.0f".format(Locale.US, coCapitalCop)} COP ≈ $${"%.1f".format(Locale.US, coCapitalUsd)} USD · $trmLabel"
-                                    )
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("input_co_budget")
-                            )
-
-                            coActiveAllocations.forEach { (ticker, weightPct) ->
-                                val copPart = coCapitalCop * weightPct / 100.0
-                                val usdPart = coCapitalUsd * weightPct / 100.0
-                                val snap = allQuotes[ticker]
-                                val ret1y = snap?.change1yPct?.let { "${"%+.1f".format(Locale.US, it)}% 1A" } ?: "—"
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "$ticker · ${snap?.name ?: ticker}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f)
+                                    FilterChip(
+                                        selected = builderAutoSuggest,
+                                        onClick = { builderAutoSuggest = true; savedBanner = null },
+                                        label = { Text("Quiero tu sugerencia", style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f).testTag("btn_builder_suggest")
                                     )
-                                    Text(
-                                        text = "$weightPct% (${"%,.0f".format(Locale.US, copPart)} COP / $${"%.0f".format(Locale.US, usdPart)}) · $ret1y",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary
+                                    FilterChip(
+                                        selected = !builderAutoSuggest,
+                                        onClick = { builderAutoSuggest = false; savedBanner = null },
+                                        label = { Text("Ármalo tú", style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f).testTag("btn_builder_custom")
                                     )
                                 }
-                            }
 
-                            Button(
-                                onClick = {
-                                    val planTitle = if (coCustomMode) {
-                                        "Plan Personalizado Solo Colombia (${coActiveAllocations.size} activos)"
-                                    } else {
-                                        selectedCoPkg.name
-                                    }
-                                    val detail = coActiveAllocations.joinToString(", ") { (t, w) ->
-                                        "$t $w% (${"%,.0f".format(Locale.US, coCapitalCop * w / 100.0)} COP / $${"%.0f".format(Locale.US, coCapitalUsd * w / 100.0)})"
-                                    }
-                                    onSavePlanToJournal(
-                                        planTitle,
-                                        "Solo Colombia · ${"%,.0f".format(Locale.US, coCapitalCop)} COP ($${"%.1f".format(Locale.US, coCapitalUsd)} USD) · $detail"
+                                if (!builderAutoSuggest) {
+                                    Text(
+                                        text = "Activos disponibles en tus sectores elegidos (se ajustan al 100%):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
                                     )
-                                    coSavedBanner = "Plan Solo Colombia guardado en Control Financiero / Bitácora."
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("btn_save_colombia_pkg")
-                            ) {
-                                Text("Guardar Plan Colombia en Control Financiero")
-                            }
-                            coSavedBanner?.let { msg ->
-                                Text(msg, style = MaterialTheme.typography.labelSmall, color = EmeraldOnContainer)
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = CyanContainer.copy(alpha = 0.28f),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, CyanOnContainer.copy(alpha = 0.45f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Radiografía de Inversión · Colombia",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = CyanOnContainer
-                            )
-                            Text(
-                                text = "Seguimiento integral en vivo de los pilares que mueven el mercado colombiano (informativo, sin promesas de rendimiento):",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            ColombiaPillarRow(
-                                "1. Bancos, Reservas y BanRep",
-                                "Sigue tasa de cambio USD/COP en vivo + ADRs bancarios (Bancolombia CIB, Grupo Aval AVAL, Nu Holdings NU) y titulares del Banco de la República."
-                            )
-                            ColombiaPillarRow(
-                                "2. Crecimiento, Turismo y Consumo",
-                                "Evalúa el ETF país (GXG - MSCI Colombia) junto a fintech/consumo regional (NU, MELI) y flujo de turismo/inversión extranjera."
-                            )
-                            ColombiaPillarRow(
-                                "3. Energía y Exportaciones",
-                                "Monitorea Ecopetrol (EC) y commodities (oro/petróleo) como principales generadores de divisas e ingresos fiscales."
-                            )
-                            ColombiaPillarRow(
-                                "4. Riesgos: Seguridad, Salud y Clima",
-                                "Vigila en los titulares en vivo cualquier evento de orden público, seguridad, emergencias climáticas/fenómenos naturales o cambios regulatorios antes de aumentar exposición."
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    Text(
-                        text = "Activos y Divisa Colombia en vivo (USD/COP · ETF · ADRs)",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                }
-
-                items(board.colombiaInstruments, key = { it.ticker }) { inst ->
-                    InvestmentAssetCard(inst)
-                }
-
-                // Real public Colombia RSS Headlines
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Pulso en vivo Colombia (BanRep · Turismo · Seguridad · Clima)",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                            )
-                            if (board.colombiaHeadlines.isEmpty()) {
-                                Text(
-                                    text = if (board.isLoading) "Consultando titulares reales de Colombia..." else "Toca el botón de actualizar arriba para cargar los titulares recientes de economía, turismo, clima y seguridad en Colombia.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                board.colombiaHeadlines.forEachIndexed { idx, h ->
-                                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            SemanticPill(
-                                                text = h.topic,
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                contentColor = MaterialTheme.colorScheme.primary
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        availableSectorAssets.forEach { asset ->
+                                            val picked = asset.ticker in customTickers
+                                            FilterChip(
+                                                selected = picked,
+                                                onClick = {
+                                                    customTickers = if (picked && customTickers.size > 1) {
+                                                        customTickers - asset.ticker
+                                                    } else {
+                                                        customTickers + asset.ticker
+                                                    }
+                                                },
+                                                label = { Text("${asset.ticker} · ${asset.name.substringBefore(" ")}", style = MaterialTheme.typography.labelSmall) }
                                             )
+                                        }
+                                    }
+                                }
+
+                                // Name + Capital + Horizon + Real vs Simulado
+                                OutlinedTextField(
+                                    value = planNameInput,
+                                    onValueChange = { planNameInput = it },
+                                    label = { Text("Nombre del plan (opcional)") },
+                                    placeholder = { Text("Ej: Retiro Petróleo + Bancos 5 años") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OutlinedTextField(
+                                    value = budgetInput,
+                                    onValueChange = { raw -> budgetInput = raw.filter { it.isDigit() || it == '.' } },
+                                    label = { Text("Capital inicial a invertir (USD)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("input_multi_sector_budget")
+                                )
+
+                                Text(
+                                    text = "Horizonte de proyección (años)",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(1, 2, 3, 5, 10).forEach { yrs ->
+                                        FilterChip(
+                                            selected = horizonYears == yrs,
+                                            onClick = { horizonYears = yrs },
+                                            label = { Text("${yrs}A", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SavedPlanMode.entries.forEach { m ->
+                                        FilterChip(
+                                            selected = saveMode == m,
+                                            onClick = { saveMode = m },
+                                            label = { Text("Modo: ${m.labelEs}", style = MaterialTheme.typography.labelSmall) },
+                                            modifier = Modifier.testTag("mode_chip_${m.name.lowercase()}")
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                                Text(
+                                    text = "Distribución justificada (100% · ${activeAllocations.size} activos)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                activeAllocations.forEach { item ->
+                                    val usdPart = capitalUsd * item.weightPct / 100.0
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${item.ticker} · ${item.name}",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                SemanticPill(
+                                                    text = "${item.weightPct}% ($${"%.0f".format(Locale.US, usdPart)})",
+                                                    containerColor = EmeraldContainer.copy(alpha = 0.7f),
+                                                    contentColor = EmeraldOnContainer
+                                                )
+                                            }
                                             Text(
-                                                text = h.publishedLabel,
+                                                text = item.justificationEs,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val finalName = planNameInput.trim().ifBlank {
+                                            "Plan ${selectedSectors.joinToString(" + ") { it.shortLabel }} (${horizonYears}A)"
+                                        }
+                                        onSaveStructuredPlan(
+                                            finalName,
+                                            saveMode,
+                                            activeCountryCode,
+                                            selectedSectors.map { it.labelEs },
+                                            capitalUsd,
+                                            horizonYears,
+                                            projectionSim.weightedAnnualRatePct,
+                                            activeAllocations
+                                        )
+                                        val detail = activeAllocations.joinToString(", ") { "${it.ticker} ${it.weightPct}%" }
+                                        onSavePlanToJournal(
+                                            "$finalName [${saveMode.labelEs}]",
+                                            "Punto Cero $${"%.0f".format(Locale.US, capitalUsd)} USD · $horizonYears años · $detail"
+                                        )
+                                        savedBanner = "Guardado en «Mis Guardados» (${saveMode.labelEs}). Hoy inicia tu seguimiento desde Punto Cero (Día 0)."
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("btn_save_investment_pkg")
+                                ) {
+                                    Text("Guardar Plan (${saveMode.labelEs}) y activar seguimiento Punto Cero")
+                                }
+                                savedBanner?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.labelSmall, color = EmeraldOnContainer)
+                                }
+                            }
+                        }
+                    }
+
+                    // Weighted Long-Term Projection Curve (Expandable!)
+                    item {
+                        ProjectionSimulationCard(
+                            sim = projectionSim,
+                            chartHeightDp = 165,
+                            onExpand = { expandProjectionDialog = true }
+                        )
+                    }
+
+                    item {
+                        Text(
+                            text = "Cotizaciones globales en vivo (1D · 3M · 1A)",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                    items(board.globalInstruments, key = { it.ticker }) { inst ->
+                        InvestmentAssetCard(inst)
+                    }
+                }
+
+                1 -> {
+                    // =========================================================================
+                    // TAB 2: PROYECTO PAÍS (Dynamic for CO, MX, CL, AR, BR, PE, US, ES, EC, PA)
+                    // =========================================================================
+                    val selectedPkg = countryProfile.modelPackages.firstOrNull { it.id == selectedCountryPkgId }
+                        ?: countryProfile.modelPackages.first()
+                    val coCapitalUsd = countryBudgetInput.toDoubleOrNull()?.coerceAtLeast(10.0) ?: 300.0
+                    val countryAllocations = selectedPkg.allocations.map { (ticker, weight) ->
+                        val q = allQuotes[ticker]
+                        val price = InvestmentPortfolioEngine.resolveLivePrice(ticker, allQuotes, state.liveM5BySymbol)
+                        PlannedAllocationItem(
+                            ticker = ticker,
+                            name = q?.name ?: ticker,
+                            sector = InvestmentSector.FONDOS_ETF,
+                            weightPct = weight,
+                            entryPrice = price,
+                            expectedAnnualRatePct = 8.5,
+                            justificationEs = "Activo oficial de Proyecto País (${countryProfile.nameEs}): ${selectedPkg.description}"
+                        )
+                    }
+                    val countrySim = InvestmentPortfolioEngine.simulateLongTermProjection(
+                        capitalUsd = coCapitalUsd,
+                        horizonYears = countryHorizonYears,
+                        allocations = countryAllocations
+                    )
+
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "${countryProfile.flag} Proyecto País · ${countryProfile.nameEs}",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "Cambia de país en cualquier momento: se adaptan divisa (${countryProfile.fxPair}), ETF país (${countryProfile.primaryEtf}), sectores y paquetes recomendados.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(CountryProjectEngine.allCountries) { p ->
+                                        FilterChip(
+                                            selected = p.code == activeCountryCode,
+                                            onClick = {
+                                                activeCountryCode = p.code
+                                                selectedCountryPkgId = p.modelPackages.first().id
+                                                onSelectCountry(p.code)
+                                                countrySavedBanner = null
+                                            },
+                                            label = { Text("${p.flag} ${p.nameEs}", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    countryProfile.modelPackages.forEach { pkg ->
+                                        FilterChip(
+                                            selected = pkg.id == selectedPkg.id,
+                                            onClick = { selectedCountryPkgId = pkg.id; countrySavedBanner = null },
+                                            label = { Text(pkg.name, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "${selectedPkg.description} · Perfil: ${selectedPkg.riskProfile} · Horizonte: ${selectedPkg.horizon}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                OutlinedTextField(
+                                    value = countryBudgetInput,
+                                    onValueChange = { raw -> countryBudgetInput = raw.filter { it.isDigit() || it == '.' } },
+                                    label = { Text("Aporte Plan ${countryProfile.nameEs} (USD)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("input_co_budget")
+                                )
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SavedPlanMode.entries.forEach { m ->
+                                        FilterChip(
+                                            selected = countrySaveMode == m,
+                                            onClick = { countrySaveMode = m },
+                                            label = { Text(m.labelEs, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                    listOf(1, 3, 5).forEach { yrs ->
+                                        FilterChip(
+                                            selected = countryHorizonYears == yrs,
+                                            onClick = { countryHorizonYears = yrs },
+                                            label = { Text("${yrs}A", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+
+                                countryAllocations.forEach { alloc ->
+                                    val usdPart = coCapitalUsd * alloc.weightPct / 100.0
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("${alloc.ticker} · ${alloc.name}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                         Text(
-                                            text = h.title,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            text = "${alloc.weightPct}% ($${"%.0f".format(Locale.US, usdPart)})",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        onSaveStructuredPlan(
+                                            "${countryProfile.flag} ${selectedPkg.name}",
+                                            countrySaveMode,
+                                            countryProfile.code,
+                                            listOf("Proyecto ${countryProfile.nameEs}"),
+                                            coCapitalUsd,
+                                            countryHorizonYears,
+                                            countrySim.weightedAnnualRatePct,
+                                            countryAllocations
+                                        )
+                                        onSavePlanToJournal(
+                                            selectedPkg.name,
+                                            "Proyecto País (${countryProfile.nameEs}) · $${"%.0f".format(Locale.US, coCapitalUsd)} USD"
+                                        )
+                                        countrySavedBanner = "Plan ${countryProfile.nameEs} guardado en «Mis Guardados» (${countrySaveMode.labelEs})."
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("btn_save_colombia_pkg")
+                                ) {
+                                    Text("Guardar Plan ${countryProfile.nameEs} (Punto Cero)")
+                                }
+                                countrySavedBanner?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.labelSmall, color = EmeraldOnContainer)
+                                }
+                            }
+                        }
+                    }
+
+                    // Dynamic 4-Pillar Country Macro X-Ray
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = CyanContainer.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, CyanOnContainer.copy(alpha = 0.45f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Radiografía de Inversión · ${countryProfile.flag} ${countryProfile.nameEs}",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = CyanOnContainer
+                                )
+                                countryProfile.macroPillars.forEach { pillar ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = pillar.title,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                                         )
                                         Text(
-                                            text = "Fuente: ${h.source}",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = pillar.detail,
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (board.colombiaInstruments.isNotEmpty() && activeCountryCode == "CO") {
+                        items(board.colombiaInstruments, key = { it.ticker }) { inst ->
+                            InvestmentAssetCard(inst)
+                        }
+                    }
+                }
+
+                2 -> {
+                    // =========================================================================
+                    // TAB 3: MIS GUARDADOS (Todos | Reales | Simulados + Punto Cero Live Monitor)
+                    // =========================================================================
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("saved_plans_header_card"),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Seguimiento de Planes Guardados (Punto Cero = Día de creación)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        SavedPlansFilterTab.entries.forEach { ft ->
+                                            FilterChip(
+                                                selected = savedFilterTab == ft,
+                                                onClick = { savedFilterTab = ft },
+                                                label = { Text(ft.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                                modifier = Modifier.testTag("saved_filter_${ft.name.lowercase()}")
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Box {
+                                        OutlinedButton(
+                                            onClick = { savedQtyMenuExpanded = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (savedQtyLimit == Int.MAX_VALUE) "Todos" else "1–$savedQtyLimit",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Rango guardados")
+                                        }
+                                        DropdownMenu(
+                                            expanded = savedQtyMenuExpanded,
+                                            onDismissRequest = { savedQtyMenuExpanded = false }
+                                        ) {
+                                            listOf(10 to "1 a 10", 25 to "1 a 25", 50 to "1 a 50", 100 to "1 a 100", Int.MAX_VALUE to "Todos").forEach { (q, lbl) ->
+                                                DropdownMenuItem(
+                                                    text = { Text(lbl) },
+                                                    onClick = {
+                                                        savedQtyLimit = q
+                                                        savedQtyMenuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (filteredSavedPlans.isEmpty()) {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = "Aún no tienes planes guardados en «${savedFilterTab.label}». Crea un plan en Multi-Sector o Plan País y pulsa Guardar para activar el monitoreo diario desde el Punto Cero.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredSavedPlans, key = { it.id }) { plan ->
+                            val liveStatus = InvestmentPortfolioEngine.evaluateSavedPlanLive(
+                                capitalUsd = plan.capitalUsd,
+                                createdAtMs = plan.createdAtMs,
+                                weightedAnnualRatePct = plan.weightedAnnualRatePct,
+                                allocations = plan.allocations,
+                                liveQuotes = allQuotes,
+                                liveM5BySymbol = state.liveM5BySymbol
+                            )
+                            val sim = InvestmentPortfolioEngine.simulateLongTermProjection(
+                                capitalUsd = plan.capitalUsd,
+                                horizonYears = plan.horizonYears,
+                                allocations = plan.allocations
+                            )
+                            SavedPlanMonitorCard(
+                                plan = plan,
+                                liveStatus = liveStatus,
+                                sim = sim,
+                                onExpandChart = { expandedSavedPlan = plan },
+                                onDelete = { onDeleteSavedPlan(plan.id) }
+                            )
                         }
                     }
                 }
@@ -609,18 +881,222 @@ fun InvestmentPlansScreen(
 }
 
 @Composable
-private fun ColombiaPillarRow(title: String, detail: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+private fun ProjectionSimulationCard(
+    sim: PortfolioProjectionSimulation,
+    realCurrentUsd: Double? = null,
+    chartHeightDp: Int,
+    onExpand: (() -> Unit)?
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("investment_projection_card"),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Simulación ponderada (${sim.horizonYears} ${if (sim.horizonYears == 1) "año" else "años"})",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = "Inicial $${"%.0f".format(Locale.US, sim.initialCapitalUsd)} → Proy. $${"%.0f".format(Locale.US, sim.projectedFinalUsd)} (${"%+.1f".format(Locale.US, sim.projectedGainPct)}%)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = EmeraldPrimary
+                    )
+                }
+                if (onExpand != null) {
+                    IconButton(
+                        onClick = onExpand,
+                        modifier = Modifier.testTag("btn_expand_investment_projection")
+                    ) {
+                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar proyección", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            if (sim.points.size >= 2) {
+                val allVals = sim.points.flatMap { listOf(it.projectedValueUsd, it.conservativeValueUsd) } +
+                    listOfNotNull(realCurrentUsd)
+                val minV = (allVals.minOrNull() ?: sim.initialCapitalUsd) * 0.96
+                val maxV = (allVals.maxOrNull() ?: sim.projectedFinalUsd) * 1.04
+                val span = (maxV - minV).coerceAtLeast(10.0)
+                val gridC = MaterialTheme.colorScheme.outlineVariant
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(chartHeightDp.dp)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val padY = 12f
+                    val usableH = h - padY * 2f
+                    fun mapY(v: Double) = padY + ((maxV - v) / span).toFloat() * usableH
+
+                    drawLine(gridC.copy(alpha = 0.5f), Offset(0f, mapY(sim.initialCapitalUsd)), Offset(w, mapY(sim.initialCapitalUsd)), 1.2f)
+                    val stepX = w / (sim.points.size - 1)
+
+                    // Conservative dashed curve
+                    val consPath = Path()
+                    sim.points.forEachIndexed { i, pt ->
+                        val x = i * stepX
+                        val y = mapY(pt.conservativeValueUsd)
+                        if (i == 0) consPath.moveTo(x, y) else consPath.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = consPath,
+                        color = CyanLab.copy(alpha = 0.8f),
+                        style = Stroke(width = 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f))
+                    )
+
+                    // Base weighted compounding curve
+                    val projPath = Path()
+                    val fillPath = Path()
+                    sim.points.forEachIndexed { i, pt ->
+                        val x = i * stepX
+                        val y = mapY(pt.projectedValueUsd)
+                        if (i == 0) {
+                            projPath.moveTo(x, y)
+                            fillPath.moveTo(x, h - padY)
+                            fillPath.lineTo(x, y)
+                        } else {
+                            projPath.lineTo(x, y)
+                            fillPath.lineTo(x, y)
+                        }
+                    }
+                    fillPath.lineTo(w, h - padY)
+                    fillPath.close()
+                    drawPath(fillPath, Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.25f), Color.Transparent)))
+                    drawPath(projPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+
+                    // Point Zero marker (Día 0)
+                    drawCircle(Color(0xFF0F172A), radius = 8f, center = Offset(0f, mapY(sim.initialCapitalUsd)))
+                    drawCircle(EmeraldPrimary, radius = 5f, center = Offset(0f, mapY(sim.initialCapitalUsd)))
+
+                    // Live Real Value beacon if tracking a saved plan
+                    if (realCurrentUsd != null) {
+                        val liveY = mapY(realCurrentUsd)
+                        drawLine(
+                            color = Color(0xFFF59E0B),
+                            start = Offset(0f, liveY),
+                            end = Offset(w, liveY),
+                            strokeWidth = 2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(sim.points.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Acelera ~M${sim.compoundingStartMonth}", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+                    Text(sim.points.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Text(
+                text = sim.summaryExplanationEs,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SavedPlanMonitorCard(
+    plan: SavedInvestmentPlan,
+    liveStatus: com.example.domain.SavedPlanLiveStatus,
+    sim: PortfolioProjectionSimulation,
+    onExpandChart: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isPos = liveStatus.livePnlUsd >= 0.0
+    val createdLabel = remember(plan.createdAtMs) {
+        SessionCalendar.formatCotFromUtcIso(SessionCalendar.formatUtcIso(plan.createdAtMs))
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("saved_plan_card_${plan.id}"),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, if (isPos) EmeraldPrimary.copy(alpha = 0.45f) else CrimsonBlocked.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = plan.name,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = "Punto Cero: $createdLabel · Día ${liveStatus.elapsedDays} · Horizonte ${plan.horizonYears}A",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row {
+                    IconButton(onClick = onExpandChart) {
+                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar curva del plan", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar plan", tint = CrimsonBlocked)
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                SemanticPill(
+                    text = plan.mode.labelEs,
+                    containerColor = if (plan.mode == SavedPlanMode.REAL) EmeraldContainer else CyanContainer,
+                    contentColor = if (plan.mode == SavedPlanMode.REAL) EmeraldOnContainer else CyanOnContainer
+                )
+                SemanticPill(
+                    text = liveStatus.statusBadge,
+                    containerColor = if (isPos) EmeraldContainer.copy(alpha = 0.65f) else AmberContainer.copy(alpha = 0.7f),
+                    contentColor = if (isPos) EmeraldOnContainer else AmberOnContainer
+                )
+                val sign = if (liveStatus.livePnlUsd >= 0.0) "+" else ""
+                SemanticPill(
+                    text = "Vivo: $${"%.2f".format(Locale.US, liveStatus.currentValueUsd)} ($sign${"%.2f".format(Locale.US, liveStatus.livePnlPct)}%)",
+                    containerColor = if (isPos) EmeraldContainer.copy(alpha = 0.5f) else CrimsonContainer.copy(alpha = 0.5f),
+                    contentColor = if (isPos) EmeraldOnContainer else CrimsonOnContainer
+                )
+            }
+
+            Text(
+                text = "Capital Día 0: $${"%.0f".format(Locale.US, plan.capitalUsd)} USD · Meta proyectada (${plan.horizonYears}A): $${"%.0f".format(Locale.US, sim.projectedFinalUsd)} USD · Composición: " +
+                    plan.allocations.joinToString(", ") { "${it.ticker} ${it.weightPct}%" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

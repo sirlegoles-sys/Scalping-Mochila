@@ -58,9 +58,14 @@ import android.content.Context
 import android.util.Log
 import com.example.data.AiAccessSecurityState
 import com.example.data.AiAccountSecurityStore
+import com.example.data.InvestmentPlanStore
 import com.example.data.LiveRadarBus
+import com.example.data.SavedInvestmentPlan
+import com.example.data.SavedPlanMode
 import com.example.data.ScanCutSummary
 import com.example.data.UserAccountStore
+import com.example.data.VolatilityAuditRecord
+import com.example.data.VolatilityAuditStore
 import com.example.data.network.AiSetupRequiredException
 import com.example.data.network.AlertAiConsultantClient
 import com.example.data.network.AlertAiMessage
@@ -73,6 +78,8 @@ import com.example.domain.ContentHygieneEngine
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.EffectivenessSummaryBoard
 import com.example.domain.EffectivenessVerifierEngine
+import com.example.domain.InvestmentPortfolioEngine
+import com.example.domain.PlannedAllocationItem
 import com.example.data.firebase.UserCloudProfile
 import com.example.data.firebase.UserCloudRepository
 import com.example.ui.components.AlertAiPanelState
@@ -244,6 +251,8 @@ data class ScalpingUiState(
     val updateProgressPct: Int? = null,
     val updateActionMessage: String? = null,
     val dailyVolatility: List<DailyVolatilityItem> = emptyList(),
+    val volatilityAudits: List<VolatilityAuditRecord> = emptyList(),
+    val savedInvestmentPlans: List<SavedInvestmentPlan> = emptyList(),
     val investmentBoard: InvestmentBoardState = InvestmentBoardState(),
     val liveM5BySymbol: Map<String, List<MarketBar>> = emptyMap(),
     val comparatorCanvases: List<ComparatorCanvasSlot> = defaultBlankCanvases(),
@@ -318,6 +327,8 @@ class ScalpingViewModel @JvmOverloads constructor(
     private val alertAiClient = AlertAiConsultantClient(application)
     private val aiSecurityStore = AiAccountSecurityStore(application)
     private val userAccountStore = UserAccountStore(application)
+    private val volatilityAuditStore = VolatilityAuditStore(application)
+    private val investmentPlanStore = InvestmentPlanStore(application)
     private var aiSessionUnlocked = false
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private val cloudRepository: UserCloudRepository? = if (authenticatedUid.isNotBlank()) {
@@ -332,7 +343,9 @@ class ScalpingViewModel @JvmOverloads constructor(
     private val monthlyDailyFetchedAtMs = mutableMapOf<String, Long>()
     private var alertAiJob: Job? = null
     private var cloudProfileJob: Job? = null
+    private var inUseUpdateWatcherJob: Job? = null
     private var lastAppliedSummaryTs: String? = null
+    private var lastNotifiedUpdateTag: String? = null
 
     val clockPresets: List<ClockPreset> = listOf(
         ClockPreset("LIVE_NOW", "Reloj real (ahora)", System.currentTimeMillis()),
@@ -380,6 +393,8 @@ class ScalpingViewModel @JvmOverloads constructor(
             timezoneId = prefs.getString("timezone_id", null)
                 ?.takeIf { it.isNotBlank() }
                 ?: AppLocalization.countryFor(prefs.getString("country_code", "CO")).timezoneId,
+            volatilityAudits = volatilityAuditStore.loadAll(),
+            savedInvestmentPlans = investmentPlanStore.loadAll(),
             cloudSyncStatus = if (authenticatedUid.isNotBlank() && initialFirebaseUser != null) "Conectando nube..." else "Perfil local activo"
         )
     )
@@ -422,6 +437,17 @@ class ScalpingViewModel @JvmOverloads constructor(
             delay(800L)
             refreshMacroNewsNow()
             checkForAppUpdate()
+            startInUseUpdateWatcher()
+        }
+    }
+
+    private fun startInUseUpdateWatcher() {
+        inUseUpdateWatcherJob?.cancel()
+        inUseUpdateWatcherJob = viewModelScope.launch {
+            while (true) {
+                delay(5 * 60_000L) // check every 5 minutes while app is open/in-use
+                checkForAppUpdate(notifyDesktopIfNew = true)
+            }
         }
     }
 
@@ -641,13 +667,11 @@ class ScalpingViewModel @JvmOverloads constructor(
                 }
         }
         viewModelScope.launch {
-            LiveRadarBus.latestSummary
-                .catch { /* ignore bus errors */ }
-                .collect { summary ->
-                    if (summary != null) {
-                        runCatching { applyScanSummary(summary) }
-                    }
+            LiveRadarBus.latestSummary.collect { summary ->
+                if (summary != null) {
+                    runCatching { applyScanSummary(summary) }
                 }
+            }
         }
         viewModelScope.launch {
             repository.tracesFlow
@@ -729,6 +753,9 @@ class ScalpingViewModel @JvmOverloads constructor(
                 liveSixEnginesBySymbol = if (summary.liveSixEnginesBySymbol.isNotEmpty()) summary.liveSixEnginesBySymbol else state.liveSixEnginesBySymbol,
                 macroSnapshot = summary.macroSnapshot ?: state.macroSnapshot,
                 dailyVolatility = if (summary.dailyVolatility.isNotEmpty()) summary.dailyVolatility else state.dailyVolatility,
+                volatilityAudits = if (summary.dailyVolatility.isNotEmpty()) {
+                    volatilityAuditStore.syncSuggestionsAndEvaluate(summary.dailyVolatility)
+                } else state.volatilityAudits,
                 sixEngineResults = updatedSix,
                 liveM5BySymbol = mergedM5,
                 storedM5Symbols = nextStoredSymbols,
@@ -1181,13 +1208,22 @@ class ScalpingViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(backgroundServiceEnabled = enabled) }
     }
 
-    fun checkForAppUpdate() {
+    fun checkForAppUpdate() = checkForAppUpdate(notifyDesktopIfNew = true)
+
+    fun checkForAppUpdate(notifyDesktopIfNew: Boolean) {
         if (_uiState.value.isCheckingUpdate || _uiState.value.updateProgressPct != null) return
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingUpdate = true, updateActionMessage = null) }
             try {
                 val status = updateChecker.checkForUpdate()
                 _uiState.update { it.copy(updateStatus = status, isCheckingUpdate = false) }
+                if (notifyDesktopIfNew && status.isUpdateAvailable && !status.latestTag.isNullOrBlank() && status.latestTag != lastNotifiedUpdateTag) {
+                    lastNotifiedUpdateTag = status.latestTag
+                    notifier.notifyNewUpdateAvailable(
+                        latestTag = status.latestTag,
+                        detail = status.statusMessage
+                    )
+                }
             } catch (_: Throwable) {
                 _uiState.update { it.copy(isCheckingUpdate = false) }
             }
@@ -1842,12 +1878,41 @@ class ScalpingViewModel @JvmOverloads constructor(
         return ok
     }
 
+    fun saveStructuredInvestmentPlan(
+        name: String,
+        mode: SavedPlanMode,
+        countryCode: String,
+        sectors: List<String>,
+        capitalUsd: Double,
+        horizonYears: Int,
+        weightedAnnualRatePct: Double,
+        allocations: List<PlannedAllocationItem>
+    ) {
+        val updated = investmentPlanStore.addPlan(
+            name = name,
+            mode = mode,
+            countryCode = countryCode,
+            sectors = sectors,
+            capitalUsd = capitalUsd,
+            horizonYears = horizonYears,
+            weightedAnnualRatePct = weightedAnnualRatePct,
+            allocations = allocations
+        )
+        _uiState.update { it.copy(savedInvestmentPlans = updated) }
+    }
+
+    fun deleteSavedInvestmentPlan(planId: String) {
+        val updated = investmentPlanStore.deletePlan(planId)
+        _uiState.update { it.copy(savedInvestmentPlans = updated) }
+    }
+
     override fun onCleared() {
         autoScanJob?.cancel()
         effectivenessJob?.cancel()
         temporalidadJob?.cancel()
         alertAiJob?.cancel()
         cloudProfileJob?.cancel()
+        inUseUpdateWatcherJob?.cancel()
         super.onCleared()
     }
 }

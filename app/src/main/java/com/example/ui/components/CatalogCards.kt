@@ -58,7 +58,7 @@ fun M15PairComparatorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Comparador libre M15 · Motor #6",
+                    text = "Comparador libre · Espejo de Mercado",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -146,7 +146,7 @@ fun StrategyFamilyCard(entry: StrategyFamilyEntry) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${entry.idCode} · ${entry.title}",
+                    text = entry.title,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)

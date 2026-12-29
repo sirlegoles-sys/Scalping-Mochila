@@ -213,14 +213,14 @@ object OpeningPercentTrendEngine {
         return EngineDetection(
             engineId = 17,
             familyId = 17,
-            strategyName = "Tendencia % Apertura (#17 · $stageTag)",
+            strategyName = "Velocidad de Apertura",
             detectorKey = "OPENING_PERCENT_TREND_17",
             direction = eval.direction,
             floorPrice = floor,
             ceilingPrice = ceiling,
             entryRefPrice = last.close,
             invalidationPrice = inv,
-            ruleSummary = "Tendencia % Apertura (#17): ${eval.plainExplanation}"
+            ruleSummary = "Velocidad de Apertura ($stageTag): ${eval.plainExplanation}"
         )
     }
 

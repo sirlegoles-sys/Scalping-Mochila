@@ -25,12 +25,12 @@ enum class AppThemeStyle(
 ) {
     OBSIDIANA_PRO(
         id = "OBSIDIANA_PRO",
-        label = "Obsidiana Pro",
-        subtitle = "Modo bursátil oscuro nivel Play Store",
-        previewPrimary = Color(0xFF10B981),
-        previewBg = Color(0xFF0B0F17),
-        heroGradientStart = Color(0xFF0E1729),
-        heroGradientEnd = Color(0xFF1A2847),
+        label = "Obsidiana Trading",
+        subtitle = "Estilo TradingView / Webull oscuro de alto contraste",
+        previewPrimary = Color(0xFF089981),
+        previewBg = Color(0xFF131722),
+        heroGradientStart = Color(0xFF0B1220),
+        heroGradientEnd = Color(0xFF172133),
         isDark = true
     ),
     PASTEL_DIA(
@@ -81,35 +81,35 @@ enum class AppThemeStyle(
 }
 
 private val ObsidianaProColorScheme = darkColorScheme(
-    primary = Color(0xFF10B981),
-    onPrimary = Color(0xFF031F16),
-    primaryContainer = Color(0xFF0C3B2E),
-    onPrimaryContainer = Color(0xFFA7F3D0),
-    secondary = Color(0xFF8B7CFF),
-    onSecondary = Color(0xFF130F33),
-    secondaryContainer = Color(0xFF272159),
-    onSecondaryContainer = Color(0xFFE4E0FF),
-    tertiary = Color(0xFF38BDF8),
-    onTertiary = Color(0xFF062030),
-    tertiaryContainer = Color(0xFF0E344D),
-    onTertiaryContainer = Color(0xFFBAE6FD),
-    error = Color(0xFFF43F5E),
-    onError = Color(0xFF2A0710),
-    errorContainer = Color(0xFF4C1120),
-    onErrorContainer = Color(0xFFFFD5DF),
-    background = Color(0xFF0B0F17),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF111722),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF192231),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    surfaceContainerLowest = Color(0xFF090D14),
-    surfaceContainerLow = Color(0xFF111722),
-    surfaceContainer = Color(0xFF161E2E),
-    surfaceContainerHigh = Color(0xFF1E293B),
-    surfaceContainerHighest = Color(0xFF27344A),
-    outline = Color(0xFF334155),
-    outlineVariant = Color(0xFF222E42)
+    primary = Color(0xFF089981),           // TradingView institutional bullish emerald
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF0E3831),
+    onPrimaryContainer = Color(0xFF7AF0D8),
+    secondary = Color(0xFFF59E0B),         // Burnished gold brand accent (matches Scalping Mochila shield)
+    onSecondary = Color(0xFF1F1400),
+    secondaryContainer = Color(0xFF3A2909),
+    onSecondaryContainer = Color(0xFFFDE68A),
+    tertiary = Color(0xFF2962FF),          // TradingView signature cobalt blue accent
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF13295E),
+    onTertiaryContainer = Color(0xFFBFD4FF),
+    error = Color(0xFFF23645),             // TradingView institutional bearish crimson
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFF47141C),
+    onErrorContainer = Color(0xFFFFC7CD),
+    background = Color(0xFF131722),        // Layered charcoal-navy canvas (zero pure black eye strain)
+    onBackground = Color(0xFFE6E9F0),
+    surface = Color(0xFF1E222D),           // Elevated card layer
+    onSurface = Color(0xFFE6E9F0),
+    surfaceVariant = Color(0xFF252A38),
+    onSurfaceVariant = Color(0xFF9598A1),
+    surfaceContainerLowest = Color(0xFF0E121B),
+    surfaceContainerLow = Color(0xFF181C27),
+    surfaceContainer = Color(0xFF1E222D),
+    surfaceContainerHigh = Color(0xFF262B38),
+    surfaceContainerHighest = Color(0xFF2E3444),
+    outline = Color(0xFF363C4E),
+    outlineVariant = Color(0xFF2A2E39)
 )
 
 private val LilaFintechColorScheme = lightColorScheme(

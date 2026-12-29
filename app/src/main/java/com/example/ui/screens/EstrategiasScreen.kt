@@ -120,7 +120,7 @@ fun EstrategiasScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
-                    text = "19 + ${InternetStrategiesEngine.allStrategies.size} INT",
+                    text = "${StrategyCatalog.allFamilies.size + InternetStrategiesEngine.allStrategies.size} activas",
                     containerColor = EmeraldContainer.copy(alpha = 0.85f),
                     contentColor = EmeraldOnContainer
                 )
@@ -181,8 +181,8 @@ fun EstrategiasScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
-                                "Pack Internet (${InternetStrategiesEngine.allStrategies.size})",
-                                "Zigzag #5 (${state.motor5Diagnostics.size})",
+                                "Estrategias Internet (${InternetStrategiesEngine.allStrategies.size})",
+                                "Rebote Zigzag (${state.motor5Diagnostics.size})",
                                 "Indicadores SÍ/NO",
                                 "Catálogo Rápidas"
                             ).forEachIndexed { idx, label ->
@@ -242,10 +242,10 @@ fun EstrategiasScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
-                                "% Apertura (#17)",
-                                "Divergencia #6 (${state.basketDivergence.size})",
-                                "Noticias #15",
-                                "Motores M15"
+                                "Velocidad de Apertura",
+                                "Espejo de Mercado (${state.basketDivergence.size})",
+                                "Pulso Extremo",
+                                "Tendencia M15"
                             ).forEachIndexed { idx, label ->
                                 FilterChip(
                                     selected = swingSection == idx,

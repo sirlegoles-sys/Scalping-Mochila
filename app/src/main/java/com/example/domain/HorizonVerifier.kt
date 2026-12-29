@@ -212,14 +212,22 @@ object HorizonVerifier {
         return folios
             .groupBy { folio ->
                 when (folio.engineId) {
-                    1, 2 -> "Motores #1/#2 (Ruptura / Barrido)"
-                    3 -> "Motor #3 (Impulso)"
-                    4 -> "Motor #4 (Tendencia sesión)"
-                    5 -> "Motor #5 (Volatilidad rango)"
-                    6 -> "Motor #6 (Divergencia M15)"
-                    8 -> "Motor #8 (ORB / +8 min)"
-                    15 -> "Motor #15 (Burbuja/Pánico)"
-                    else -> "Otros / Ref."
+                    1, 2 -> "Muro y Rebote · Rompe Techos"
+                    3 -> "Ola Turbo"
+                    4 -> "Ruta Swing"
+                    5 -> "Rebote Zigzag"
+                    6 -> "Espejo de Mercado"
+                    8 -> "Arranque de Sesión"
+                    11 -> "Caza Stops"
+                    12 -> "Cruce Maestro"
+                    13 -> "Triple Impulso"
+                    15 -> "Pulso Extremo"
+                    17 -> "Velocidad de Apertura"
+                    18 -> "Giro Relámpago"
+                    19 -> "Tendencia Firme"
+                    20 -> "Efecto Arrastre"
+                    in 101..109 -> StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)
+                    else -> StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)
                 }
             }
             .map { (group, items) ->

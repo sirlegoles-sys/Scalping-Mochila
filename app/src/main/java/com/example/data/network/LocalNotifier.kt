@@ -135,4 +135,19 @@ class LocalNotifier(private val context: Context) {
             )
         }
     }
+
+    /**
+     * Fires a high-priority desktop/status-bar alert when a new app update is published while the app is open.
+     */
+    fun notifyNewUpdateAvailable(
+        latestTag: String,
+        detail: String
+    ): NotificationDispatchReceipt {
+        return dispatchAlert(
+            notificationId = 9901,
+            title = "Scalping Mochila · Nueva actualización ($latestTag)",
+            body = "$detail · Toca para abrir Scalping Mochila e instalar la nueva versión.",
+            signalId = null
+        )
+    }
 }

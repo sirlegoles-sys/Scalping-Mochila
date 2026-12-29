@@ -177,7 +177,7 @@ fun ActividadScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("${folio.symbol} · ${folio.strategyName}", style = MaterialTheme.typography.titleSmall)
+                        Text("${folio.symbol} · ${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)}", style = MaterialTheme.typography.titleSmall)
                         Text(
                             "${folio.cotDisplayTime} · ${folio.outcomeDetail.take(75)}",
                             style = MaterialTheme.typography.bodySmall,

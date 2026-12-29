@@ -3,6 +3,7 @@ package com.example.ui
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Radar
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -84,7 +89,11 @@ import com.example.ui.screens.EstrategiasScreen
 import com.example.ui.screens.FichaScreen
 import com.example.ui.screens.FormacionScreen
 import com.example.ui.screens.InicioScreen
+import com.example.data.network.ApkInstallResult
+import com.example.data.network.AppUpdateChecker
+import com.example.data.network.AppUpdateStatus
 import com.example.ui.screens.InvestmentPlansScreen
+import com.example.ui.screens.MandatoryUpdateGateScreen
 import com.example.ui.screens.MasScreen
 import com.example.ui.screens.MercadosScreen
 import com.example.ui.screens.NoticiasTendenciasScreen
@@ -93,6 +102,7 @@ import com.example.ui.screens.TendenciasScreen
 import com.example.ui.screens.VentanasScreen
 import com.example.ui.screens.VolatilidadScreen
 import com.example.ui.screens.WelcomeAuthScreen
+import kotlinx.coroutines.launch
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.ScalpingMochilaTheme
 import com.google.firebase.Firebase
@@ -142,11 +152,82 @@ fun ScalpingApp(
 
     val isSignedIn = localAccount.isSignedIn || (currentFirebaseUser != null && localAccount.hasLegalAndDataConsent)
 
+    // Cold-start Mandatory Update Gate: if the app was closed and a newer release exists,
+    // block entry completely until the user updates!
+    val coldUpdateChecker = remember(context) { AppUpdateChecker(context) }
+    val coldUpdateScope = rememberCoroutineScope()
+    var coldBlockingUpdate by remember { mutableStateOf<AppUpdateStatus?>(null) }
+    var coldUpdateProgress by remember { mutableStateOf<Int?>(null) }
+    var coldUpdateMessage by remember { mutableStateOf<String?>(null) }
+    var coldUpdateRechecking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val status = runCatching { coldUpdateChecker.checkForUpdate() }.getOrNull()
+        if (status != null && status.isUpdateAvailable && !status.apkDownloadUrl.isNullOrBlank()) {
+            coldBlockingUpdate = status
+        }
+    }
+
+    val blockingStatus = coldBlockingUpdate
+    if (blockingStatus != null) {
+        ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
+            MandatoryUpdateGateScreen(
+                status = blockingStatus,
+                downloadProgressPct = coldUpdateProgress,
+                actionMessage = coldUpdateMessage,
+                isRechecking = coldUpdateRechecking,
+                onInstallNow = {
+                    val apkUrl = blockingStatus.apkDownloadUrl ?: return@MandatoryUpdateGateScreen
+                    if (coldUpdateProgress != null) return@MandatoryUpdateGateScreen
+                    coldUpdateScope.launch {
+                        coldUpdateProgress = 0
+                        coldUpdateMessage = "Descargando ${blockingStatus.latestTag ?: "nueva versión"}..."
+                        val result = coldUpdateChecker.downloadAndInstallApk(apkUrl, blockingStatus.latestTag) { pct ->
+                            coldUpdateProgress = pct
+                        }
+                        coldUpdateProgress = null
+                        coldUpdateMessage = when (result) {
+                            is ApkInstallResult.InstallerLaunched -> "Descarga lista (${result.fileBytes / (1024 * 1024)} MB). Confirma «Actualizar» en Android."
+                            is ApkInstallResult.PermissionNeeded -> result.message
+                            is ApkInstallResult.Failed -> result.message
+                        }
+                    }
+                },
+                onRecheck = {
+                    if (coldUpdateRechecking) return@MandatoryUpdateGateScreen
+                    coldUpdateScope.launch {
+                        coldUpdateRechecking = true
+                        val refreshed = runCatching { coldUpdateChecker.checkForUpdate() }.getOrNull()
+                        coldUpdateRechecking = false
+                        if (refreshed != null && refreshed.isUpdateAvailable && !refreshed.apkDownloadUrl.isNullOrBlank()) {
+                            coldBlockingUpdate = refreshed
+                            coldUpdateMessage = "Aún figura pendiente instalar ${refreshed.latestTag}."
+                        } else if (refreshed != null) {
+                            coldBlockingUpdate = null
+                        }
+                    }
+                }
+            )
+        }
+        return
+    }
+
     // Always require user login & legal/privacy consents on first entry (both Firebase & standalone APK!)
     if (!isSignedIn) {
+        val appPrefs = remember(context) {
+            context.applicationContext.getSharedPreferences("scalping_mochila_prefs", android.content.Context.MODE_PRIVATE)
+        }
         ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
             WelcomeAuthScreen(
                 firebaseAvailable = firebaseAvailable,
+                initialCountryCode = appPrefs.getString("country_code", "CO") ?: "CO",
+                onSelectCountry = { code ->
+                    appPrefs.edit().putString("country_code", code).apply()
+                },
+                initialLanguageCode = appPrefs.getString("language_code", java.util.Locale.getDefault().language) ?: "es",
+                onSelectLanguage = { lang ->
+                    appPrefs.edit().putString("language_code", lang).apply()
+                },
                 onAuthSuccess = { savedAccount ->
                     localAccount = savedAccount
                     currentFirebaseUser = auth?.currentUser
@@ -245,17 +326,29 @@ private fun AuthenticatedScalpingShell(
             val isExpanded = maxWidth >= 840.dp
             val useRail = maxWidth >= 600.dp
 
+            var showAdBandPreview by remember { mutableStateOf(true) }
+
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
                     if (!useRail) {
-                        FloatingFintechBottomDock(
-                            currentTab = state.currentTab,
-                            liveBadgeCount = state.liveFoliosCount,
-                            labelForTab = ::localizedTabLabel,
-                            onSelectTab = viewModel::selectTab
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (showAdBandPreview) {
+                                AdBannerPreviewStrip(
+                                    onHidePreview = { showAdBandPreview = false }
+                                )
+                            }
+                            FloatingFintechBottomDock(
+                                currentTab = state.currentTab,
+                                liveBadgeCount = state.liveFoliosCount,
+                                labelForTab = ::localizedTabLabel,
+                                onSelectTab = viewModel::selectTab
+                            )
+                        }
                     }
                 }
             ) { innerPadding ->
@@ -363,6 +456,11 @@ private fun AuthenticatedScalpingShell(
                                             timestampUtc = SessionCalendar.formatUtcIso(System.currentTimeMillis())
                                         )
                                     )
+                                },
+                                onSaveStructuredPlan = viewModel::saveStructuredInvestmentPlan,
+                                onDeleteSavedPlan = viewModel::deleteSavedInvestmentPlan,
+                                onSelectCountry = { code ->
+                                    viewModel.setUserCountryAndLanguage(code, state.languageCode)
                                 },
                                 modifier = contentModifier
                             )
@@ -585,8 +683,87 @@ private fun AuthenticatedScalpingShell(
 }
 
 /**
- * Floating Capsule Bottom Navigation Dock (modern fintech aesthetic: soft shadow, rounded capsule,
- * active glow pill, rounded dynamic icons, zero generic flat stock bottom bar).
+ * Non-intrusive 50dp Ad Banner Reservation Preview Strip (Phase 3 visual layout check).
+ * Cleanly separated above the bottom navigation dock to prevent accidental clicks
+ * and preview exact 320x50 adaptive banner ergonomics without loading live ads yet.
+ */
+@Composable
+private fun AdBannerPreviewStrip(
+    onHidePreview: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
+                .height(50.dp)
+                .testTag("ad_banner_preview_band"),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 10.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = "AD · 50dp",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.Campaign,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Banda publicitaria (Vista previa Fase 3)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Espacio reservado · Separado de la barra inferior",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                IconButton(
+                    onClick = onHidePreview,
+                    modifier = Modifier.testTag("btn_hide_ad_preview")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Ocultar vista previa de banda publicitaria",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Floating Capsule Bottom Navigation Dock (TradingView / Delta layered dark aesthetic:
+ * crisp 1dp border, soft shadow, rounded capsule, active emerald glow pill).
  */
 @Composable
 private fun FloatingFintechBottomDock(
@@ -599,15 +776,16 @@ private fun FloatingFintechBottomDock(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp),
-            shape = RoundedCornerShape(30.dp),
+            shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 10.dp,
             tonalElevation = 3.dp
         ) {
