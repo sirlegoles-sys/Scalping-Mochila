@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -18,12 +20,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
@@ -44,18 +49,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.AiAccessSecurityState
+import com.example.data.AiAccountSecurityStore
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
 import com.example.data.network.AlertAiConsultantClient
 import com.example.data.network.AlertAiMessage
 import com.example.domain.InstrumentCatalog
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
+import com.example.ui.theme.CyanContainer
+import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 
@@ -65,30 +78,41 @@ data class AlertAiPanelState(
     val isLoading: Boolean = false,
     val streamingText: String? = null,
     val errorMessage: String? = null,
-    val lastFailedQuestion: String? = null
+    val lastFailedQuestion: String? = null,
+    val needsAccountSetup: Boolean = false
 )
 
 /**
- * Interactive In-App Gemini AI Alert Ratification Card shown directly beneath every alert:
- * - 1-tap suggested ratification questions tailored to this exact alert & asset
- * - Free-text question bar (with IME Send + filled Send button) for ANY custom question
- * - 1-tap follow-up chips specifically asking about the AI's previous response
- * - Live streaming response from Firebase AI Logic (gemini-4-hydrogen + flash-lite failover)
- * - Transparent Spanish error display + 1-tap Retry (never mock fallbacks).
+ * Interactive Scientific, Probabilistic & Financial In-App Gemini AI Consultant Card:
+ * - Strictly scientific, probabilistic & financial analysis in Spanish.
+ * - Supports both Firebase AI Logic (AI Studio) and personal Gemini account direct link (GitHub APKs).
+ * - Optional session password lock for sharing access with third parties (direct access for owner).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlertAiConsultantCard(
     folio: SignalFolio,
     aiState: AlertAiPanelState,
+    aiSecurity: AiAccessSecurityState = AiAccessSecurityState(),
     initiallyExpanded: Boolean = true,
     onAskQuestion: (SignalFolio, String) -> Unit,
     onClearChat: (String) -> Unit,
+    onSavePersonalGeminiKey: (String, SignalFolio?, String?) -> Unit = { _, _, _ -> },
+    onUnlockWithPassword: (String) -> Boolean = { true },
+    onOpenAiSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var expanded by remember(folio.signalId, initiallyExpanded) { mutableStateOf(initiallyExpanded) }
     var customInput by remember(folio.signalId) { mutableStateOf("") }
+    var showInlineKeySetup by remember(folio.signalId, aiState.needsAccountSetup) {
+        mutableStateOf(aiState.needsAccountSetup && !aiSecurity.hasPersonalGeminiKey)
+    }
+    var keyInput by remember { mutableStateOf("") }
+    var unlockInput by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf<String?>(null) }
+
     val suggested = remember(folio.signalId) {
         AlertAiConsultantClient.suggestedQuestionsFor(folio)
     }
@@ -153,12 +177,12 @@ fun AlertAiConsultantCard(
                     )
                     Column {
                         Text(
-                            text = "Preguntar a la IA sobre este aviso",
+                            text = "IA Científica · Probabilística · Financiera",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Consulta libre o sobre respuestas anteriores ($assetShort · $dirLabel)",
+                            text = "Cuenta ${aiSecurity.ownerEmail} · $assetShort ($dirLabel)",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -183,255 +207,417 @@ fun AlertAiConsultantCard(
                 }
             }
 
+            // Status pills row
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                SemanticPill(
+                    text = if (aiSecurity.hasPersonalGeminiKey) {
+                        "Enlace personal activo (${aiSecurity.maskedPersonalKey})"
+                    } else {
+                        "Enlace Firebase IA"
+                    },
+                    containerColor = if (aiSecurity.hasPersonalGeminiKey) EmeraldContainer.copy(alpha = 0.7f) else CyanContainer.copy(alpha = 0.65f),
+                    contentColor = if (aiSecurity.hasPersonalGeminiKey) EmeraldOnContainer else CyanOnContainer
+                )
+                if (aiSecurity.passwordProtectionEnabled) {
+                    SemanticPill(
+                        text = if (aiSecurity.isUnlockedThisSession) "Acceso desbloqueado" else "Protegido con clave",
+                        containerColor = AmberContainer.copy(alpha = 0.65f),
+                        contentColor = AmberOnContainer
+                    )
+                }
+            }
+
             AnimatedVisibility(visible = expanded) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // 1-tap Primary Ratification CTA when chat is empty
-                    if (messages.isEmpty() && !isLoading && streaming == null) {
-                        Button(
-                            onClick = { onAskQuestion(folio, suggested.first()) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_ai_ratify_now")
+                if (aiSecurity.passwordProtectionEnabled && !aiSecurity.isUnlockedThisSession) {
+                    // Optional third-party password gate
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = AmberContainer.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AmberOnContainer.copy(alpha = 0.3f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("¿Qué piensa la IA de este aviso? (Ratificar ahora)")
-                        }
-                    }
-
-                    // Suggested Ratification Prompts
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Preguntas sugeridas para ratificar este aviso:",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            suggested.forEachIndexed { idx, prompt ->
-                                Surface(
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .clickable(enabled = !isLoading) {
-                                            onAskQuestion(folio, prompt)
-                                        }
-                                        .testTag("ai_suggested_q_$idx"),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    Text(
-                                        text = prompt,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Conversation History + Streaming Output
-                    if (messages.isNotEmpty() || isLoading || streaming != null || errorMsg != null) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-
-                    messages.forEach { msg ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = if (msg.isUser) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                            } else {
-                                EmeraldContainer.copy(alpha = 0.35f)
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (msg.isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                else EmeraldOnContainer.copy(alpha = 0.25f)
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = AmberOnContainer, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = if (msg.isUser) "Tu pregunta" else "Análisis IA sobre $assetShort",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (msg.isUser) MaterialTheme.colorScheme.primary else EmeraldOnContainer
+                                    text = "Acceso IA protegido por contraseña (${aiSecurity.ownerEmail})",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = AmberOnContainer
                                 )
-                                Text(
-                                    text = msg.text,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                            }
+                            OutlinedTextField(
+                                value = unlockInput,
+                                onValueChange = {
+                                    unlockInput = it
+                                    unlockError = null
+                                },
+                                label = { Text("Contraseña de acceso IA") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("input_ai_unlock_password")
+                            )
+                            unlockError?.let {
+                                Text(it, style = MaterialTheme.typography.labelSmall, color = CrimsonOnContainer)
+                            }
+                            Button(
+                                onClick = {
+                                    val ok = onUnlockWithPassword(unlockInput)
+                                    if (ok) {
+                                        unlockInput = ""
+                                        unlockError = null
+                                    } else {
+                                        unlockError = "Contraseña incorrecta. Puedes cambiarla en Ajustes con tu correo ${aiSecurity.ownerEmail}."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text("Desbloquear IA para esta sesión")
                             }
                         }
                     }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // 1-tap Primary Ratification CTA when chat is empty
+                        if (messages.isEmpty() && !isLoading && streaming == null) {
+                            Button(
+                                onClick = { onAskQuestion(folio, suggested.first()) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_ai_ratify_now")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Evaluar probabilidad y ratificar aviso")
+                            }
+                        }
 
-                    // Follow-up chips specifically asking about the AI's previous response
-                    if (hasAiReply && !isLoading && streaming == null) {
+                        // Suggested Ratification Prompts
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Preguntar sobre la respuesta anterior de la IA:",
+                                text = "Preguntas científicas y probabilísticas sugeridas:",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = EmeraldOnContainer
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                followUps.forEachIndexed { idx, followUp ->
+                                suggested.forEachIndexed { idx, prompt ->
                                     Surface(
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
                                             .clickable(enabled = !isLoading) {
-                                                onAskQuestion(folio, followUp)
+                                                onAskQuestion(folio, prompt)
                                             }
-                                            .testTag("ai_followup_q_$idx"),
-                                        color = EmeraldContainer.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(0.8.dp, EmeraldOnContainer.copy(alpha = 0.3f))
+                                            .testTag("ai_suggested_q_$idx"),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(14.dp)
                                     ) {
                                         Text(
-                                            text = followUp,
+                                            text = prompt,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = EmeraldOnContainer,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                         )
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (streaming != null) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = EmeraldContainer.copy(alpha = 0.3f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                        // Conversation History + Streaming Output
+                        if (messages.isNotEmpty() || isLoading || streaming != null || errorMsg != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+
+                        messages.forEach { msg ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = if (msg.isUser) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                } else {
+                                    EmeraldContainer.copy(alpha = 0.35f)
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (msg.isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                                    else EmeraldOnContainer.copy(alpha = 0.25f)
+                                )
                             ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (msg.isUser) "Tu consulta" else "Análisis Científico-Financiero IA · $assetShort",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (msg.isUser) MaterialTheme.colorScheme.primary else EmeraldOnContainer
+                                    )
+                                    Text(
+                                        text = msg.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+
+                        // Follow-up chips specifically asking about the AI's previous response
+                        if (hasAiReply && !isLoading && streaming == null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "IA analizando $assetShort...",
+                                    text = "Profundizar sobre la respuesta anterior de la IA:",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = EmeraldOnContainer
                                 )
-                                Text(
-                                    text = streaming,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    } else if (isLoading) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Text(
-                                text = "Consultando a la IA sobre $assetShort y sus indicadores...",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    if (errorMsg != null) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = CrimsonContainer.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ErrorOutline,
-                                        contentDescription = null,
-                                        tint = CrimsonOnContainer,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = errorMsg,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = CrimsonOnContainer
-                                    )
-                                }
-                                if (!failedQuestion.isNullOrBlank() && !isLoading) {
-                                    OutlinedButton(
-                                        onClick = { onAskQuestion(folio, failedQuestion) },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("btn_ai_retry")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Reintentar pregunta")
+                                    followUps.forEachIndexed { idx, followUp ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable(enabled = !isLoading) {
+                                                    onAskQuestion(folio, followUp)
+                                                }
+                                                .testTag("ai_followup_q_$idx"),
+                                            color = EmeraldContainer.copy(alpha = 0.45f),
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(0.8.dp, EmeraldOnContainer.copy(alpha = 0.3f))
+                                        ) {
+                                            Text(
+                                                text = followUp,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EmeraldOnContainer,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // Free-text custom question / follow-up bar
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = customInput,
-                            onValueChange = { customInput = it },
-                            placeholder = {
-                                Text(
-                                    if (hasAiReply) "Pregunta algo más o sobre la respuesta anterior..."
-                                    else "Escribe cualquier pregunta distinta sobre este aviso...",
-                                    style = MaterialTheme.typography.bodySmall
+                        if (streaming != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = EmeraldContainer.copy(alpha = 0.3f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "IA evaluando probabilidades en $assetShort...",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = EmeraldOnContainer
+                                    )
+                                    Text(
+                                        text = streaming,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        } else if (isLoading) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
                                 )
-                            },
-                            singleLine = true,
-                            enabled = !isLoading,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { submitCustomQuestion() }),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("input_ai_question")
-                        )
-                        FilledIconButton(
-                            onClick = { submitCustomQuestion() },
-                            enabled = !isLoading && customInput.isNotBlank(),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("btn_send_ai_question")
+                                Text(
+                                    text = "Calculando análisis científico y probabilístico en $assetShort...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (errorMsg != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = CrimsonContainer.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = null,
+                                            tint = CrimsonOnContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = errorMsg,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CrimsonOnContainer
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { showInlineKeySetup = !showInlineKeySetup },
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_ai_connect_account")
+                                        ) {
+                                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Conectar mi cuenta Gemini")
+                                        }
+                                        if (!failedQuestion.isNullOrBlank() && !isLoading) {
+                                            OutlinedButton(
+                                                onClick = { onAskQuestion(folio, failedQuestion) },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("btn_ai_retry")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Refresh,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Reintentar")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline 1-time personal Gemini account linker right inside the alert card!
+                        AnimatedVisibility(visible = showInlineKeySetup) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = CyanContainer.copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, CyanOnContainer.copy(alpha = 0.35f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Enlazar tu cuenta Gemini (${aiSecurity.ownerEmail}) — 1 sola vez",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = CyanOnContainer
+                                    )
+                                    Text(
+                                        text = "1) Toca «Obtener clave» (se abre con tu cuenta Google). 2) Copia tu clave API de Gemini y pégala abajo. Queda guardada solo en tu celular y se conserva al actualizar la APK.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(AiAccountSecurityStore.AI_STUDIO_KEY_URL))
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("1. Obtener clave en Google AI Studio")
+                                    }
+                                    OutlinedTextField(
+                                        value = keyInput,
+                                        onValueChange = { keyInput = it },
+                                        label = { Text("2. Pega aquí tu clave Gemini") },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("input_inline_gemini_key")
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                val qToRetry = failedQuestion ?: suggested.first()
+                                                onSavePersonalGeminiKey(keyInput, folio, qToRetry)
+                                                keyInput = ""
+                                                showInlineKeySetup = false
+                                            },
+                                            enabled = keyInput.trim().length >= 20,
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_save_inline_gemini_key")
+                                        ) {
+                                            Text("Guardar y consultar")
+                                        }
+                                        OutlinedButton(
+                                            onClick = onOpenAiSettings,
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Ajustes IA")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Free-text custom question / follow-up bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Enviar pregunta a la IA"
+                            OutlinedTextField(
+                                value = customInput,
+                                onValueChange = { customInput = it },
+                                placeholder = {
+                                    Text(
+                                        if (hasAiReply) "Pregunta técnica/financiera sobre la respuesta anterior..."
+                                        else "Haz cualquier pregunta financiera o probabilística...",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                },
+                                singleLine = true,
+                                enabled = !isLoading,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(onSend = { submitCustomQuestion() }),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("input_ai_question")
                             )
+                            FilledIconButton(
+                                onClick = { submitCustomQuestion() },
+                                enabled = !isLoading && customInput.isNotBlank(),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("btn_send_ai_question")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = "Enviar pregunta a la IA"
+                                )
+                            }
                         }
                     }
                 }

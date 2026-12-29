@@ -64,11 +64,14 @@ fun InternetStrategiesPackSection(
     onOpenFolio: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val internetFoliosByEngine = remember(folios) {
-        folios.filter { it.engineId in 101..108 }.groupBy { it.engineId }
+    val internetEngineIds = remember {
+        InternetStrategiesEngine.allStrategies.map { it.engineId }.toSet()
     }
-    val totalLiveInternetHits = remember(folios, liveFolioIds) {
-        folios.count { it.engineId in 101..108 && it.signalId in liveFolioIds }
+    val internetFoliosByEngine = remember(folios, internetEngineIds) {
+        folios.filter { it.engineId in internetEngineIds }.groupBy { it.engineId }
+    }
+    val totalLiveInternetHits = remember(folios, liveFolioIds, internetEngineIds) {
+        folios.count { it.engineId in internetEngineIds && it.signalId in liveFolioIds }
     }
 
     Column(
@@ -105,7 +108,7 @@ fun InternetStrategiesPackSection(
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
-                            text = "Estrategias Internet (${InternetStrategiesEngine.allStrategies.size}/8 ACTIVAS)",
+                            text = "Estrategias Internet (${InternetStrategiesEngine.allStrategies.size}/${InternetStrategiesEngine.allStrategies.size} ACTIVAS)",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -631,6 +634,180 @@ fun SimpleAlertExplanationCard(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // Deep Technical Confirmation Card ("¿Por qué salió este aviso? Confirmación técnica exacta")
+            explanation.technicalConfirmation?.let { tech ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("technical_confirmation_card"),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Confirmación técnica exacta: ¿Por qué salió este aviso?",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        // Strategy exact mathematical setup rule
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = CyanContainer.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "Regla que busca la estrategia:",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CyanOnContainer
+                                )
+                                Text(
+                                    text = tech.strategyFormulaRule,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        // Exact confirmation verdict on these closed candles
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = EmeraldContainer.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = tech.confirmationVerdict,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+
+                        // Measured criteria checklist with real indicator numbers
+                        if (tech.criteria.isNotEmpty()) {
+                            Text(
+                                text = "Evidencia medida en estas velas cerradas:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                tech.criteria.forEach { criterion ->
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Icon(
+                                                imageVector = if (criterion.confirmed) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                                                contentDescription = if (criterion.confirmed) "Confirmado" else "Observación",
+                                                tint = if (criterion.confirmed) EmeraldOnContainer else AmberOnContainer,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .size(16.dp)
+                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                Text(
+                                                    text = criterion.label,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = criterion.measuredValue,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Exact curve intersection / crossover proof
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Intersecciones y cruces de curvas (✕):",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = tech.crossoverEvidence,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        // Technical trend diagnosis
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Diagnóstico técnico de la tendencia:",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = tech.trendTechnicalDiagnosis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        // Exact invalidation rule
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = CrimsonContainer.copy(alpha = 0.32f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = tech.invalidationRule,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = CrimsonOnContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
                         }
                     }
                 }

@@ -56,8 +56,11 @@ import kotlinx.coroutines.withContext
 
 import android.content.Context
 import android.util.Log
+import com.example.data.AiAccessSecurityState
+import com.example.data.AiAccountSecurityStore
 import com.example.data.LiveRadarBus
 import com.example.data.ScanCutSummary
+import com.example.data.network.AiSetupRequiredException
 import com.example.data.network.AlertAiConsultantClient
 import com.example.data.network.AlertAiMessage
 import com.example.data.network.InvestmentBoardState
@@ -100,7 +103,8 @@ enum class AppScreen(val label: String) {
     COMPARADOR("Comparador de gráficas"),
     EFECTIVIDAD("Verificador de efectividad"),
     ACTIVO("Ficha de instrumento"),
-    NOTICIAS("Noticias y Tendencias")
+    NOTICIAS("Noticias y Tendencias"),
+    FORMACION("Formación")
 }
 
 enum class AvisosSubTab(val label: String) {
@@ -246,7 +250,9 @@ data class ScalpingUiState(
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
     val themeStyle: AppThemeStyle = AppThemeStyle.PASTEL_DIA,
-    val alertAiPanel: AlertAiPanelState = AlertAiPanelState()
+    val alertAiPanel: AlertAiPanelState = AlertAiPanelState(),
+    val aiSecurity: AiAccessSecurityState = AiAccessSecurityState(),
+    val aiSecurityFeedback: String? = null
 ) {
     val activeComparatorCanvas: ComparatorCanvasSlot
         get() = comparatorCanvases.firstOrNull { it.id == activeComparatorCanvasId }
@@ -282,6 +288,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val updateChecker = AppUpdateChecker(application)
     private val investmentClient = InvestmentMarketClient()
     private val alertAiClient = AlertAiConsultantClient(application)
+    private val aiSecurityStore = AiAccountSecurityStore(application)
+    private var aiSessionUnlocked = false
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private var autoScanJob: Job? = null
     private var effectivenessJob: Job? = null
@@ -308,7 +316,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
             backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", true),
             enabledMarketWindows = MarketWindow.fromIds(prefs.getStringSet("enabled_market_windows", null)),
-            themeStyle = AppThemeStyle.fromId(prefs.getString("app_theme_style", AppThemeStyle.PASTEL_DIA.id))
+            themeStyle = AppThemeStyle.fromId(prefs.getString("app_theme_style", AppThemeStyle.PASTEL_DIA.id)),
+            aiSecurity = aiSecurityStore.readState(sessionUnlocked = false)
         )
     )
     val uiState: StateFlow<ScalpingUiState> = _uiState.asStateFlow()
@@ -1318,6 +1327,21 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                         )
                     )
                 }
+            } catch (e: AiSetupRequiredException) {
+                Log.w("ScalpingViewModel", "Alert AI requires personal account link on GitHub APK", e)
+                _uiState.update { state ->
+                    state.copy(
+                        alertAiPanel = state.alertAiPanel.copy(
+                            messages = existingHistory,
+                            isLoading = false,
+                            streamingText = null,
+                            errorMessage = e.localizedMessage
+                                ?: "Conecta tu cuenta personal de Gemini (${AiAccountSecurityStore.DEFAULT_OWNER_EMAIL}) una sola vez para activar la IA en esta APK.",
+                            lastFailedQuestion = cleanQuestion,
+                            needsAccountSetup = true
+                        )
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1329,7 +1353,8 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                             isLoading = false,
                             streamingText = null,
                             errorMessage = e.localizedMessage ?: "No se pudo consultar la IA en este momento.",
-                            lastFailedQuestion = cleanQuestion
+                            lastFailedQuestion = cleanQuestion,
+                            needsAccountSetup = false
                         )
                     )
                 }
@@ -1344,6 +1369,92 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 state.copy(alertAiPanel = AlertAiPanelState(signalId = signalId))
             } else state
         }
+    }
+
+    fun savePersonalGeminiKey(
+        rawKey: String,
+        retryFolio: SignalFolio? = null,
+        retryQuestion: String? = null
+    ) {
+        val result = aiSecurityStore.savePersonalGeminiKey(rawKey)
+        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val msg = result.getOrElse { it.message ?: "No se pudo guardar la clave de tu cuenta Gemini." }
+        _uiState.update { state ->
+            state.copy(
+                aiSecurity = refreshed,
+                aiSecurityFeedback = msg,
+                alertAiPanel = if (result.isSuccess) {
+                    state.alertAiPanel.copy(errorMessage = null, needsAccountSetup = false)
+                } else {
+                    state.alertAiPanel
+                }
+            )
+        }
+        if (result.isSuccess && retryFolio != null && !retryQuestion.isNullOrBlank()) {
+            askAiAboutAlert(retryFolio, retryQuestion)
+        }
+    }
+
+    fun clearPersonalGeminiKey() {
+        aiSecurityStore.clearPersonalGeminiKey()
+        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        _uiState.update { state ->
+            state.copy(
+                aiSecurity = refreshed,
+                aiSecurityFeedback = "Clave personal desvinculada de este celular."
+            )
+        }
+    }
+
+    fun toggleAiPasswordLock(enabled: Boolean) {
+        val result = aiSecurityStore.setPasswordLockEnabled(enabled)
+        if (!enabled) {
+            aiSessionUnlocked = false
+        }
+        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val msg = result.fold(
+            onSuccess = {
+                if (enabled) "Candado de contraseña activado para proteger tu cuenta IA cuando prestes la app."
+                else "Candado desactivado: acceso directo a la IA con tu cuenta personal."
+            },
+            onFailure = { it.message ?: "No se pudo cambiar el candado de contraseña." }
+        )
+        _uiState.update { state ->
+            state.copy(
+                aiSecurity = refreshed,
+                aiSecurityFeedback = msg
+            )
+        }
+    }
+
+    fun updateAiPassword(ownerEmailInput: String, newPassword: String) {
+        val result = aiSecurityStore.setOrUpdatePassword(ownerEmailInput, newPassword)
+        if (result.isSuccess) {
+            // Keep owner's current session unlocked right after setting/updating their password
+            aiSessionUnlocked = true
+        }
+        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val msg = result.getOrElse { it.message ?: "No se pudo actualizar la contraseña." }
+        _uiState.update { state ->
+            state.copy(
+                aiSecurity = refreshed,
+                aiSecurityFeedback = msg
+            )
+        }
+    }
+
+    fun unlockAiSessionWithPassword(candidate: String): Boolean {
+        val ok = aiSecurityStore.verifyPassword(candidate)
+        if (ok) {
+            aiSessionUnlocked = true
+            _uiState.update { state ->
+                state.copy(
+                    aiSecurity = aiSecurityStore.readState(sessionUnlocked = true),
+                    aiSecurityFeedback = "Acceso a la IA desbloqueado para esta sesión."
+                )
+            }
+        }
+        return ok
     }
 
     override fun onCleared() {

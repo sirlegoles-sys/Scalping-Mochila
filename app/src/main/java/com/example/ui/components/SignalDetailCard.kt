@@ -89,7 +89,8 @@ fun SignalDetailCard(
             CandlestickChart(
                 bars = folio.bars,
                 annotation = folio.annotation,
-                takeProfitPrice = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
+                takeProfitPrice = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice },
+                engineId = folio.engineId
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

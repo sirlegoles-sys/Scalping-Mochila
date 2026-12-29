@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
@@ -91,6 +92,18 @@ fun MasScreen(
                 testTag = "mas_noticias"
             ) {
                 onNavigate(AppScreen.NOTICIAS)
+            }
+        }
+        item {
+            MenuLinkRow(
+                icon = Icons.Rounded.School,
+                iconBg = Color(0xFFE0E7FF),
+                iconTint = Color(0xFF4F46E5),
+                title = "Formación y Diccionario",
+                subtitle = "Todas las estrategias explicadas fácil, guía gráfica de indicadores y glosario",
+                testTag = "mas_formacion"
+            ) {
+                onNavigate(AppScreen.FORMACION)
             }
         }
         item {
@@ -160,8 +173,8 @@ fun MasScreen(
                 icon = Icons.Rounded.AutoAwesome,
                 iconBg = Color(0xFFFCE6F2),
                 iconTint = Color(0xFFC23C7E),
-                title = "Estrategias (17 + 8 Internet activas)",
-                subtitle = "Apertura % (#17), Intradía, Volatilidad zigzag, Divergencia, Noticias y Colombia"
+                title = "Estrategias (17 + 9 Internet activas)",
+                subtitle = "Apertura % (#17), Pivotes INT-09, Intradía, Volatilidad zigzag, Divergencia y Noticias"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }

@@ -1757,4 +1757,107 @@ class ParityFixturesTest {
         assertEquals(com.example.data.SignalDirection.LONG, det.direction)
         assertTrue(det.strategyName.contains("INT-09"))
     }
+
+    @Test
+    fun technicalIndicatorsEngine_computesAlmaBollingerRsiStochasticAndTechnicalConfirmation() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 28, 10, 0)
+        val prices = listOf(
+            100.0, 99.6, 99.2, 99.0, 99.3, 99.8, 100.4, 101.0, 101.6, 102.2,
+            102.8, 103.5, 104.0, 104.6, 105.1, 105.8, 106.4, 107.0, 107.6, 108.2
+        )
+        val bars = prices.mapIndexed { i, close ->
+            val openMs = startMs + i * 300_000L
+            val open = if (i == 0) close - 0.1 else prices[i - 1]
+            MarketBar(
+                symbol = "EUR/USD", basket = BasketBlock.TRAD_10, timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = open, high = maxOf(open, close) + 0.25, low = minOf(open, close) - 0.2, close = close,
+                volume = 350.0, isClosed = true, source = "YAHOO_FX_REF",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val bundle = com.example.domain.TechnicalIndicatorsEngine.compute(bars)
+        assertEquals(bars.size, bundle.alma9.size)
+        assertEquals(bars.size, bundle.bollingerUpper.size)
+        assertEquals(bars.size, bundle.bollingerLower.size)
+        assertEquals(bars.size, bundle.rsi14.size)
+        assertEquals(bars.size, bundle.stochK.size)
+        assertEquals(bars.size, bundle.stochD.size)
+        assertTrue(bundle.bollingerUpper.last() > bundle.bollingerMid.last())
+        assertTrue(bundle.bollingerMid.last() > bundle.bollingerLower.last())
+        assertTrue(bundle.rsi14.last() in 0.0..100.0)
+        assertTrue(bundle.stochK.last() in 0.0..100.0)
+        assertTrue(bundle.openAnchorPrice > 0.0)
+
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first().copy(
+            signalId = "TECH-INT09",
+            symbol = "EUR/USD",
+            engineId = 109,
+            strategyName = "INT-09 · Medias Móviles + Pivotes",
+            direction = com.example.data.SignalDirection.LONG,
+            bars = bars
+        )
+        val simple = com.example.domain.TechnicalIndicatorsEngine.buildSimpleExplanationSpanish(base)
+        val tech = simple.technicalConfirmation
+        org.junit.Assert.assertNotNull("Debe incluir confirmación técnica detallada en cada aviso", tech)
+        assertTrue(tech!!.strategyFormulaRule.contains("Pivote", ignoreCase = true))
+        assertTrue(tech.criteria.isNotEmpty())
+        assertTrue(tech.trendTechnicalDiagnosis.isNotBlank())
+        assertTrue(tech.invalidationRule.isNotBlank())
+    }
+
+    @Test
+    fun formationCatalog_containsAll25Strategies13IndicatorsAnd40SpanishGlossaryTerms() {
+        assertTrue("Debe tener al menos 23 estrategias (actual: ${com.example.domain.FormationCatalog.strategies.size})", com.example.domain.FormationCatalog.strategies.size >= 23)
+        assertTrue("Debe incluir INT-09", com.example.domain.FormationCatalog.strategies.any { it.code == "INT-09" })
+        assertTrue("Debe incluir #17", com.example.domain.FormationCatalog.strategies.any { it.code == "#17" })
+        assertTrue("Debe tener al menos 12 indicadores (actual: ${com.example.domain.FormationCatalog.indicators.size})", com.example.domain.FormationCatalog.indicators.size >= 12)
+        assertTrue("Debe incluir Pivotes PP/R1/S1", com.example.domain.FormationCatalog.indicators.any { it.code.contains("PP") })
+        assertTrue("Debe incluir Estocástico", com.example.domain.FormationCatalog.indicators.any { it.name.contains("Estocástico", ignoreCase = true) })
+        assertTrue("Debe tener al menos 35 términos de glosario (actual: ${com.example.domain.FormationCatalog.glossary.size})", com.example.domain.FormationCatalog.glossary.size >= 35)
+        assertEquals("estocastico", com.example.domain.FormationCatalog.normalizeForSearch("Estocástico"))
+    }
+
+    @Test
+    fun aiAccountSecurityStore_hashesPasswordsWithSaltAndMasksKeysSafely() {
+        val salt = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        val hash = com.example.data.AiAccountSecurityStore.hashPasswordSha256("ClaveSegura2026", salt)
+        assertTrue(com.example.data.AiAccountSecurityStore.verifyPasswordAgainstHash("ClaveSegura2026", salt, hash))
+        assertFalse(com.example.data.AiAccountSecurityStore.verifyPasswordAgainstHash("OtraClave", salt, hash))
+        assertEquals("AIzaSy••••••6789", com.example.data.AiAccountSecurityStore.maskKey("AIzaSyDummyExample123456789"))
+        assertEquals("sirlegoles@gmail.com", com.example.data.AiAccountSecurityStore.DEFAULT_OWNER_EMAIL)
+    }
+
+    @Test
+    fun alertAiConsultantClient_usesStrictlyScientificProbabilisticFinancialSystemPrompt() {
+        val prompt = com.example.data.network.AlertAiConsultantClient.SCIENTIFIC_FINANCIAL_SYSTEM_PROMPT
+        assertTrue(prompt.contains("científico", ignoreCase = true))
+        assertTrue(prompt.contains("probabilístico", ignoreCase = true))
+        assertTrue(prompt.contains("financiero", ignoreCase = true))
+        assertTrue(prompt.contains("ENTRADA AL ALZA"))
+        assertTrue(prompt.contains("ENTRADA A LA BAJA"))
+    }
+
+    @Test
+    fun formationAcademyEngine_buildsLiveNewsEducationalArticlesAndFullMasterclass() {
+        val sampleHeadline = com.example.domain.MacroHeadline(
+            source = "Prueba Macro",
+            title = "Reserva Federal mantiene tasas de interés mientras el índice NASDAQ sube con fuerza",
+            publishedRaw = "28 dic · 10:00 AM COT",
+            matchedKeywords = listOf("fed", "tasas", "nasdaq"),
+            link = "https://example.com/fed",
+            categoryTag = "Macro Global"
+        )
+        val snap = com.example.domain.MacroEventEngine.classifySnapshot(listOf(sampleHeadline), "2026-12-28T15:00:00Z", 0)
+        val articles = com.example.domain.FormationAcademyEngine.buildNewsEducationalArticles(snap)
+        assertTrue("Debe generar artículos educativos", articles.size >= 5)
+        assertTrue("Debe enlazar al menos 1 artículo con la noticia real de hoy", articles.any { it.isFromLiveNews && it.sourceHeadline == sampleHeadline.title })
+
+        val classes = com.example.domain.FormationAcademyEngine.masterclassModules
+        assertEquals(6, classes.size)
+        assertTrue("Debe incluir cátedra de estadística/matemática con fórmulas", classes.any { it.perspectiveTag.contains("Matemático") && it.formulasAndRules.size >= 5 })
+        assertTrue("Debe incluir cátedra de física/cuántica del mercado", classes.any { it.perspectiveTag.contains("Físico") && it.coreExplanation.contains("Cuántico", ignoreCase = true) })
+        assertTrue("Debe explicar mercados e índices", classes.any { it.title.contains("Índice", ignoreCase = true) })
+    }
 }

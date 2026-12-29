@@ -54,6 +54,9 @@ private val VwapViolet = Color(0xFF9333EA)
 private val TrendlineTeal = Color(0xFF0EA5E9)
 private val Ema50Magenta = Color(0xFFEC4899)
 private val PivotGold = Color(0xFFD97706)
+private val AlmaIndigo = Color(0xFF6366F1)
+private val BollingerSlate = Color(0xFF0284C7)
+private val OpenAnchorGray = Color(0xFF475569)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,18 +65,26 @@ fun CandlestickChart(
     annotation: ChartAnnotation,
     modifier: Modifier = Modifier,
     takeProfitPrice: Double? = null,
-    assetTitleOverride: String? = null
+    assetTitleOverride: String? = null,
+    engineId: Int = 0
 ) {
     if (bars.isEmpty()) return
 
+    val isProtectedNoOscillatorMotor = engineId == 5 || engineId == 6
     var selectedBarIndex by remember(bars) { mutableStateOf<Int?>(null) }
-    var showEma9 by remember { mutableStateOf(true) }
-    var showEma20 by remember { mutableStateOf(true) }
-    var showEma50 by remember { mutableStateOf(true) }
-    var showVwap by remember { mutableStateOf(true) }
-    var showPivots by remember { mutableStateOf(false) }
-    var showTrendlines by remember { mutableStateOf(true) }
-    var showCrossovers by remember { mutableStateOf(true) }
+    var showEma9 by remember(engineId) { mutableStateOf(engineId != 109) }
+    var showEma20 by remember(engineId) { mutableStateOf(true) }
+    var showEma50 by remember(engineId) { mutableStateOf(true) }
+    var showAlma9 by remember(engineId) { mutableStateOf(engineId == 12) }
+    var showVwap by remember(engineId) { mutableStateOf(engineId != 109) }
+    var showPivots by remember(engineId) { mutableStateOf(engineId == 109) }
+    var showBollinger by remember(engineId) { mutableStateOf(engineId == 103) }
+    var showOpenAnchor by remember(engineId) { mutableStateOf(engineId == 17) }
+    var showTrendlines by remember(engineId) { mutableStateOf(true) }
+    var showCrossovers by remember(engineId) { mutableStateOf(true) }
+    var showOscillators by remember(engineId) {
+        mutableStateOf(!isProtectedNoOscillatorMotor && engineId in setOf(101, 104, 106, 108))
+    }
 
     val indicators = remember(bars) { TechnicalIndicatorsEngine.compute(bars) }
     val assetLabel = assetTitleOverride ?: InstrumentCatalog.shortFullName(bars.first().symbol)
@@ -84,7 +95,9 @@ fun CandlestickChart(
         annotation.floorPrice.takeIf { it > 0.0 },
         annotation.entryRefPrice.takeIf { it > 0.0 },
         takeProfitPrice?.takeIf { it > 0.0 },
-        if (showPivots) indicators.pivots?.s1 else null
+        if (showPivots) indicators.pivots?.s1 else null,
+        if (showBollinger) indicators.bollingerLower.minOrNull() else null,
+        if (showOpenAnchor && indicators.openAnchorPrice > 0.0) indicators.openAnchorPrice else null
     ).min()
     val maxPrice = listOfNotNull(
         bars.maxOf { it.high },
@@ -92,7 +105,9 @@ fun CandlestickChart(
         annotation.ceilingPrice.takeIf { it > 0.0 },
         annotation.entryRefPrice.takeIf { it > 0.0 },
         takeProfitPrice?.takeIf { it > 0.0 },
-        if (showPivots) indicators.pivots?.r1 else null
+        if (showPivots) indicators.pivots?.r1 else null,
+        if (showBollinger) indicators.bollingerUpper.maxOrNull() else null,
+        if (showOpenAnchor && indicators.openAnchorPrice > 0.0) indicators.openAnchorPrice else null
     ).max()
     val priceRange = (maxPrice - minPrice).takeIf { it > 0.0 } ?: 1.0
     val padMin = minPrice - priceRange * 0.09
@@ -119,11 +134,12 @@ fun CandlestickChart(
     val inspectedEma9 = indicators.ema9.getOrNull(inspectedIdx)
     val inspectedEma20 = indicators.ema20.getOrNull(inspectedIdx)
     val inspectedEma50 = indicators.ema50.getOrNull(inspectedIdx)
+    val inspectedAlma9 = indicators.alma9.getOrNull(inspectedIdx)
     val inspectedVwap = indicators.vwap.getOrNull(inspectedIdx)
     val lastCross = indicators.crossovers.lastOrNull()
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Granular indicator curve & crossover toggles right above the chart
+        // Complete indicator curve, crossover & oscillator toggles right above the chart
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -144,6 +160,11 @@ fun CandlestickChart(
                 label = { Text("EMA 50", style = MaterialTheme.typography.labelSmall) }
             )
             FilterChip(
+                selected = showAlma9,
+                onClick = { showAlma9 = !showAlma9 },
+                label = { Text("ALMA 9", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
                 selected = showVwap,
                 onClick = { showVwap = !showVwap },
                 label = { Text("VWAP", style = MaterialTheme.typography.labelSmall) }
@@ -151,7 +172,17 @@ fun CandlestickChart(
             FilterChip(
                 selected = showPivots,
                 onClick = { showPivots = !showPivots },
-                label = { Text("Pivotes PP", style = MaterialTheme.typography.labelSmall) }
+                label = { Text("Pivotes PP/R1/S1", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showBollinger,
+                onClick = { showBollinger = !showBollinger },
+                label = { Text("Bollinger BB", style = MaterialTheme.typography.labelSmall) }
+            )
+            FilterChip(
+                selected = showOpenAnchor,
+                onClick = { showOpenAnchor = !showOpenAnchor },
+                label = { Text("Apertura %", style = MaterialTheme.typography.labelSmall) }
             )
             FilterChip(
                 selected = showTrendlines,
@@ -163,9 +194,16 @@ fun CandlestickChart(
                 onClick = { showCrossovers = !showCrossovers },
                 label = { Text("Cruces ✕ (${indicators.crossovers.size})", style = MaterialTheme.typography.labelSmall) }
             )
+            if (!isProtectedNoOscillatorMotor) {
+                FilterChip(
+                    selected = showOscillators,
+                    onClick = { showOscillators = !showOscillators },
+                    label = { Text("RSI / Estoc. / MACD", style = MaterialTheme.typography.labelSmall) }
+                )
+            }
         }
 
-        // Interactive OHLCV + Indicator + Latest Crossover readout strip
+        // Interactive OHLCV + Indicator + Pivots + Latest Crossover readout strip
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
             shape = RoundedCornerShape(10.dp),
@@ -197,11 +235,39 @@ fun CandlestickChart(
                 if (showEma50) inspectedEma50?.let {
                     Text("EMA50 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = Ema50Magenta)
                 }
+                if (showAlma9) inspectedAlma9?.let {
+                    Text("ALMA9 ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = AlmaIndigo)
+                }
                 if (showVwap) inspectedVwap?.let {
                     Text("VWAP ${fmtPrice(it)}", style = MaterialTheme.typography.labelSmall, color = VwapViolet)
                 }
+                if (showPivots) indicators.pivots?.let { pv ->
+                    Text(
+                        text = "PP ${fmtPrice(pv.pp)} · R1 ${fmtPrice(pv.r1)} · S1 ${fmtPrice(pv.s1)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = PivotGold
+                    )
+                }
+                if (showBollinger) {
+                    val bu = indicators.bollingerUpper.getOrNull(inspectedIdx)
+                    val bl = indicators.bollingerLower.getOrNull(inspectedIdx)
+                    if (bu != null && bl != null) {
+                        Text(
+                            text = "BB ${fmtPrice(bl)}–${fmtPrice(bu)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BollingerSlate
+                        )
+                    }
+                }
+                if (showOpenAnchor && indicators.openAnchorPrice > 0.0) {
+                    Text(
+                        text = "Aper ${fmtPrice(indicators.openAnchorPrice)} (${"%+.2f".format(Locale.US, indicators.openChangePct)}%)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OpenAnchorGray
+                    )
+                }
                 Text(
-                    text = "ADX ${"%.0f".format(Locale.US, indicators.adx14)}",
+                    text = "ADX ${"%.0f".format(Locale.US, indicators.adx14)} · R² ${"%.2f".format(Locale.US, indicators.regressionRSquared)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -218,7 +284,7 @@ fun CandlestickChart(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(244.dp)
                 .background(chartBg, RoundedCornerShape(14.dp))
                 .border(1.dp, chartBorder, RoundedCornerShape(14.dp))
                 .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
@@ -226,7 +292,7 @@ fun CandlestickChart(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp)
+                    .height(224.dp)
                     .padding(end = 56.dp)
                     .pointerInput(bars) {
                         detectTapGestures { offset ->
@@ -267,14 +333,32 @@ fun CandlestickChart(
 
                 val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 
-                // Standard Pivot Points (PP, R1, S1) when enabled
+                // Standard Pivot Points (PP, R1, S1, R2, S2) when enabled (auto ON for INT-09!)
                 if (showPivots) {
                     indicators.pivots?.let { pv ->
-                        val pvDash = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
-                        drawLine(PivotGold.copy(alpha = 0.85f), Offset(0f, yForPrice(pv.pp)), Offset(w, yForPrice(pv.pp)), strokeWidth = 1.9f, pathEffect = pvDash)
-                        drawLine(CrimsonBlocked.copy(alpha = 0.55f), Offset(0f, yForPrice(pv.r1)), Offset(w, yForPrice(pv.r1)), strokeWidth = 1.4f, pathEffect = pvDash)
-                        drawLine(EmeraldPrimary.copy(alpha = 0.55f), Offset(0f, yForPrice(pv.s1)), Offset(w, yForPrice(pv.s1)), strokeWidth = 1.4f, pathEffect = pvDash)
+                        val pvDash = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                        drawLine(PivotGold.copy(alpha = 0.92f), Offset(0f, yForPrice(pv.pp)), Offset(w, yForPrice(pv.pp)), strokeWidth = 2.4f, pathEffect = pvDash)
+                        drawLine(CrimsonBlocked.copy(alpha = 0.70f), Offset(0f, yForPrice(pv.r1)), Offset(w, yForPrice(pv.r1)), strokeWidth = 1.8f, pathEffect = pvDash)
+                        drawLine(EmeraldPrimary.copy(alpha = 0.70f), Offset(0f, yForPrice(pv.s1)), Offset(w, yForPrice(pv.s1)), strokeWidth = 1.8f, pathEffect = pvDash)
+                        if (pv.r2 in padMin..padMax) {
+                            drawLine(CrimsonBlocked.copy(alpha = 0.38f), Offset(0f, yForPrice(pv.r2)), Offset(w, yForPrice(pv.r2)), strokeWidth = 1.2f, pathEffect = pvDash)
+                        }
+                        if (pv.s2 in padMin..padMax) {
+                            drawLine(EmeraldPrimary.copy(alpha = 0.38f), Offset(0f, yForPrice(pv.s2)), Offset(w, yForPrice(pv.s2)), strokeWidth = 1.2f, pathEffect = pvDash)
+                        }
                     }
+                }
+
+                // Opening Price Horizontal Anchor (Motor #17 / daily opening reference)
+                if (showOpenAnchor && indicators.openAnchorPrice > 0.0) {
+                    val yOpen = yForPrice(indicators.openAnchorPrice)
+                    drawLine(
+                        color = OpenAnchorGray.copy(alpha = 0.8f),
+                        start = Offset(0f, yOpen),
+                        end = Offset(w, yOpen),
+                        strokeWidth = 2f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 6f), 0f)
+                    )
                 }
 
                 if (annotation.ceilingPrice > 0.0) {
@@ -367,7 +451,7 @@ fun CandlestickChart(
                     )
                 }
 
-                // Real Technical Indicator Curves (EMA 9, EMA 20, EMA 50, VWAP)
+                // Real Technical Indicator Curves (EMA 9, EMA 20, EMA 50, ALMA 9 + EMA 13, VWAP, Bollinger BB)
                 if (bars.size >= 3) {
                     fun drawSeries(values: List<Double>, color: Color, strokeWidth: Float, dashed: Boolean = false) {
                         if (values.size != bars.size) return
@@ -386,9 +470,20 @@ fun CandlestickChart(
                             )
                         )
                     }
+                    if (showBollinger) {
+                        drawSeries(indicators.bollingerUpper, BollingerSlate.copy(alpha = 0.78f), 1.8f, dashed = true)
+                        drawSeries(indicators.bollingerMid, BollingerSlate.copy(alpha = 0.45f), 1.3f, dashed = true)
+                        drawSeries(indicators.bollingerLower, BollingerSlate.copy(alpha = 0.78f), 1.8f, dashed = true)
+                    }
                     if (showEma9) drawSeries(indicators.ema9, CyanLab, 2.8f)
                     if (showEma20) drawSeries(indicators.ema20, AmberWarning, 2.5f)
                     if (showEma50) drawSeries(indicators.ema50, Ema50Magenta, 2.4f)
+                    if (showAlma9) {
+                        drawSeries(indicators.alma9, AlmaIndigo, 2.8f)
+                        if (engineId == 12 && indicators.ema13.size == bars.size) {
+                            drawSeries(indicators.ema13, AmberWarning.copy(alpha = 0.85f), 2.0f, dashed = true)
+                        }
+                    }
                     if (showVwap) drawSeries(indicators.vwap, VwapViolet, 2.4f, dashed = true)
                 }
 
@@ -497,6 +592,15 @@ fun CandlestickChart(
             }
         }
 
+        // Synchronized Oscillators Sub-Chart (RSI 14 + Estocástico %K/%D + MACD Histogram)
+        if (showOscillators && !isProtectedNoOscillatorMotor && indicators.rsi14.size == bars.size) {
+            OscillatorsSubChart(
+                indicators = indicators,
+                barCount = bars.size,
+                selectedIndex = selectedBarIndex
+            )
+        }
+
         // Colombia time (COT) X-axis strip below candlesticks
         val firstCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars.first().closeTimeUtc)
         val midCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[bars.size / 2].closeTimeUtc)
@@ -512,7 +616,7 @@ fun CandlestickChart(
             Text(lastCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
 
-        // Wrapped numeric legend including EMA9, EMA20, EMA50, VWAP, Pivotes, Cruces ✕, and Punto Aviso
+        // Wrapped numeric legend including ALL active indicator curves, Pivotes, Cruces ✕, and Punto Aviso
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -530,8 +634,11 @@ fun CandlestickChart(
             if (showEma9) LegendItem("EMA 9", CyanLab)
             if (showEma20) LegendItem("EMA 20", AmberWarning)
             if (showEma50) LegendItem("EMA 50", Ema50Magenta)
+            if (showAlma9) LegendItem("ALMA 9", AlmaIndigo)
             if (showVwap) LegendItem("VWAP", VwapViolet)
-            if (showPivots) LegendItem("Pivote PP", PivotGold)
+            if (showPivots) LegendItem("Pivotes PP/R1/S1", PivotGold)
+            if (showBollinger) LegendItem("Bollinger BB", BollingerSlate)
+            if (showOpenAnchor) LegendItem("Apertura %", OpenAnchorGray)
             if (showCrossovers) LegendItem("✕ Cruce curvas", EmeraldPrimary)
             if (showTrendlines) LegendItem("Tendencia exacta", EmeraldPrimary)
         }
@@ -540,6 +647,151 @@ fun CandlestickChart(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/**
+ * Synchronized Oscillators Sub-Panel (RSI 14, Stochastic %K/%D, and MACD histogram) rendered
+ * directly below price/candlestick charts when activated.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun OscillatorsSubChart(
+    indicators: com.example.domain.IndicatorBundle,
+    barCount: Int,
+    selectedIndex: Int? = null,
+    modifier: Modifier = Modifier
+) {
+    if (barCount < 3 || indicators.rsi14.size != barCount) return
+    val idx = (selectedIndex ?: (barCount - 1)).coerceIn(0, barCount - 1)
+    val rsiVal = indicators.rsi14.getOrNull(idx) ?: 50.0
+    val stochKVal = indicators.stochK.getOrNull(idx) ?: 50.0
+    val stochDVal = indicators.stochD.getOrNull(idx) ?: 50.0
+    val macdHistVal = indicators.macdHist.getOrNull(idx) ?: 0.0
+    val maxAbsMacd = indicators.macdHist.maxOfOrNull { kotlin.math.abs(it) }?.takeIf { it > 0.0 } ?: 1.0
+
+    val chartBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val chartBorder = MaterialTheme.colorScheme.outlineVariant
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "Osciladores:",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "RSI(14) ${"%.1f".format(Locale.US, rsiVal)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = VwapViolet
+            )
+            Text(
+                text = "Estoc. %K ${"%.0f".format(Locale.US, stochKVal)} / %D ${"%.0f".format(Locale.US, stochDVal)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = CyanLab
+            )
+            Text(
+                text = "MACD Hist ${"%+.4f".format(Locale.US, macdHistVal)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (macdHistVal >= 0.0) EmeraldPrimary else CrimsonBlocked
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .background(chartBg, RoundedCornerShape(12.dp))
+                .border(1.dp, chartBorder, RoundedCornerShape(12.dp))
+                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .padding(end = 42.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val stepX = w / barCount.toFloat()
+                fun xC(i: Int): Float = stepX * (i + 0.5f)
+                fun yPct(v: Double): Float = ((100.0 - v.coerceIn(0.0, 100.0)) / 100.0).toFloat() * h
+
+                val guideDash = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                // 70 (overbought), 50 (mid), 30 (oversold) guides
+                drawLine(CrimsonBlocked.copy(alpha = 0.45f), Offset(0f, yPct(70.0)), Offset(w, yPct(70.0)), 1.2f, pathEffect = guideDash)
+                drawLine(chartBorder.copy(alpha = 0.6f), Offset(0f, yPct(50.0)), Offset(w, yPct(50.0)), 1.0f)
+                drawLine(EmeraldPrimary.copy(alpha = 0.45f), Offset(0f, yPct(30.0)), Offset(w, yPct(30.0)), 1.2f, pathEffect = guideDash)
+
+                // MACD Histogram subtle center bars around 50-line
+                if (indicators.macdHist.size == barCount) {
+                    val midY = h * 0.5f
+                    val barW = (stepX * 0.45f).coerceAtLeast(3f)
+                    indicators.macdHist.forEachIndexed { i, mv ->
+                        val normH = ((mv / maxAbsMacd).toFloat().coerceIn(-1f, 1f)) * (h * 0.36f)
+                        val barColor = if (mv >= 0.0) EmeraldPrimary.copy(alpha = 0.32f) else CrimsonBlocked.copy(alpha = 0.32f)
+                        val top = if (normH >= 0f) midY - normH else midY
+                        drawRect(
+                            color = barColor,
+                            topLeft = Offset(xC(i) - barW / 2f, top),
+                            size = Size(barW, kotlin.math.abs(normH).coerceAtLeast(2f))
+                        )
+                    }
+                }
+
+                // Stochastic %K (Cyan) & %D (Amber dashed)
+                if (indicators.stochK.size == barCount && indicators.stochD.size == barCount) {
+                    val kPath = Path()
+                    val dPath = Path()
+                    for (i in 0 until barCount) {
+                        val x = xC(i)
+                        val yk = yPct(indicators.stochK[i])
+                        val yd = yPct(indicators.stochD[i])
+                        if (i == 0) {
+                            kPath.moveTo(x, yk)
+                            dPath.moveTo(x, yd)
+                        } else {
+                            kPath.lineTo(x, yk)
+                            dPath.lineTo(x, yd)
+                        }
+                    }
+                    drawPath(kPath, CyanLab, style = Stroke(width = 2.0f, cap = StrokeCap.Round))
+                    drawPath(dPath, AmberWarning, style = Stroke(width = 1.6f, cap = StrokeCap.Round, pathEffect = guideDash))
+                }
+
+                // RSI 14 (Violet prominent)
+                val rsiPath = Path()
+                indicators.rsi14.forEachIndexed { i, rv ->
+                    val x = xC(i)
+                    val y = yPct(rv)
+                    if (i == 0) rsiPath.moveTo(x, y) else rsiPath.lineTo(x, y)
+                }
+                drawPath(rsiPath, VwapViolet, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
+
+                selectedIndex?.let { sel ->
+                    if (sel in 0 until barCount) {
+                        val cx = xC(sel)
+                        drawLine(Color.Gray.copy(alpha = 0.65f), Offset(cx, 0f), Offset(cx, h), 1.4f)
+                        drawCircle(VwapViolet, 4.5f, Offset(cx, yPct(indicators.rsi14[sel])))
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text("70", style = MaterialTheme.typography.labelSmall, color = CrimsonBlocked)
+                Text("50", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("30", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+            }
+        }
     }
 }
 

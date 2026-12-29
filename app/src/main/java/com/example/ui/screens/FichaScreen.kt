@@ -74,6 +74,9 @@ fun FichaScreen(
     onCompareDivergenceGroup: (com.example.data.SignalFolio) -> Unit = {},
     onAskAi: (com.example.data.SignalFolio, String) -> Unit = { _, _ -> },
     onClearAiChat: (String) -> Unit = {},
+    onSavePersonalGeminiKey: (String, com.example.data.SignalFolio?, String?) -> Unit = { _, _, _ -> },
+    onUnlockAiPassword: (String) -> Boolean = { true },
+    onOpenAiSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val folio = state.selectedFolio
@@ -274,14 +277,18 @@ fun FichaScreen(
             SimpleAlertExplanationCard(folio = folio)
         }
 
-        // In-App Gemini AI Consultant right beneath every alert (ratification + suggested questions + chat)
+        // In-App Scientific/Probabilistic/Financial Gemini AI Consultant right beneath every alert
         item {
             AlertAiConsultantCard(
                 folio = folio,
                 aiState = state.alertAiPanel,
+                aiSecurity = state.aiSecurity,
                 initiallyExpanded = true,
                 onAskQuestion = onAskAi,
-                onClearChat = onClearAiChat
+                onClearChat = onClearAiChat,
+                onSavePersonalGeminiKey = onSavePersonalGeminiKey,
+                onUnlockWithPassword = onUnlockAiPassword,
+                onOpenAiSettings = onOpenAiSettings
             )
         }
 

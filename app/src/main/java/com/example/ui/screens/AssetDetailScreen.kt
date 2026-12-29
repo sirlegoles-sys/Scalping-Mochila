@@ -82,6 +82,8 @@ private val AssetVwapColor = Color(0xFF9333EA)
 private val AssetAtrBandColor = Color(0xFF64748B)
 private val AssetEma50Color = Color(0xFFEC4899)
 private val AssetPivotGold = Color(0xFFD97706)
+private val AssetAlmaIndigo = Color(0xFF6366F1)
+private val AssetBollingerSlate = Color(0xFF0284C7)
 
 /**
  * Universal Live Asset Ficha ("Ficha de Instrumento"):
@@ -127,11 +129,14 @@ fun AssetDetailScreen(
     var showEma9 by remember { mutableStateOf(true) }
     var showEma20 by remember { mutableStateOf(true) }
     var showEma50 by remember { mutableStateOf(true) }
+    var showAlma9 by remember { mutableStateOf(false) }
     var showVwap by remember { mutableStateOf(true) }
-    var showPivots by remember { mutableStateOf(false) }
+    var showPivots by remember { mutableStateOf(true) }
+    var showBollinger by remember { mutableStateOf(false) }
     var showTrendline by remember { mutableStateOf(true) }
     var showAtrBands by remember { mutableStateOf(false) }
     var showCrossovers by remember { mutableStateOf(true) }
+    var showOscillators by remember { mutableStateOf(false) }
 
     val openPrice = trend?.openAnchorPrice ?: bars.firstOrNull()?.open ?: 0.0
     val latestPrice = bars.lastOrNull()?.close ?: trend?.livePrice ?: 0.0
@@ -245,6 +250,11 @@ fun AssetDetailScreen(
                                 label = { Text("EMA 50", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
+                                selected = showAlma9,
+                                onClick = { showAlma9 = !showAlma9 },
+                                label = { Text("ALMA 9", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
                                 selected = showVwap,
                                 onClick = { showVwap = !showVwap },
                                 label = { Text("VWAP", style = MaterialTheme.typography.labelSmall) }
@@ -252,7 +262,12 @@ fun AssetDetailScreen(
                             FilterChip(
                                 selected = showPivots,
                                 onClick = { showPivots = !showPivots },
-                                label = { Text("Pivotes PP", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("Pivotes PP/R1/S1", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = showBollinger,
+                                onClick = { showBollinger = !showBollinger },
+                                label = { Text("Bollinger BB", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
                                 selected = showTrendline,
@@ -269,6 +284,11 @@ fun AssetDetailScreen(
                                 onClick = { showCrossovers = !showCrossovers },
                                 label = { Text("Cruces ✕ (${indicators.crossovers.size})", style = MaterialTheme.typography.labelSmall) }
                             )
+                            FilterChip(
+                                selected = showOscillators,
+                                onClick = { showOscillators = !showOscillators },
+                                label = { Text("RSI / Estoc. / MACD", style = MaterialTheme.typography.labelSmall) }
+                            )
                         }
 
                         AssetLiveCurveCanvas(
@@ -282,11 +302,14 @@ fun AssetDetailScreen(
                             showEma9 = showEma9,
                             showEma20 = showEma20,
                             showEma50 = showEma50,
+                            showAlma9 = showAlma9,
                             showVwap = showVwap,
                             showPivots = showPivots,
+                            showBollinger = showBollinger,
                             showTrendline = showTrendline,
                             showAtrBands = showAtrBands,
-                            showCrossovers = showCrossovers
+                            showCrossovers = showCrossovers,
+                            showOscillators = showOscillators
                         )
 
                         val (firstCot, midCot, lastCot) = remember(bars) {
@@ -550,11 +573,14 @@ private fun AssetLiveCurveCanvas(
     showEma9: Boolean,
     showEma20: Boolean,
     showEma50: Boolean,
+    showAlma9: Boolean,
     showVwap: Boolean,
     showPivots: Boolean,
+    showBollinger: Boolean,
     showTrendline: Boolean,
     showAtrBands: Boolean,
-    showCrossovers: Boolean
+    showCrossovers: Boolean,
+    showOscillators: Boolean
 ) {
     var selectedIdx by remember(bars) { mutableStateOf<Int?>(null) }
     fun fmt(v: Double) = "%.${decimals}f".format(Locale.US, v)
@@ -562,9 +588,13 @@ private fun AssetLiveCurveCanvas(
     val pivotVals = if (showPivots) {
         indicators.pivots?.let { listOf(it.s1, it.pp, it.r1) }.orEmpty()
     } else emptyList()
+    val bbVals = if (showBollinger) {
+        indicators.bollingerUpper + indicators.bollingerLower
+    } else emptyList()
     val allY = bars.flatMap { listOf(it.high, it.low) } +
         listOf(openPrice, floorPrice, ceilingPrice).filter { it > 0.0 } +
         pivotVals +
+        bbVals +
         (if (showAtrBands) indicators.upperAtrBand + indicators.lowerAtrBand else emptyList())
     val minY = allY.minOrNull() ?: 0.0
     val maxY = allY.maxOrNull() ?: 1.0
@@ -611,8 +641,18 @@ private fun AssetLiveCurveCanvas(
                 if (showEma50) indicators.ema50.getOrNull(idx)?.let {
                     Text("EMA50 ${fmt(it)}", style = MaterialTheme.typography.labelSmall, color = AssetEma50Color)
                 }
+                if (showAlma9) indicators.alma9.getOrNull(idx)?.let {
+                    Text("ALMA9 ${fmt(it)}", style = MaterialTheme.typography.labelSmall, color = AssetAlmaIndigo)
+                }
                 if (showVwap) indicators.vwap.getOrNull(idx)?.let {
                     Text("VWAP ${fmt(it)}", style = MaterialTheme.typography.labelSmall, color = AssetVwapColor)
+                }
+                if (showPivots) indicators.pivots?.let { pv ->
+                    Text(
+                        text = "PP ${fmt(pv.pp)} · R1 ${fmt(pv.r1)} · S1 ${fmt(pv.s1)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = AssetPivotGold
+                    )
                 }
                 if (showCrossovers && lastCross != null) {
                     Text(
@@ -734,9 +774,15 @@ private fun AssetLiveCurveCanvas(
                             )
                         )
                     }
+                    if (showBollinger) {
+                        drawLineSeries(indicators.bollingerUpper, AssetBollingerSlate.copy(alpha = 0.78f), 1.8f, dashed = true)
+                        drawLineSeries(indicators.bollingerMid, AssetBollingerSlate.copy(alpha = 0.45f), 1.3f, dashed = true)
+                        drawLineSeries(indicators.bollingerLower, AssetBollingerSlate.copy(alpha = 0.78f), 1.8f, dashed = true)
+                    }
                     if (showEma9) drawLineSeries(indicators.ema9, EmeraldPrimary, 2.5f)
                     if (showEma20) drawLineSeries(indicators.ema20, AmberWarning, 2.4f)
                     if (showEma50) drawLineSeries(indicators.ema50, AssetEma50Color, 2.3f)
+                    if (showAlma9) drawLineSeries(indicators.alma9, AssetAlmaIndigo, 2.6f)
                     if (showVwap) drawLineSeries(indicators.vwap, AssetVwapColor, 2.4f, dashed = true)
                 }
 
@@ -820,8 +866,16 @@ private fun AssetLiveCurveCanvas(
             }
         }
 
+        if (showOscillators && indicators.rsi14.size == bars.size) {
+            com.example.ui.components.OscillatorsSubChart(
+                indicators = indicators,
+                barCount = bars.size,
+                selectedIndex = selectedIdx
+            )
+        }
+
         Text(
-            text = "EMA9 verde · EMA20 ámbar · EMA50 fucsia · VWAP violeta · ✕ Cruce exacto de curvas. Toca o desliza para medir.",
+            text = "EMA9 verde · EMA20 ámbar · EMA50 fucsia · ALMA9 índigo · VWAP violeta · Pivotes PP/R1/S1 dorado · Bollinger azul · ✕ Cruce exacto. Toca o desliza para medir.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

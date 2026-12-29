@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SouthEast
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -194,6 +195,14 @@ fun InicioScreen(
             bg = Color(0xFFFFE4E6),
             tag = "bubble_noticias",
             onClick = { onNavigate(AppScreen.NOTICIAS) }
+        ),
+        QuickBubbleItem(
+            label = "Formación",
+            icon = Icons.Rounded.School,
+            tint = Color(0xFF4F46E5),
+            bg = Color(0xFFE0E7FF),
+            tag = "bubble_formacion",
+            onClick = { onNavigate(AppScreen.FORMACION) }
         ),
         QuickBubbleItem(
             label = "Colombia",

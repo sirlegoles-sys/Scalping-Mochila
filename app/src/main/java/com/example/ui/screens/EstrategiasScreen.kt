@@ -74,6 +74,7 @@ fun EstrategiasScreen(
     onOpenFolio: (String) -> Unit = {},
     onCompareGroup: (List<String>, String) -> Unit = { _, _ -> },
     onRefreshMacro: () -> Unit = {},
+    onOpenFormacion: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // 0=Resumen vivo, 1=Estrategias Internet (8 videos), 2=% Apertura (#17), 3=Indicadores SÍ/NO, 4=Zigzag #5, 5=Divergencia #6, 6=Noticias #15, 7=Catálogo #1–#17, 8=Motores y M15
@@ -95,16 +96,24 @@ fun EstrategiasScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 SemanticPill(
-                    text = "17 + 8 INT ACTIVAS",
+                    text = "17 + ${InternetStrategiesEngine.allStrategies.size} INT ACTIVAS",
                     containerColor = EmeraldContainer.copy(alpha = 0.85f),
                     contentColor = EmeraldOnContainer
                 )
             }
             Text(
-                text = "Todas las estrategias (#1–#17 + INT-01 a INT-09 de Internet) trabajan en paralelo con indicadores reales. Solo notifican al celular con ≥ 80% de confluencia.",
+                text = "Todas las estrategias (#1–#17 + INT-01 a ${InternetStrategiesEngine.allStrategies.last().code} de Internet) trabajan en paralelo con indicadores reales. Solo notifican al celular con ≥ 80% de confluencia.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            androidx.compose.material3.OutlinedButton(
+                onClick = onOpenFormacion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("btn_estrategias_open_formacion")
+            ) {
+                Text("Abrir Formación: explicación fácil, gráficas de indicadores y diccionario")
+            }
         }
 
         TabRow(selectedTabIndex = state.strategyTab.ordinal) {

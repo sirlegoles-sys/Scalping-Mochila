@@ -67,6 +67,7 @@ import com.example.ui.screens.ComparatorScreen
 import com.example.ui.screens.EffectivenessScreen
 import com.example.ui.screens.EstrategiasScreen
 import com.example.ui.screens.FichaScreen
+import com.example.ui.screens.FormacionScreen
 import com.example.ui.screens.InicioScreen
 import com.example.ui.screens.InvestmentPlansScreen
 import com.example.ui.screens.MasScreen
@@ -267,6 +268,9 @@ fun ScalpingApp(
                                 onCompareDivergenceGroup = viewModel::openDivergenceAlertInComparator,
                                 onAskAi = viewModel::askAiAboutAlert,
                                 onClearAiChat = viewModel::clearAlertAiChat,
+                                onSavePersonalGeminiKey = viewModel::savePersonalGeminiKey,
+                                onUnlockAiPassword = viewModel::unlockAiSessionWithPassword,
+                                onOpenAiSettings = { viewModel.navigateTo(AppScreen.AJUSTES) },
                                 modifier = contentModifier
                             )
                             AppScreen.ESTRATEGIAS -> EstrategiasScreen(
@@ -286,6 +290,7 @@ fun ScalpingApp(
                                     viewModel.openAssetsInComparator(syms, subtitle = subtitle)
                                 },
                                 onRefreshMacro = viewModel::refreshMacroNewsNow,
+                                onOpenFormacion = { viewModel.navigateTo(AppScreen.FORMACION) },
                                 modifier = contentModifier
                             )
                             AppScreen.MAS -> MasScreen(
@@ -326,6 +331,10 @@ fun ScalpingApp(
                                 onSendTestNotification = viewModel::sendTestNotification,
                                 onExportAuditJson = viewModel::prepareAuditExport,
                                 onSelectThemeStyle = viewModel::setThemeStyle,
+                                onSavePersonalGeminiKey = { key -> viewModel.savePersonalGeminiKey(key) },
+                                onClearPersonalGeminiKey = viewModel::clearPersonalGeminiKey,
+                                onToggleAiPasswordLock = viewModel::toggleAiPasswordLock,
+                                onUpdateAiPassword = viewModel::updateAiPassword,
                                 modifier = contentModifier
                             )
                             AppScreen.BITACORA -> AuditLogScreen(
@@ -398,6 +407,12 @@ fun ScalpingApp(
                                 onBack = { viewModel.navigateBack() },
                                 onOpenAsset = viewModel::openAssetSheet,
                                 onRefreshNews = viewModel::refreshMacroNewsNow,
+                                modifier = contentModifier
+                            )
+                            AppScreen.FORMACION -> FormacionScreen(
+                                onBack = { viewModel.navigateBack() },
+                                macroSnapshot = state.macroSnapshot,
+                                onOpenAsset = viewModel::openAssetSheet,
                                 modifier = contentModifier
                             )
                         }

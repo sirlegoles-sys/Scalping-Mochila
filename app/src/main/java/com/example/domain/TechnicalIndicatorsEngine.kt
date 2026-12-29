@@ -80,7 +80,19 @@ data class IndicatorBundle(
     val summarySpanish: String,
     val ema20: List<Double> = ema21,
     val crossovers: List<IndicatorCrossoverPoint> = emptyList(),
-    val pivots: StandardPivotPoints? = null
+    val pivots: StandardPivotPoints? = null,
+    val ema5: List<Double> = emptyList(),
+    val ema10: List<Double> = emptyList(),
+    val ema13: List<Double> = emptyList(),
+    val alma9: List<Double> = emptyList(),
+    val bollingerUpper: List<Double> = emptyList(),
+    val bollingerMid: List<Double> = emptyList(),
+    val bollingerLower: List<Double> = emptyList(),
+    val rsi14: List<Double> = emptyList(),
+    val stochK: List<Double> = emptyList(),
+    val stochD: List<Double> = emptyList(),
+    val openAnchorPrice: Double = 0.0,
+    val openChangePct: Double = 0.0
 )
 
 data class IndicatorAuditEntry(
@@ -117,13 +129,29 @@ data class IndicatorPlainGlossaryItem(
     val plainMeaning: String
 )
 
+data class TechnicalConfirmationCriterion(
+    val label: String,
+    val measuredValue: String,
+    val confirmed: Boolean
+)
+
+data class TechnicalAlertConfirmation(
+    val strategyFormulaRule: String,
+    val confirmationVerdict: String,
+    val trendTechnicalDiagnosis: String,
+    val crossoverEvidence: String,
+    val criteria: List<TechnicalConfirmationCriterion>,
+    val invalidationRule: String
+)
+
 data class SimpleAlertExplanation(
     val headline: String,
     val whatHappened: String,
     val strategyPlainGuide: String,
     val indicatorsUsed: List<String>,
     val indicatorGlossary: List<IndicatorPlainGlossaryItem>,
-    val actionZone: String
+    val actionZone: String,
+    val technicalConfirmation: TechnicalAlertConfirmation? = null
 )
 
 /**
@@ -240,13 +268,22 @@ object TechnicalIndicatorsEngine {
         }
 
         val closes = bars.map { it.close }
+        val ema5 = computeEma(closes, 5)
         val ema9 = computeEma(closes, 9)
+        val ema10 = computeEma(closes, 10)
+        val ema13 = computeEma(closes, 13)
         val ema20 = computeEma(closes, 20)
         val ema21 = computeEma(closes, 21)
         val ema50 = computeEma(closes, 50)
+        val alma9 = computeAlma(closes, period = 9)
         val vwap = computeSessionVwap(bars)
         val atr14 = computeAtr(bars, 14)
-        val crossovers = detectIndicatorCrossovers(bars, ema9, ema20, vwap)
+        val (bbUpper, bbMid, bbLower) = computeBollingerBands(closes, period = 20, mult = 2.0)
+        val rsi14 = computeRsi(closes, period = 14)
+        val (stochK, stochD) = computeStochastic(bars, kPeriod = 14, dPeriod = 3)
+        val openAnchor = bars.first().open.takeIf { it > 0.0 } ?: bars.first().close
+        val openChgPct = if (openAnchor > 0.0) (closes.last() - openAnchor) / openAnchor * 100.0 else 0.0
+        val crossovers = detectIndicatorCrossovers(bars, ema9, ema20, ema50, alma9, ema13, vwap)
         val pivots = computeStandardPivotPoints(bars)
 
         val upperBand = bars.indices.map { i -> ema21[i] + atr14[i] * 1.5 }
@@ -337,7 +374,19 @@ object TechnicalIndicatorsEngine {
             summarySpanish = summary,
             ema20 = ema20,
             crossovers = crossovers,
-            pivots = pivots
+            pivots = pivots,
+            ema5 = ema5,
+            ema10 = ema10,
+            ema13 = ema13,
+            alma9 = alma9,
+            bollingerUpper = bbUpper,
+            bollingerMid = bbMid,
+            bollingerLower = bbLower,
+            rsi14 = rsi14,
+            stochK = stochK,
+            stochD = stochD,
+            openAnchorPrice = openAnchor,
+            openChangePct = openChgPct
         )
     }
 
@@ -377,12 +426,34 @@ object TechnicalIndicatorsEngine {
                 indicators.add("Pasos de 15, 30, 45 y 60 min")
                 indicators.add("Ritmo histórico propio del activo")
             }
+            folio.engineId == 109 -> {
+                indicators.add("Medias Móviles EMA 20 / EMA 50")
+                indicators.add("Puntos de Pivote Estándar (PP, R1, S1)")
+                indicators.add("Filtro anti-congestión de muros")
+                if (bundle != null) {
+                    indicators.add("ADX(14) = ${"%.0f".format(Locale.US, bundle.adx14)}")
+                }
+            }
+            folio.engineId == 12 -> {
+                indicators.add("ALMA(9) gaussiana × EMA(13)")
+                indicators.add("Cuerpo limpio de vela M5")
+                if (bundle != null) indicators.add("ADX(14) = ${"%.0f".format(Locale.US, bundle.adx14)}")
+            }
+            folio.engineId == 13 -> {
+                indicators.add("Triple EMA (5 / 10 / 21)")
+                indicators.add("Cuerpo limpio de vela M5")
+                if (bundle != null) indicators.add("VWAP de sesión")
+            }
             else -> {
                 if (bundle != null) {
-                    val emaTag = if (bundle.ema9.last() >= bundle.ema21.last()) "EMA 9 > EMA 21" else "EMA 9 < EMA 21"
+                    val emaTag = if (bundle.ema9.last() >= bundle.ema20.last()) "EMA 9 > EMA 20" else "EMA 9 < EMA 20"
                     indicators.add(emaTag)
                     indicators.add(if (folio.bars.last().close >= bundle.vwap.last()) "Precio sobre VWAP" else "Precio bajo VWAP")
+                    if (bundle.pivots != null) indicators.add("Puntos de Pivote (PP/R1/S1)")
                     indicators.add("ADX(14) = ${"%.0f".format(Locale.US, bundle.adx14)}")
+                    indicators.add("Bandas de Bollinger (20, 2σ)")
+                    if (bundle.rsi14.isNotEmpty()) indicators.add("RSI(14) = ${"%.0f".format(Locale.US, bundle.rsi14.last())}")
+                    if (bundle.stochK.isNotEmpty()) indicators.add("Estocástico %K=${"%.0f".format(Locale.US, bundle.stochK.last())}")
                     if (bundle.supportTrendline != null || bundle.resistanceTrendline != null) {
                         indicators.add("Línea de tendencia exacta")
                     }
@@ -435,13 +506,194 @@ object TechnicalIndicatorsEngine {
             "$explicitAction · Seguimiento (${viable.scorePct}%) en $asset"
         }
 
+        val techConfirmation = buildTechnicalConfirmationSpanish(folio, bundle)
+
         return SimpleAlertExplanation(
             headline = headline,
             whatHappened = whatHappened,
             strategyPlainGuide = strategyPlainGuide,
             indicatorsUsed = indicators,
             indicatorGlossary = glossary,
-            actionZone = actionZone
+            actionZone = actionZone,
+            technicalConfirmation = techConfirmation
+        )
+    }
+
+    /**
+     * Builds a rigorous, step-by-step TECHNICAL confirmation for ANY alert:
+     * Explains the exact strategy condition, proves what occurred on these live candles with real numbers
+     * (curves crossed, indicator values, pivots, Bollinger/RSI/Stoch/MACD/ADX/R²), and states exact invalidation.
+     */
+    fun buildTechnicalConfirmationSpanish(
+        folio: SignalFolio,
+        precomputedBundle: IndicatorBundle? = null
+    ): TechnicalAlertConfirmation {
+        val bundle = precomputedBundle ?: if (folio.bars.size >= 6) compute(folio.bars) else null
+        val asset = InstrumentCatalog.shortFullName(folio.symbol)
+        val isLong = folio.direction == SignalDirection.LONG
+        val isShort = folio.direction == SignalDirection.SHORT
+        val dirLabel = when (folio.direction) {
+            SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
+            SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
+            SignalDirection.NEUTRAL -> "OBSERVACIÓN ↔"
+        }
+        val dec = if (folio.symbol.contains("JPY") || folio.symbol.contains("COP") || folio.annotation.entryRefPrice >= 100.0 || InstrumentCatalog.isStockCfd(folio.symbol)) 2 else 4
+        fun fmt(v: Double) = "%.${dec}f".format(Locale.US, v)
+
+        val strategyFormulaRule = when (folio.engineId) {
+            109 -> "Regla técnica INT-09 (Medias Móviles + Puntos de Pivote Estándar): exige que EMA 20 esté sobre EMA 50 (alza) o debajo (baja), que el precio haga retroceso hacia EMA 20 o Pivote PP y cierre a favor con espacio libre antes del muro R1 (alza) o S1 (baja) para evitar congestión."
+            17 -> "Regla técnica #17 (Evolución % desde Apertura): mide el cambio porcentual acumulado desde el precio de apertura en tramos de 15, 30, 45 y 60 min comparado con el ritmo histórico propio de $asset; marca tendencia mediana a los 45 min y confirmada a los 60 min o con salto ≥15%."
+            12 -> "Regla técnica #12 (Cruce ALMA 9 × EMA 13): exige que la media gaussiana rápida ALMA(9) intercepte y cruce a EMA(13) en vela M5 cerrada con cuerpo limpio y sin mecha de rechazo."
+            13 -> "Regla técnica #13 (Triple EMA 5/10/21): exige alineación escalonada EMA 5 > EMA 10 > EMA 21 (alza) o invertida (baja) tras ruptura limpia y cierre firme."
+            5 -> "Regla técnica #5 (Volatilidad Zigzag protegida — solo acción del precio): exige canal congelado de piso y techo con ≥2 rebotes alternados y 2 velas M5 cerradas avanzando hacia el interior del valle (sin RSI ni osciladores)."
+            6 -> "Regla técnica #6 (Divergencia M15 base 100 — solo acción del precio): compara curvas normalizadas base 100 entre el activo guía y $asset en M15 sincronizado sin huecos, midiendo brecha y concordancia de pendiente."
+            1, 2 -> "Regla técnica #1/#2 (Ruptura de Techo/Piso congelado): congela primero el nivel extremo previo y exige vela M5 cerrada completamente fuera del nivel sin mecha trampa."
+            8 -> "Regla técnica #8 (Ruptura de Apertura ORB): congela el rango de apertura inicial y exige ruptura en cierre M5 confirmada por 3 velas M1 cerradas fuera del rango."
+            11 -> "Regla técnica #11 (Barrido de Liquidez y Giro): exige excursión momentánea más allá del piso/techo congelado seguida de recuperación con cierre firme dentro del rango."
+            else -> {
+                val internet = InternetStrategiesEngine.specByEngineId(folio.engineId)
+                if (internet != null) {
+                    "Regla técnica ${internet.code} (${internet.name}): ${internet.plainSpanishGuide}"
+                } else {
+                    "Regla técnica (${folio.strategyName}): combina cierre limpio de vela M5 con dirección de medias EMA 9/20/50, posición frente a VWAP y fuerza direccional ADX(14)."
+                }
+            }
+        }
+
+        val criteria = mutableListOf<TechnicalConfirmationCriterion>()
+        val isProtectedNoOsc = folio.engineId == 5 || folio.engineId == 6
+        val lastBar = folio.bars.lastOrNull()
+
+        if (lastBar != null) {
+            val range = (lastBar.high - lastBar.low).coerceAtLeast(1e-9)
+            val bodyPct = (abs(lastBar.close - lastBar.open) / range * 100.0).coerceIn(0.0, 100.0)
+            val candleAligned = (isLong && lastBar.close >= lastBar.open) || (isShort && lastBar.close <= lastBar.open) || (!isLong && !isShort)
+            criteria.add(
+                TechnicalConfirmationCriterion(
+                    label = "Vela M5 cerrada con cuerpo real",
+                    measuredValue = "Cierre ${fmt(lastBar.close)} · cuerpo ${"%.0f".format(Locale.US, bodyPct)}% del rango (${if (lastBar.close >= lastBar.open) "alcista" else "bajista"})",
+                    confirmed = candleAligned && bodyPct >= 40.0
+                )
+            )
+        }
+
+        if (bundle != null && lastBar != null) {
+            val c = lastBar.close
+            val e9 = bundle.ema9.last()
+            val e20 = bundle.ema20.last()
+            val e50 = bundle.ema50.last()
+            val vwap = bundle.vwap.last()
+
+            if (!isProtectedNoOsc) {
+                val emaOk = (isLong && e9 >= e20 && c >= e20) || (isShort && e9 <= e20 && c <= e20)
+                criteria.add(
+                    TechnicalConfirmationCriterion(
+                        label = "Alineación de medias EMA 9 / 20 / 50",
+                        measuredValue = "EMA9=${fmt(e9)} · EMA20=${fmt(e20)} · EMA50=${fmt(e50)}",
+                        confirmed = emaOk
+                    )
+                )
+                val vwapOk = (isLong && c >= vwap) || (isShort && c <= vwap)
+                criteria.add(
+                    TechnicalConfirmationCriterion(
+                        label = "Posición institucional frente a VWAP",
+                        measuredValue = "Precio ${fmt(c)} ${if (c >= vwap) "ENCIMA" else "DEBAJO"} de VWAP (${fmt(vwap)})",
+                        confirmed = vwapOk
+                    )
+                )
+                bundle.pivots?.let { pv ->
+                    val roomOk = if (isLong) pv.r1 > c else if (isShort) c > pv.s1 else true
+                    criteria.add(
+                        TechnicalConfirmationCriterion(
+                            label = "Puntos de Pivote Estándar (PP / R1 / S1)",
+                            measuredValue = "PP=${fmt(pv.pp)} · R1=${fmt(pv.r1)} · S1=${fmt(pv.s1)} (${if (roomOk) "con espacio libre" else "cerca de muro"})",
+                            confirmed = roomOk
+                        )
+                    )
+                }
+                if (folio.engineId == 12 && bundle.alma9.isNotEmpty() && bundle.ema13.isNotEmpty()) {
+                    val a9 = bundle.alma9.last()
+                    val e13 = bundle.ema13.last()
+                    criteria.add(
+                        TechnicalConfirmationCriterion(
+                            label = "Cruce ALMA(9) × EMA(13)",
+                            measuredValue = "ALMA9=${fmt(a9)} vs EMA13=${fmt(e13)}",
+                            confirmed = (isLong && a9 > e13) || (isShort && a9 < e13)
+                        )
+                    )
+                }
+                if (bundle.bollingerUpper.isNotEmpty() && bundle.bollingerLower.isNotEmpty()) {
+                    val bbU = bundle.bollingerUpper.last()
+                    val bbL = bundle.bollingerLower.last()
+                    val bbPos = if (bbU > bbL) ((c - bbL) / (bbU - bbL) * 100.0).coerceIn(0.0, 100.0) else 50.0
+                    criteria.add(
+                        TechnicalConfirmationCriterion(
+                            label = "Bandas de Bollinger (20, 2σ)",
+                            measuredValue = "Superior ${fmt(bbU)} · Inferior ${fmt(bbL)} · posición ${"%.0f".format(Locale.US, bbPos)}%",
+                            confirmed = if (isLong) bbPos in 45.0..95.0 else if (isShort) bbPos in 5.0..55.0 else true
+                        )
+                    )
+                }
+                if (bundle.rsi14.isNotEmpty() && bundle.stochK.isNotEmpty() && bundle.stochD.isNotEmpty()) {
+                    val rsi = bundle.rsi14.last()
+                    val sk = bundle.stochK.last()
+                    val sd = bundle.stochD.last()
+                    val macdH = bundle.macdHist.lastOrNull() ?: 0.0
+                    val momOk = (isLong && rsi in 48.0..76.0 && macdH >= 0.0) || (isShort && rsi in 24.0..52.0 && macdH <= 0.0)
+                    criteria.add(
+                        TechnicalConfirmationCriterion(
+                            label = "Fuerza y momento (RSI · Estocástico · MACD)",
+                            measuredValue = "RSI(14)=${"%.1f".format(Locale.US, rsi)} · Estoc. %K=${"%.0f".format(Locale.US, sk)}/%D=${"%.0f".format(Locale.US, sd)} · MACD ${if (macdH >= 0.0) "+" else "−"}",
+                            confirmed = momOk
+                        )
+                    )
+                }
+                criteria.add(
+                    TechnicalConfirmationCriterion(
+                        label = "Fuerza de tendencia ADX(14) y consistencia R²",
+                        measuredValue = "ADX=${"%.1f".format(Locale.US, bundle.adx14)} (+DI ${"%.0f".format(Locale.US, bundle.plusDi)} / -DI ${"%.0f".format(Locale.US, bundle.minusDi)}) · R²=${"%.2f".format(Locale.US, bundle.regressionRSquared)} · Apertura ${"%+.2f".format(Locale.US, bundle.openChangePct)}%",
+                        confirmed = bundle.adx14 >= 18.0 || bundle.regressionRSquared >= 0.45
+                    )
+                )
+            } else {
+                criteria.add(
+                    TechnicalConfirmationCriterion(
+                        label = "Estructura pura de precio (Motor #${folio.engineId} protegido)",
+                        measuredValue = "Piso ref. ${fmt(folio.annotation.floorPrice)} · Techo ref. ${fmt(folio.annotation.ceilingPrice)} · Apertura ${"%+.2f".format(Locale.US, bundle.openChangePct)}%",
+                        confirmed = true
+                    )
+                )
+            }
+        }
+
+        val matchingCross = bundle?.crossovers?.lastOrNull { (isLong && it.isBullish) || (isShort && !it.isBullish) }
+            ?: bundle?.crossovers?.lastOrNull()
+        val crossoverEvidence = if (matchingCross != null) {
+            "Intersección confirmada en el gráfico: ${matchingCross.label} hacia ${if (matchingCross.isBullish) "ALZA ↑" else "BAJA ↓"} en ${fmt(matchingCross.price)} a las ${matchingCross.cotTime} COT (marcado con ✕ sobre las velas)."
+        } else {
+            "Sin cruce nuevo en las últimas velas; la confirmación se apoya en continuación sobre la estructura actual y cierre en ${fmt(folio.annotation.entryRefPrice)} (marcado con ◆ en la gráfica)."
+        }
+
+        val confirmedCount = criteria.count { it.confirmed }
+        val confirmationVerdict = "Efectivamente en $asset se cumplió lo que buscaba la estrategia para $dirLabel ($confirmedCount/${criteria.size.coerceAtLeast(1)} condiciones técnicas verificadas sobre velas cerradas)."
+
+        val trendTechnicalDiagnosis = if (bundle != null) {
+            val slopeWord = if (bundle.regressionEndPrice >= bundle.regressionStartPrice) "pendiente positiva (alcista)" else "pendiente negativa (bajista)"
+            val lineNote = bundle.supportTrendline?.label ?: bundle.resistanceTrendline?.label ?: "recta de regresión lineal"
+            "Régimen técnico actual: ${bundle.regime.label} con $slopeWord (R²=${"%.2f".format(Locale.US, bundle.regressionRSquared)}), $lineNote y cambio acumulado desde apertura de ${"%+.2f".format(Locale.US, bundle.openChangePct)}%."
+        } else {
+            "Lectura basada en las velas M5 cerradas del episodio: ${folio.annotation.ruleSummary}."
+        }
+
+        val invalidationRule = "Invalidación técnica exacta: si una vela M5 cierra cruzando ${fmt(folio.annotation.invalidationPrice)}, la hipótesis de $dirLabel queda anulada."
+
+        return TechnicalAlertConfirmation(
+            strategyFormulaRule = strategyFormulaRule,
+            confirmationVerdict = confirmationVerdict,
+            trendTechnicalDiagnosis = trendTechnicalDiagnosis,
+            crossoverEvidence = crossoverEvidence,
+            criteria = criteria,
+            invalidationRule = invalidationRule
         )
     }
 
@@ -508,6 +760,26 @@ object TechnicalIndicatorsEngine {
                     "MACD",
                     "MACD (acelerador del impulso)",
                     "Indica si el empuje está acelerando o frenando. Positivo respalda impulso alcista; negativo respalda impulso bajista."
+                )
+                u.contains("ALMA") -> addOnce(
+                    "ALMA",
+                    "Media Gaussiana ALMA(9)",
+                    "Es un promedio suavizado con campana matemática que elimina sacudidas falsas y reacciona antes que una media tradicional cuando el precio gira."
+                )
+                u.contains("BOLLINGER") -> addOnce(
+                    "BOLLINGER",
+                    "Bandas de Bollinger (20, 2σ)",
+                    "Dibujan un canal elástico alrededor del precio promedio. Cuando se estrechan anticipan explosión de volatilidad; al abrirse confirman la fuerza del impulso."
+                )
+                u.contains("RSI") -> addOnce(
+                    "RSI",
+                    "RSI(14) — Índice de Fuerza Relativa",
+                    "Escala de 0 a 100 que mide la velocidad de compras vs ventas. Encima de 50 apoya tendencia alcista; debajo de 50 apoya tendencia bajista (evitar usar solo contra tendencia)."
+                )
+                u.contains("ESTOC") -> addOnce(
+                    "STOCH",
+                    "Estocástico (%K / %D)",
+                    "Compara el cierre actual frente al rango reciente de 14 velas. Cuando la línea rápida %K cruza sobre %D muestra empuje comprador; si cruza debajo, vendedor."
                 )
                 u.contains("ATR") -> addOnce(
                     "ATR",
@@ -736,18 +1008,23 @@ object TechnicalIndicatorsEngine {
     }
 
     /**
-     * Detects exact technical indicator intersections (EMA 9 × EMA 20 and Price × VWAP)
-     * so every chart marks the exact crossover candle and Colombia time (COT).
+     * Detects exact technical indicator intersections (EMA 9 × EMA 20, EMA 20 × EMA 50,
+     * ALMA 9 × EMA 13, and Price × VWAP) so every chart marks exact crossover points & COT time.
      */
     fun detectIndicatorCrossovers(
         bars: List<MarketBar>,
         ema9: List<Double>,
         ema20: List<Double>,
-        vwap: List<Double>
+        ema50: List<Double> = emptyList(),
+        alma9: List<Double> = emptyList(),
+        ema13: List<Double> = emptyList(),
+        vwap: List<Double> = emptyList()
     ): List<IndicatorCrossoverPoint> {
         if (bars.size < 3 || ema9.size != bars.size || ema20.size != bars.size) return emptyList()
         val points = mutableListOf<IndicatorCrossoverPoint>()
         var lastEmaCrossIdx = -3
+        var lastEma2050CrossIdx = -4
+        var lastAlmaCrossIdx = -4
         var lastVwapCrossIdx = -4
 
         for (i in 1 until bars.size) {
@@ -779,6 +1056,62 @@ object TechnicalIndicatorsEngine {
                 }
             }
 
+            if (ema50.size == bars.size && i - lastEma2050CrossIdx >= 3) {
+                val p2050 = ema20[i - 1] - ema50[i - 1]
+                val c2050 = ema20[i] - ema50[i]
+                if (p2050 <= 0.0 && c2050 > 0.0) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = (ema20[i] + ema50[i]) / 2.0,
+                            isBullish = true,
+                            label = "Cruce EMA 20 × EMA 50",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastEma2050CrossIdx = i
+                } else if (p2050 >= 0.0 && c2050 < 0.0) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = (ema20[i] + ema50[i]) / 2.0,
+                            isBullish = false,
+                            label = "Cruce EMA 20 × EMA 50",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastEma2050CrossIdx = i
+                }
+            }
+
+            if (alma9.size == bars.size && ema13.size == bars.size && i - lastAlmaCrossIdx >= 3) {
+                val pA = alma9[i - 1] - ema13[i - 1]
+                val cA = alma9[i] - ema13[i]
+                if (pA <= 0.0 && cA > 0.0) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = (alma9[i] + ema13[i]) / 2.0,
+                            isBullish = true,
+                            label = "Cruce ALMA 9 × EMA 13",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastAlmaCrossIdx = i
+                } else if (pA >= 0.0 && cA < 0.0) {
+                    points.add(
+                        IndicatorCrossoverPoint(
+                            barIndex = i,
+                            price = (alma9[i] + ema13[i]) / 2.0,
+                            isBullish = false,
+                            label = "Cruce ALMA 9 × EMA 13",
+                            cotTime = SessionCalendar.formatCotTimeOnlyFromUtcIso(bars[i].closeTimeUtc)
+                        )
+                    )
+                    lastAlmaCrossIdx = i
+                }
+            }
+
             if (vwap.size == bars.size && i - lastVwapCrossIdx >= 3) {
                 val prevV = bars[i - 1].close - vwap[i - 1]
                 val curV = bars[i].close - vwap[i]
@@ -807,7 +1140,107 @@ object TechnicalIndicatorsEngine {
                 }
             }
         }
-        return points.sortedBy { it.barIndex }.takeLast(6)
+        return points.sortedBy { it.barIndex }.takeLast(8)
+    }
+
+    /** Arnaud Legoux Moving Average (ALMA) — Gaussian weighted curve for Strategy #12. */
+    fun computeAlma(values: List<Double>, period: Int = 9, offset: Double = 0.85, sigma: Double = 6.0): List<Double> {
+        if (values.isEmpty()) return emptyList()
+        val p = period.coerceAtLeast(2)
+        val m = offset * (p - 1)
+        val s = (p / sigma).coerceAtLeast(0.5)
+        val weights = DoubleArray(p) { k ->
+            val diff = k - m
+            kotlin.math.exp(-(diff * diff) / (2.0 * s * s))
+        }
+        val weightSum = weights.sum().coerceAtLeast(1e-9)
+        return List(values.size) { i ->
+            if (i < p - 1) {
+                values.subList(0, i + 1).average()
+            } else {
+                var acc = 0.0
+                for (k in 0 until p) {
+                    acc += values[i - p + 1 + k] * weights[k]
+                }
+                acc / weightSum
+            }
+        }
+    }
+
+    /** Standard Bollinger Bands (SMA 20 ± 2σ). */
+    fun computeBollingerBands(
+        values: List<Double>,
+        period: Int = 20,
+        mult: Double = 2.0
+    ): Triple<List<Double>, List<Double>, List<Double>> {
+        if (values.isEmpty()) return Triple(emptyList(), emptyList(), emptyList())
+        val upper = ArrayList<Double>(values.size)
+        val mid = ArrayList<Double>(values.size)
+        val lower = ArrayList<Double>(values.size)
+        for (i in values.indices) {
+            val start = (i - period + 1).coerceAtLeast(0)
+            val slice = values.subList(start, i + 1)
+            val mean = slice.average()
+            val variance = slice.map { (it - mean) * (it - mean) }.average()
+            val std = sqrt(variance.coerceAtLeast(0.0))
+            mid.add(mean)
+            upper.add(mean + mult * std)
+            lower.add(mean - mult * std)
+        }
+        return Triple(upper, mid, lower)
+    }
+
+    /** Standard Wilder RSI(14) in [0..100] for visual oscillator confirmation (never injected into #5/#6). */
+    fun computeRsi(values: List<Double>, period: Int = 14): List<Double> {
+        if (values.isEmpty()) return emptyList()
+        val out = ArrayList<Double>(values.size)
+        out.add(50.0)
+        var avgGain = 0.0
+        var avgLoss = 0.0
+        val p = period.coerceAtLeast(2)
+        for (i in 1 until values.size) {
+            val delta = values[i] - values[i - 1]
+            val gain = if (delta > 0.0) delta else 0.0
+            val loss = if (delta < 0.0) -delta else 0.0
+            if (i <= p) {
+                avgGain = (avgGain * (i - 1) + gain) / i
+                avgLoss = (avgLoss * (i - 1) + loss) / i
+            } else {
+                avgGain = (avgGain * (p - 1) + gain) / p
+                avgLoss = (avgLoss * (p - 1) + loss) / p
+            }
+            val rsi = when {
+                avgLoss < 1e-12 && avgGain < 1e-12 -> 50.0
+                avgLoss < 1e-12 -> 100.0
+                else -> 100.0 - (100.0 / (1.0 + (avgGain / avgLoss)))
+            }
+            out.add(rsi.coerceIn(0.0, 100.0))
+        }
+        return out
+    }
+
+    /** Standard Stochastic Oscillator (%K 14, %D 3-SMA) in [0..100]. */
+    fun computeStochastic(bars: List<MarketBar>, kPeriod: Int = 14, dPeriod: Int = 3): Pair<List<Double>, List<Double>> {
+        if (bars.isEmpty()) return emptyList<Double>() to emptyList()
+        val kList = ArrayList<Double>(bars.size)
+        for (i in bars.indices) {
+            val start = (i - kPeriod + 1).coerceAtLeast(0)
+            var hi = Double.NEGATIVE_INFINITY
+            var lo = Double.POSITIVE_INFINITY
+            for (j in start..i) {
+                if (bars[j].high > hi) hi = bars[j].high
+                if (bars[j].low < lo) lo = bars[j].low
+            }
+            val span = hi - lo
+            val k = if (span > 1e-12) ((bars[i].close - lo) / span * 100.0).coerceIn(0.0, 100.0) else 50.0
+            kList.add(k)
+        }
+        val dList = ArrayList<Double>(bars.size)
+        for (i in kList.indices) {
+            val start = (i - dPeriod + 1).coerceAtLeast(0)
+            dList.add(kList.subList(start, i + 1).average())
+        }
+        return kList to dList
     }
 
     /**

@@ -2,6 +2,7 @@ package com.example.data.network
 
 import android.content.Context
 import android.util.Log
+import com.example.data.AiAccountSecurityStore
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
 import com.example.domain.InstrumentCatalog
@@ -21,11 +22,20 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 private const val TAG = "AlertAiConsultant"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
@@ -45,6 +55,8 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded"
 )
 
+class AiSetupRequiredException(message: String) : IllegalStateException(message)
+
 data class AlertAiMessage(
     val id: String,
     val isUser: Boolean,
@@ -52,43 +64,41 @@ data class AlertAiMessage(
 )
 
 /**
- * In-App Gemini AI Alert Ratification Consultant via Firebase AI Logic (Firebase.ai + App Check):
- * - Lazily initializes primary (gemini-4-hydrogen, ThinkingLevel.LOW) and fallback
- *   (gemini-3.5-flash-lite, ThinkingLevel.MINIMAL) with shared Spanish non-financier system instructions.
- * - Uses streaming (sendMessageStream) + split-timeout failover (25s -> 35s) ONLY on transient errors.
- * - Sanitizes multi-turn chat history into strictly alternating (user, model) pairs so custom questions
- *   and follow-up questions about previous AI answers always work cleanly.
- * - Never injects mock responses; surfaces real errors clearly in Spanish.
+ * Scientific, Probabilistic & Strictly Financial In-App Gemini AI Consultant:
+ * - Primary cloud path in AI Studio builds: Firebase AI Logic (Firebase.ai + App Check)
+ *   with gemini-4-hydrogen (ThinkingLevel.LOW) -> gemini-3.5-flash-lite (ThinkingLevel.MINIMAL) failover.
+ * - Direct personal Gemini account path for GitHub-compiled APKs installed on personal phones:
+ *   uses the owner's own locally saved Gemini API key (stored privately in MODE_PRIVATE SharedPreferences,
+ *   never hardcoded, never logged, sent exclusively via x-goog-api-key header over HTTPS).
+ * - System persona is strictly scientific, probabilistic, and financial ONLY — always in clear Spanish,
+ *   always explicit on ENTRADA AL ALZA ↑ vs ENTRADA A LA BAJA ↓, quantifying conditional probability,
+ *   confluence, risk/reward (R:R), volatility regime, and exact technical invalidation.
  */
 class AlertAiConsultantClient(
     private val appContext: Context? = null
 ) {
 
-    private val systemPromptContent: Content = content {
-        text(
-            "Eres el analista educativo de apoyo dentro de la app Mi Radar / Scalping Mochila. " +
-                "Responde SIEMPRE en español claro, sencillo y cercano para personas que NO son financieras " +
-                "(evita jerga complicada o explícala al instante con ejemplos cotidianos). " +
-                "Empieza SIEMPRE dejando clarísimo si el aviso apunta a ENTRADA AL ALZA (subida) o ENTRADA A LA BAJA (bajada). " +
-                "Tu misión es analizar el aviso exacto que está viendo el usuario, responder cualquier pregunta libre que formule " +
-                "(incluyendo preguntas de seguimiento sobre tus propias respuestas anteriores), explicar por qué los indicadores " +
-                "apoyan o generan cautela frente a la tendencia, buscar puntos a favor para ratificar el aviso y " +
-                "advertir con honestidad dónde estaría el riesgo o punto de invalidación. " +
-                "Nunca garantices ganancias ni envíes órdenes al bróker; responde de forma estructurada, concreta y breve (máximo 2–4 párrafos cortos o viñetas limpias)."
-        )
+    private val securityStore: AiAccountSecurityStore? by lazy {
+        appContext?.let { AiAccountSecurityStore(it) }
     }
 
-    private fun ensureFirebaseReady() {
-        val ctx = appContext ?: return
-        if (FirebaseApp.getApps(ctx).isEmpty()) {
-            val initialized = runCatching { FirebaseApp.initializeApp(ctx) }.getOrNull()
-            if (initialized == null && FirebaseApp.getApps(ctx).isEmpty()) {
-                throw IllegalStateException(
-                    "Esta APK se compiló sin la configuración de Firebase (google-services.json). " +
-                        "Para activar la IA en tu celular, descarga la APK directamente desde AI Studio o agrega el secreto GOOGLE_SERVICES_JSON_BASE64 en GitHub."
-                )
-            }
-        }
+    private val directHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val systemPromptContent: Content = content {
+        text(SCIENTIFIC_FINANCIAL_SYSTEM_PROMPT)
+    }
+
+    private fun isFirebaseInitialized(): Boolean {
+        val ctx = appContext ?: return true
+        if (FirebaseApp.getApps(ctx).isNotEmpty()) return true
+        return runCatching { FirebaseApp.initializeApp(ctx) != null }.getOrDefault(false) ||
+            FirebaseApp.getApps(ctx).isNotEmpty()
     }
 
     private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
@@ -149,46 +159,198 @@ class AlertAiConsultantClient(
         userQuestion: String,
         onChunkUpdate: (String) -> Unit
     ): String {
-        ensureFirebaseReady()
-
+        val personalKey = securityStore?.getPersonalGeminiKey()
         val alertContextBlock = buildAlertContextPrompt(folio, macroSnapshot)
         val dirExplicit = when (folio.direction) {
             SignalDirection.LONG -> "ENTRADA AL ALZA ↑"
             SignalDirection.SHORT -> "ENTRADA A LA BAJA ↓"
             SignalDirection.NEUTRAL -> "OBSERVACIÓN"
         }
+        val introAck = "Entendido. Evaluaré únicamente desde criterios científicos, probabilísticos y financieros este aviso ($dirExplicit) en ${InstrumentCatalog.shortFullName(folio.symbol)}."
+        val sanitizedTurns = buildAlternatingHistoryPairs(priorMessages).takeLast(16)
+
+        // 1. If the owner connected their personal Gemini account key on this phone, use it directly
+        //    so GitHub-compiled APKs and sideloaded builds work 100% reliably with their paid account.
+        if (!personalKey.isNullOrBlank()) {
+            return callPersonalGeminiAccount(
+                apiKey = personalKey,
+                alertContextBlock = alertContextBlock,
+                introAck = introAck,
+                priorTurns = sanitizedTurns,
+                userQuestion = userQuestion,
+                onChunkUpdate = onChunkUpdate
+            )
+        }
+
+        // 2. Otherwise use Firebase AI Logic (Firebase.ai + App Check) when Firebase is bundled
+        if (!isFirebaseInitialized()) {
+            throw AiSetupRequiredException(
+                "Esta APK instalada desde GitHub no incluye el enlace automático de Firebase. " +
+                    "Toca «Conectar mi cuenta Gemini» aquí abajo para vincular tu cuenta (${AiAccountSecurityStore.DEFAULT_OWNER_EMAIL}) una sola vez y dejar la IA funcionando en todas las actualizaciones."
+            )
+        }
+
         val history = mutableListOf<Content>()
         history.add(content("user") { text(alertContextBlock) })
-        history.add(
-            content("model") {
-                text(
-                    "Entendido. Tengo los datos exactos de este aviso ($dirExplicit) sobre " +
-                        "${InstrumentCatalog.shortFullName(folio.symbol)}. Puedes hacerme cualquier pregunta nueva o profundizar sobre mis respuestas."
-                )
-            }
-        )
-
-        // Keep strictly alternating completed (user -> model) pairs so multi-turn follow-ups never fail HTTP 400
-        val sanitizedTurns = buildAlternatingHistoryPairs(priorMessages).takeLast(16)
+        history.add(content("model") { text(introAck) })
         sanitizedTurns.forEach { msg ->
             history.add(content(if (msg.isUser) "user" else "model") { text(msg.text) })
         }
 
-        return runWithFallback { model ->
-            val chat = model.startChat(history = history.toList())
-            val accumulated = StringBuilder()
-            chat.sendMessageStream(userQuestion).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    accumulated.append(delta)
-                    onChunkUpdate(accumulated.toString())
+        return try {
+            runWithFallback { model ->
+                val chat = model.startChat(history = history.toList())
+                val accumulated = StringBuilder()
+                chat.sendMessageStream(userQuestion).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        accumulated.append(delta)
+                        onChunkUpdate(accumulated.toString())
+                    }
                 }
+                accumulated.toString()
             }
-            accumulated.toString()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            val msgLower = e.message.orEmpty().lowercase()
+            if ("app check" in msgLower || "403" in msgLower || "firebase" in msgLower) {
+                throw AiSetupRequiredException(
+                    "Firebase App Check rechazó esta compilación fuera del emulador. " +
+                        "Toca «Conectar mi cuenta Gemini» abajo para enlazar tu cuenta (${AiAccountSecurityStore.DEFAULT_OWNER_EMAIL}) directamente en tu celular."
+                )
+            }
+            throw e
         }
     }
 
+    /**
+     * Direct HTTPS call to Google Gemini API using ONLY the owner's own locally entered key
+     * (transmitted in the x-goog-api-key header, never in URLs or logs).
+     */
+    private suspend fun callPersonalGeminiAccount(
+        apiKey: String,
+        alertContextBlock: String,
+        introAck: String,
+        priorTurns: List<AlertAiMessage>,
+        userQuestion: String,
+        onChunkUpdate: (String) -> Unit
+    ): String = withContext(Dispatchers.IO) {
+        val contents = JSONArray().apply {
+            put(jsonTurn("user", alertContextBlock))
+            put(jsonTurn("model", introAck))
+            priorTurns.forEach { msg ->
+                put(jsonTurn(if (msg.isUser) "user" else "model", msg.text))
+            }
+            put(jsonTurn("user", userQuestion))
+        }
+        val payload = JSONObject().apply {
+            put(
+                "system_instruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", SCIENTIFIC_FINANCIAL_SYSTEM_PROMPT)))
+            )
+            put("contents", contents)
+            put(
+                "generationConfig",
+                JSONObject()
+                    .put("temperature", 0.25)
+                    .put("maxOutputTokens", 1200)
+            )
+        }.toString()
+
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val modelsToTry = listOf("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite")
+        var lastErrorMsg = "No se obtuvo respuesta de la cuenta Gemini."
+
+        for (modelId in modelsToTry) {
+            currentCoroutineContext().ensureActive()
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
+            val req = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", apiKey)
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody(mediaType))
+                .build()
+
+            try {
+                val reply = withTimeout(PRIMARY_TIMEOUT_MS) {
+                    directHttpClient.newCall(req).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) {
+                            extractTextFromGeminiRestJson(bodyStr)
+                        } else {
+                            val code = resp.code
+                            val detail = runCatching {
+                                JSONObject(bodyStr).optJSONObject("error")?.optString("message").orEmpty()
+                            }.getOrDefault("")
+                            if (code == 401 || code == 403) {
+                                throw IllegalStateException(
+                                    "Tu clave personal de Gemini fue rechazada (HTTP $code). Verifica o actualiza la clave en Ajustes → Cuenta IA Gemini."
+                                )
+                            }
+                            lastErrorMsg = "Modelo $modelId respondió HTTP $code${if (detail.isNotBlank()) ": $detail" else ""}."
+                            null
+                        }
+                    }
+                }
+                if (!reply.isNullOrBlank()) {
+                    onChunkUpdate(reply)
+                    return@withContext reply
+                }
+            } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                lastErrorMsg = "Tiempo agotado consultando $modelId; intentando respaldo..."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalStateException) {
+                throw e
+            } catch (e: Exception) {
+                lastErrorMsg = e.localizedMessage ?: "Error de red al conectar con Gemini."
+            }
+        }
+        throw IllegalStateException(lastErrorMsg)
+    }
+
+    private fun jsonTurn(role: String, text: String): JSONObject =
+        JSONObject()
+            .put("role", role)
+            .put("parts", JSONArray().put(JSONObject().put("text", text)))
+
+    private fun extractTextFromGeminiRestJson(rawJson: String): String {
+        val root = JSONObject(rawJson)
+        val candidates = root.optJSONArray("candidates") ?: return ""
+        if (candidates.length() == 0) return ""
+        val contentObj = candidates.optJSONObject(0)?.optJSONObject("content") ?: return ""
+        val parts = contentObj.optJSONArray("parts") ?: return ""
+        val sb = StringBuilder()
+        for (i in 0 until parts.length()) {
+            val part = parts.optJSONObject(i) ?: continue
+            if (part.optBoolean("thought", false)) continue
+            val t = part.optString("text", "")
+            if (t.isNotBlank()) {
+                if (sb.isNotEmpty()) sb.append("\n")
+                sb.append(t)
+            }
+        }
+        return sb.toString().trim()
+    }
+
     companion object {
+        const val SCIENTIFIC_FINANCIAL_SYSTEM_PROMPT =
+            "Eres un analista cuantitativo, científico y financiero especializado en microestructura de mercados, " +
+                "estadística probabilística aplicada al trading intradía (scalping/swing) y gestión de riesgo. " +
+                "REGLAS ESTRICTAS DE RESPUESTA:\n" +
+                "1) Responde EXCLUSIVAMENTE desde criterios científicos, probabilísticos y financieros (estadística descriptiva, " +
+                "probabilidad condicional, esperanza matemática, relación riesgo/beneficio R:R, régimen de volatilidad ATR/ADX/R², " +
+                "confluencia de indicadores y liquidez/macroeconomía). Si el usuario pregunta algo ajeno a finanzas o mercados, " +
+                "indica cortésmente que solo respondes análisis financiero científico y probabilístico.\n" +
+                "2) Responde SIEMPRE en español claro, preciso y estructurado para que cualquier persona entienda la lógica técnica.\n" +
+                "3) Empieza SIEMPRE declarando explícitamente el sesgo del aviso: ENTRADA AL ALZA ↑ o ENTRADA A LA BAJA ↓, " +
+                "junto con una probabilidad condicional estimada basada en las confluencias medidas (nunca certezas absolutas ni promesas de ganancia).\n" +
+                "4) Sustenta cada conclusión citando los datos numéricos exactos recibidos (EMA 9/20/50, VWAP, Pivotes PP/R1/S1, " +
+                "Bollinger, RSI, Estocástico, MACD, ADX, ATR, R² y cruces detectados).\n" +
+                "5) Cierra SIEMPRE con: (a) veredicto probabilístico (Ratifica / Cautela / Esperar confirmación), " +
+                "(b) nivel exacto de invalidación estadística y (c) principal factor de riesgo. Máximo 3–4 bloques breves y directos."
+
         /**
          * Guarantees strict user -> model alternation ending on a model turn
          * so Gemini startChat(history) never rejects orphaned/failed user turns.
@@ -217,21 +379,21 @@ class AlertAiConsultantClient(
                 SignalDirection.NEUTRAL -> "OBSERVACIÓN"
             }
             return listOf(
-                "¿Qué piensas de este aviso en $asset ($dir)? ¿Ratificas la tendencia o ves algún riesgo?",
-                "Explícame paso a paso cómo funciona esta estrategia y sus indicadores sin palabras técnicas",
-                "¿Conviene esperar una vela más para confirmar o los indicadores ya respaldan la dirección?",
-                "¿Qué tendría que pasar en el gráfico para que este aviso deje de ser válido?",
-                "¿Qué noticias o factores del mercado pueden afectar a $asset hoy?"
+                "Evalúa probabilísticamente este aviso en $asset ($dir): ¿qué probabilidad condicional y esperanza R:R ves?",
+                "Explica técnicamente por qué se confirmó la estrategia y qué curvas/indicadores coinciden ahora",
+                "Según ADX, ATR, R² y Pivotes PP/R1/S1, ¿hay congestión o espacio estadístico limpio?",
+                "¿Qué condición exacta en la próxima vela cerrada invalidaría estadísticamente este aviso?",
+                "¿Qué impacto financiero o macro reciente puede alterar la volatilidad de $asset hoy?"
             )
         }
 
         fun followUpQuestionsAfterReply(folio: SignalFolio): List<String> {
             val asset = InstrumentCatalog.shortFullName(folio.symbol)
             return listOf(
-                "Profundiza en el riesgo principal que mencionaste en tu respuesta anterior",
-                "Explícame tu respuesta anterior aún más fácil, con un ejemplo cotidiano",
-                "Con base en lo que respondiste, ¿qué señal exacta debo ver en la próxima vela de $asset?",
-                "Resume tu respuesta anterior en 3 puntos concretos: a favor, en contra y nivel clave"
+                "Profundiza cuantitativamente en el riesgo principal que mencionaste",
+                "Traduce tu análisis anterior a una explicación sencilla con ejemplo numérico",
+                "Con base en tu respuesta, ¿qué señal exacta en $asset subiría la probabilidad a favor?",
+                "Resume tu veredicto en 3 puntos: probabilidad a favor, riesgo en contra e invalidación"
             )
         }
 
@@ -244,27 +406,35 @@ class AlertAiConsultantClient(
             }
             val viable = RiskGate.assessViableSpot(folio)
             val simple = TechnicalIndicatorsEngine.buildSimpleExplanationSpanish(folio)
+            val tech = simple.technicalConfirmation
             val bundle = if (folio.bars.size >= 6) TechnicalIndicatorsEngine.compute(folio.bars) else null
             val macroHeadlines = macroSnapshot?.headlines?.take(4)?.joinToString(" | ") { it.title }
                 ?: "Sin noticias macro destacadas en este corte."
             val adxText = bundle?.let { "%.1f".format(Locale.US, it.adx14) } ?: "N/D"
             val r2Text = bundle?.let { "%.2f".format(Locale.US, it.regressionRSquared) } ?: "N/D"
             val regimeText = bundle?.regime?.label ?: "Sin régimen calculado"
+            val rsiText = bundle?.rsi14?.lastOrNull()?.let { "%.1f".format(Locale.US, it) } ?: "N/D"
+            val stochText = if (bundle != null && bundle.stochK.isNotEmpty() && bundle.stochD.isNotEmpty()) {
+                "%K=${"%.0f".format(Locale.US, bundle.stochK.last())} / %D=${"%.0f".format(Locale.US, bundle.stochD.last())}"
+            } else "N/D"
+            val pivotText = bundle?.pivots?.let {
+                "PP=${"%.4f".format(Locale.US, it.pp)}, R1=${"%.4f".format(Locale.US, it.r1)}, S1=${"%.4f".format(Locale.US, it.s1)}"
+            } ?: "N/D"
 
             return buildString {
-                appendLine("DATOS EXACTOS DEL AVISO EN PANTALLA:")
+                appendLine("DATOS CUANTITATIVOS EXACTOS DEL AVISO EN PANTALLA:")
                 appendLine("- Instrumento: $asset (${folio.symbol})")
                 appendLine("- Resultado y dirección del aviso: $dirExplicit")
                 appendLine("- Estrategia: ${folio.strategyName} (Motor #${folio.engineId})")
                 appendLine("- Hora Colombia (COT): ${folio.cotDisplayTime}")
-                appendLine("- Puntaje de confluencia: ${viable.scorePct}% (${viable.threeWayChecks.count { it.passed }}/3 verificaciones)")
-                appendLine("- Zona de niveles: ${simple.actionZone}")
-                appendLine("- Qué ocurrió: ${simple.whatHappened}")
-                appendLine("- Cómo funciona la estrategia: ${simple.strategyPlainGuide}")
-                appendLine("- Indicadores detectados: ${simple.indicatorsUsed.joinToString(", ")}")
-                appendLine("- Estado de curva: $regimeText · ADX(14)=$adxText · Regresión R²=$r2Text")
-                appendLine("- Detalle técnico: ${folio.outcomeDetail}")
-                appendLine("- Noticias recientes en español: $macroHeadlines")
+                appendLine("- Confluencia medida: ${viable.scorePct}% (${viable.threeWayChecks.count { it.passed }}/3 verificaciones) · R:R indicativo ${"%.2f".format(Locale.US, viable.rrEstimate)}")
+                appendLine("- Niveles clave: ${simple.actionZone}")
+                appendLine("- Regla técnica de la estrategia: ${tech?.strategyFormulaRule ?: simple.strategyPlainGuide}")
+                appendLine("- Confirmación técnica: ${tech?.confirmationVerdict ?: simple.whatHappened}")
+                appendLine("- Cruces de curvas detectados: ${tech?.crossoverEvidence ?: "Ninguno reciente"}")
+                appendLine("- Indicadores cuantitativos: Régimen=$regimeText · ADX(14)=$adxText · Regresión R²=$r2Text · RSI(14)=$rsiText · Estocástico $stochText · Pivotes: $pivotText")
+                appendLine("- Detalle de cierre: ${folio.outcomeDetail}")
+                appendLine("- Noticias recientes (≤7 días) en español: $macroHeadlines")
             }
         }
     }
