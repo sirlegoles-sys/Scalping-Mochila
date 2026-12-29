@@ -13,10 +13,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.MarketBar
 import com.example.data.SignalFolio
 import com.example.domain.InstrumentCatalog
 
@@ -24,9 +29,41 @@ import com.example.domain.InstrumentCatalog
 @Composable
 fun SignalDetailCard(
     folio: SignalFolio,
+    extendedBars: List<MarketBar> = emptyList(),
+    showInlineProjection: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
+    val chartBars = remember(folio.bars, extendedBars) {
+        if (extendedBars.size > folio.bars.size) extendedBars else folio.bars
+    }
+    var showExpandedChart by remember { mutableStateOf(false) }
+    var showTradingView by remember { mutableStateOf(false) }
+
+    val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
+    val takeProfitRef = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
+
+    if (showExpandedChart) {
+        ExpandableNativeChartDialog(
+            bars = chartBars,
+            annotation = folio.annotation,
+            takeProfitPrice = takeProfitRef,
+            engineId = folio.engineId,
+            onOpenTradingView = {
+                showExpandedChart = false
+                showTradingView = true
+            },
+            onDismiss = { showExpandedChart = false }
+        )
+    }
+
+    if (showTradingView) {
+        TradingViewChartDialog(
+            symbol = folio.symbol,
+            onDismiss = { showTradingView = false }
+        )
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -78,26 +115,39 @@ fun SignalDetailCard(
                 TrafficLightBadge(folio.outcomeLight)
             }
 
-            val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
-
-            // Gráfica 1: Velas M5 + niveles de entrada, recoger y quiebra
+            // Gráfica 1: Velas extendidas del día + todos los indicadores + Ampliar / TradingView
             Text(
-                text = "Gráfica 1 · Velas M5, techo/piso y niveles clave",
+                text = "Gráfica 1 · Velas del día (${chartBars.size} velas), indicadores y niveles clave",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             CandlestickChart(
-                bars = folio.bars,
+                bars = chartBars,
                 annotation = folio.annotation,
-                takeProfitPrice = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice },
-                engineId = folio.engineId
+                takeProfitPrice = takeProfitRef,
+                engineId = folio.engineId,
+                onRequestExpand = { showExpandedChart = true },
+                onRequestTradingView = { showTradingView = true }
             )
+
+            if (showInlineProjection) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ScientificProjectionCanvasCard(
+                    bars = chartBars,
+                    direction = folio.direction,
+                    entryPrice = folio.annotation.entryRefPrice,
+                    takeProfitPrice = takeProfitRef,
+                    invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
+                    onExpandChart = { showExpandedChart = true },
+                    onOpenTradingView = { showTradingView = true }
+                )
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             // Gráfica 2: Curva de tendencia y temporalidades (% desde ancla)
             TrendCurveChartCard(
-                bars = folio.bars,
+                bars = chartBars,
                 annotation = folio.annotation
             )
 
@@ -105,14 +155,14 @@ fun SignalDetailCard(
 
             // Gráfica 3: Volumen comparado y fuerza cuerpo/mecha
             VolumeAndWickStatsChartCard(
-                bars = folio.bars,
+                bars = chartBars,
                 direction = folio.direction
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                DetailRow("Instrumento / XTB", displayTitle)
+                DetailRow("Instrumento CFD", displayTitle)
                 DetailRow("Folio / ID determinista", "${folio.signalId} · ${folio.episodeId}")
                 DetailRow("Hora / Vigencia", "${folio.cotDisplayTime} · ${folio.validityLabel}")
                 DetailRow("Horizonte", folio.horizonLabel)

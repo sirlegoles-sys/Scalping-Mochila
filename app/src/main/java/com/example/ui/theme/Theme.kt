@@ -23,6 +23,16 @@ enum class AppThemeStyle(
     val heroGradientEnd: Color,
     val isDark: Boolean = false
 ) {
+    OBSIDIANA_PRO(
+        id = "OBSIDIANA_PRO",
+        label = "Obsidiana Pro",
+        subtitle = "Modo bursátil oscuro nivel Play Store",
+        previewPrimary = Color(0xFF10B981),
+        previewBg = Color(0xFF0B0F17),
+        heroGradientStart = Color(0xFF0E1729),
+        heroGradientEnd = Color(0xFF1A2847),
+        isDark = true
+    ),
     PASTEL_DIA(
         id = "PASTEL_DIA",
         label = "Lila Fintech",
@@ -66,9 +76,41 @@ enum class AppThemeStyle(
 
     companion object {
         fun fromId(id: String?): AppThemeStyle =
-            entries.firstOrNull { it.id == id } ?: PASTEL_DIA
+            entries.firstOrNull { it.id == id } ?: OBSIDIANA_PRO
     }
 }
+
+private val ObsidianaProColorScheme = darkColorScheme(
+    primary = Color(0xFF10B981),
+    onPrimary = Color(0xFF031F16),
+    primaryContainer = Color(0xFF0C3B2E),
+    onPrimaryContainer = Color(0xFFA7F3D0),
+    secondary = Color(0xFF8B7CFF),
+    onSecondary = Color(0xFF130F33),
+    secondaryContainer = Color(0xFF272159),
+    onSecondaryContainer = Color(0xFFE4E0FF),
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF062030),
+    tertiaryContainer = Color(0xFF0E344D),
+    onTertiaryContainer = Color(0xFFBAE6FD),
+    error = Color(0xFFF43F5E),
+    onError = Color(0xFF2A0710),
+    errorContainer = Color(0xFF4C1120),
+    onErrorContainer = Color(0xFFFFD5DF),
+    background = Color(0xFF0B0F17),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF111722),
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF192231),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceContainerLowest = Color(0xFF090D14),
+    surfaceContainerLow = Color(0xFF111722),
+    surfaceContainer = Color(0xFF161E2E),
+    surfaceContainerHigh = Color(0xFF1E293B),
+    surfaceContainerHighest = Color(0xFF27344A),
+    outline = Color(0xFF334155),
+    outlineVariant = Color(0xFF222E42)
+)
 
 private val LilaFintechColorScheme = lightColorScheme(
     primary = Color(0xFF6347F5),
@@ -207,10 +249,11 @@ val ScalpingShapes = Shapes(
 
 @Composable
 fun ScalpingMochilaTheme(
-    themeStyle: AppThemeStyle = AppThemeStyle.PASTEL_DIA,
+    themeStyle: AppThemeStyle = AppThemeStyle.OBSIDIANA_PRO,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeStyle) {
+        AppThemeStyle.OBSIDIANA_PRO -> ObsidianaProColorScheme
         AppThemeStyle.PASTEL_DIA -> LilaFintechColorScheme
         AppThemeStyle.ARENA_CALIDA -> CoralSolarColorScheme
         AppThemeStyle.BOSQUE_MENTA -> MentaVivaColorScheme
@@ -231,7 +274,7 @@ fun ScalpingMochilaTheme(
     content: @Composable () -> Unit
 ) {
     ScalpingMochilaTheme(
-        themeStyle = if (darkTheme) AppThemeStyle.NOCHE_SUAVE else AppThemeStyle.PASTEL_DIA,
+        themeStyle = if (darkTheme) AppThemeStyle.OBSIDIANA_PRO else AppThemeStyle.PASTEL_DIA,
         content = content
     )
 }

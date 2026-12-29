@@ -213,15 +213,23 @@ fun AlertAiConsultantCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 SemanticPill(
-                    text = if (aiSecurity.hasPersonalGeminiKey) {
-                        "Enlace personal activo (${aiSecurity.maskedPersonalKey})"
-                    } else {
-                        "Enlace Firebase IA"
+                    text = when {
+                        !aiSecurity.aiServiceEnabled -> "Servicio IA apagado"
+                        aiSecurity.hasPersonalGeminiKey -> "Clave personal activa (${aiSecurity.maskedPersonalKey})"
+                        else -> "Enlace Firebase IA"
                     },
-                    containerColor = if (aiSecurity.hasPersonalGeminiKey) EmeraldContainer.copy(alpha = 0.7f) else CyanContainer.copy(alpha = 0.65f),
-                    contentColor = if (aiSecurity.hasPersonalGeminiKey) EmeraldOnContainer else CyanOnContainer
+                    containerColor = when {
+                        !aiSecurity.aiServiceEnabled -> AmberContainer.copy(alpha = 0.65f)
+                        aiSecurity.hasPersonalGeminiKey -> EmeraldContainer.copy(alpha = 0.7f)
+                        else -> CyanContainer.copy(alpha = 0.65f)
+                    },
+                    contentColor = when {
+                        !aiSecurity.aiServiceEnabled -> AmberOnContainer
+                        aiSecurity.hasPersonalGeminiKey -> EmeraldOnContainer
+                        else -> CyanOnContainer
+                    }
                 )
-                if (aiSecurity.passwordProtectionEnabled) {
+                if (aiSecurity.aiServiceEnabled && aiSecurity.passwordProtectionEnabled) {
                     SemanticPill(
                         text = if (aiSecurity.isUnlockedThisSession) "Acceso desbloqueado" else "Protegido con clave",
                         containerColor = AmberContainer.copy(alpha = 0.65f),
@@ -231,7 +239,38 @@ fun AlertAiConsultantCard(
             }
 
             AnimatedVisibility(visible = expanded) {
-                if (aiSecurity.passwordProtectionEnabled && !aiSecurity.isUnlockedThisSession) {
+                if (!aiSecurity.aiServiceEnabled) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().testTag("ai_disabled_guidance_card"),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "El consultor de IA está desactivado en tu cuenta.",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Para activar el análisis científico por IA, entra a Ajustes → Servicio de IA, enciende el interruptor y vincula tu propia clave API de Gemini con tu cuenta de Google.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = onOpenAiSettings,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_enable_ai_in_settings")
+                            ) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Activar servicio de IA en Ajustes")
+                            }
+                        }
+                    }
+                } else if (aiSecurity.passwordProtectionEnabled && !aiSecurity.isUnlockedThisSession) {
                     // Optional third-party password gate
                     Surface(
                         modifier = Modifier.fillMaxWidth(),

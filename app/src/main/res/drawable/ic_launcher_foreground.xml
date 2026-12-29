@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/scalping_mochila_icon_1797703489980"
+        android:drawable="@drawable/ic_radar_pro_logo_1798508034994"
         android:gravity="center" />
 </layer-list>

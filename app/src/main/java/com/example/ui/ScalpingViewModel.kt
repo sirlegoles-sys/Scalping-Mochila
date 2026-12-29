@@ -69,10 +69,16 @@ import com.example.domain.ChartTimeframe
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.EffectivenessSummaryBoard
 import com.example.domain.EffectivenessVerifierEngine
+import com.example.data.firebase.UserCloudProfile
+import com.example.data.firebase.UserCloudRepository
 import com.example.ui.components.AlertAiPanelState
 import com.example.ui.theme.AppThemeStyle
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.tasks.await
 
 enum class AppTab(val label: String) {
     RADAR("Radar"),
@@ -249,10 +255,15 @@ data class ScalpingUiState(
     val selectedAssetSymbol: String? = null,
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
-    val themeStyle: AppThemeStyle = AppThemeStyle.PASTEL_DIA,
+    val themeStyle: AppThemeStyle = AppThemeStyle.OBSIDIANA_PRO,
     val alertAiPanel: AlertAiPanelState = AlertAiPanelState(),
     val aiSecurity: AiAccessSecurityState = AiAccessSecurityState(),
-    val aiSecurityFeedback: String? = null
+    val aiSecurityFeedback: String? = null,
+    val userDisplayName: String = "",
+    val userEmail: String = "",
+    val cloudSyncStatus: String = "Local",
+    val cloudError: String? = null,
+    val isDeletingAccount: Boolean = false
 ) {
     val activeComparatorCanvas: ComparatorCanvasSlot
         get() = comparatorCanvases.firstOrNull { it.id == activeComparatorCanvasId }
@@ -280,7 +291,10 @@ data class ScalpingUiState(
         get() = liveFolioIds.size
 }
 
-class ScalpingViewModel(application: Application) : AndroidViewModel(application) {
+class ScalpingViewModel @JvmOverloads constructor(
+    application: Application,
+    private val authenticatedUid: String = ""
+) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("scalping_mochila_prefs", Context.MODE_PRIVATE)
     private val database = ScalpingDatabase.getInstance(application)
@@ -291,10 +305,16 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     private val aiSecurityStore = AiAccountSecurityStore(application)
     private var aiSessionUnlocked = false
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
+    private val cloudRepository: UserCloudRepository? = if (authenticatedUid.isNotBlank()) {
+        runCatching { UserCloudRepository(application) }.getOrNull()
+    } else {
+        null
+    }
     private var autoScanJob: Job? = null
     private var effectivenessJob: Job? = null
     private var temporalidadJob: Job? = null
     private var alertAiJob: Job? = null
+    private var cloudProfileJob: Job? = null
     private var lastAppliedSummaryTs: String? = null
 
     val clockPresets: List<ClockPreset> = listOf(
@@ -307,6 +327,10 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         ClockPreset("DEC31_1630", "31 dic 16:30 COT (Anual)", SessionCalendar.cotMillis(2026, 12, 31, 16, 30))
     )
 
+    private val initialFirebaseUser = runCatching {
+        if (authenticatedUid.isNotBlank()) Firebase.auth.currentUser else null
+    }.getOrNull()
+
     private val _uiState = MutableStateFlow(
         ScalpingUiState(
             notificationPermissionGranted = notifier.hasNotificationPermission(),
@@ -316,8 +340,14 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
             backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", true),
             enabledMarketWindows = MarketWindow.fromIds(prefs.getStringSet("enabled_market_windows", null)),
-            themeStyle = AppThemeStyle.fromId(prefs.getString("app_theme_style", AppThemeStyle.PASTEL_DIA.id)),
-            aiSecurity = aiSecurityStore.readState(sessionUnlocked = false)
+            themeStyle = AppThemeStyle.fromId(prefs.getString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)),
+            aiSecurity = aiSecurityStore.readState(
+                sessionUnlocked = false,
+                activeUserEmail = initialFirebaseUser?.email
+            ),
+            userDisplayName = initialFirebaseUser?.displayName?.trim().orEmpty(),
+            userEmail = initialFirebaseUser?.email?.trim().orEmpty(),
+            cloudSyncStatus = if (authenticatedUid.isNotBlank()) "Conectando nube..." else "Local"
         )
     )
     val uiState: StateFlow<ScalpingUiState> = _uiState.asStateFlow()
@@ -341,6 +371,9 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             }
         }
         observeLocalDatabase()
+        if (authenticatedUid.isNotBlank() && cloudRepository != null) {
+            startCloudProfileSync()
+        }
         if (_uiState.value.autoScanEnabled) {
             startAutoScanLoop()
         }
@@ -356,6 +389,140 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             delay(800L)
             refreshMacroNewsNow()
             checkForAppUpdate()
+        }
+    }
+
+    private fun startCloudProfileSync() {
+        val repo = cloudRepository ?: return
+        val firebaseUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
+        val email = firebaseUser.email?.trim().orEmpty()
+        val displayName = firebaseUser.displayName?.trim()?.ifBlank {
+            email.substringBefore("@").ifBlank { "Trader" }
+        } ?: "Trader"
+
+        if (email.isNotBlank()) {
+            aiSecurityStore.updateActiveUserEmail(email)
+        }
+        _uiState.update { state ->
+            state.copy(
+                userDisplayName = displayName,
+                userEmail = email,
+                aiSecurity = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked, activeUserEmail = email),
+                cloudSyncStatus = "Sincronizando...",
+                cloudError = null
+            )
+        }
+
+        cloudProfileJob?.cancel()
+        cloudProfileJob = viewModelScope.launch {
+            val current = _uiState.value
+            val ensureResult = repo.ensureUserProfile(
+                displayName = displayName,
+                email = email,
+                themeStyle = current.themeStyle.id,
+                riskBaseUsd = current.riskBaseUsd,
+                alertsPaused = current.alertsPaused,
+                viableOnlyNotifications = current.viableOnlyNotifications,
+                scanIntervalSeconds = current.scanIntervalSeconds,
+                aiServiceEnabled = current.aiSecurity.aiServiceEnabled,
+                disclaimerAccepted = true,
+                enabledWindows = current.enabledMarketWindows.map { it.id },
+                favoriteSymbols = emptyList()
+            )
+            ensureResult.onSuccess { profile ->
+                applyCloudProfile(profile)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        cloudSyncStatus = "Modo local (reintentando nube)",
+                        cloudError = err.localizedMessage ?: "No se pudo sincronizar tu perfil en la nube."
+                    )
+                }
+            }
+
+            repo.observeUserProfile()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    _uiState.update {
+                        it.copy(
+                            cloudSyncStatus = "Nube en pausa",
+                            cloudError = firestoreError?.localizedMessage
+                                ?: error.localizedMessage
+                                ?: "Error de conexión con tu nube privada."
+                        )
+                    }
+                }
+                .collect { profile ->
+                    if (profile != null) {
+                        applyCloudProfile(profile)
+                    }
+                }
+        }
+    }
+
+    private fun applyCloudProfile(profile: UserCloudProfile) {
+        val syncedTheme = AppThemeStyle.fromId(profile.themeStyle)
+        val syncedInterval = profile.scanIntervalSeconds.coerceIn(10, 300)
+        val syncedWindows = if (profile.enabledWindows.isNotEmpty()) {
+            MarketWindow.fromIds(profile.enabledWindows.toSet())
+        } else {
+            _uiState.value.enabledMarketWindows
+        }
+
+        prefs.edit()
+            .putString("app_theme_style", syncedTheme.id)
+            .putBoolean("alerts_paused", profile.alertsPaused)
+            .putBoolean("viable_only_notifications", profile.viableOnlyNotifications)
+            .putInt("scan_interval_seconds", syncedInterval)
+            .putStringSet("enabled_market_windows", syncedWindows.map { it.id }.toSet())
+            .apply()
+        aiSecurityStore.setAiServiceEnabled(profile.aiServiceEnabled)
+        if (profile.email.isNotBlank()) {
+            aiSecurityStore.updateActiveUserEmail(profile.email)
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                userDisplayName = profile.displayName.ifBlank { state.userDisplayName },
+                userEmail = profile.email.ifBlank { state.userEmail },
+                themeStyle = syncedTheme,
+                alertsPaused = profile.alertsPaused,
+                viableOnlyNotifications = profile.viableOnlyNotifications,
+                scanIntervalSeconds = syncedInterval,
+                enabledMarketWindows = syncedWindows,
+                aiSecurity = aiSecurityStore.readState(
+                    sessionUnlocked = aiSessionUnlocked,
+                    activeUserEmail = profile.email.ifBlank { state.userEmail }
+                ),
+                cloudSyncStatus = "Nube privada activa",
+                cloudError = null
+            )
+        }
+    }
+
+    private fun syncCloudPreferences(
+        themeStyle: String? = null,
+        alertsPaused: Boolean? = null,
+        viableOnlyNotifications: Boolean? = null,
+        scanIntervalSeconds: Int? = null,
+        aiServiceEnabled: Boolean? = null,
+        enabledWindows: List<String>? = null
+    ) {
+        val repo = cloudRepository ?: return
+        viewModelScope.launch {
+            repo.updatePreferences(
+                themeStyle = themeStyle,
+                alertsPaused = alertsPaused,
+                viableOnlyNotifications = viableOnlyNotifications,
+                scanIntervalSeconds = scanIntervalSeconds,
+                aiServiceEnabled = aiServiceEnabled,
+                enabledWindows = enabledWindows
+            ).onFailure { err ->
+                Log.w("ScalpingViewModel", "Cloud preference sync deferred: ${err.message}")
+            }
         }
     }
 
@@ -793,22 +960,26 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     fun toggleAlertsPaused(paused: Boolean) {
         prefs.edit().putBoolean("alerts_paused", paused).apply()
         _uiState.update { it.copy(alertsPaused = paused) }
+        syncCloudPreferences(alertsPaused = paused)
     }
 
     fun toggleViableOnlyNotifications(viableOnly: Boolean) {
         prefs.edit().putBoolean("viable_only_notifications", viableOnly).apply()
         _uiState.update { it.copy(viableOnlyNotifications = viableOnly) }
+        syncCloudPreferences(viableOnlyNotifications = viableOnly)
     }
 
     fun setThemeStyle(style: AppThemeStyle) {
         prefs.edit().putString("app_theme_style", style.id).apply()
         _uiState.update { it.copy(themeStyle = style) }
+        syncCloudPreferences(themeStyle = style.id)
     }
 
     fun setScanIntervalSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(10, 300)
         prefs.edit().putInt("scan_interval_seconds", clamped).apply()
         _uiState.update { it.copy(scanIntervalSeconds = clamped) }
+        syncCloudPreferences(scanIntervalSeconds = clamped)
         if (_uiState.value.autoScanEnabled) {
             startAutoScanLoop()
         }
@@ -839,13 +1010,16 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleMarketWindow(window: MarketWindow) {
+        var nextIds: List<String> = emptyList()
         _uiState.update { state ->
             val next = state.enabledMarketWindows.toMutableSet().apply {
                 if (contains(window)) remove(window) else add(window)
             }
-            prefs.edit().putStringSet("enabled_market_windows", next.map { it.id }.toSet()).apply()
+            nextIds = next.map { it.id }
+            prefs.edit().putStringSet("enabled_market_windows", nextIds.toSet()).apply()
             state.copy(enabledMarketWindows = next)
         }
+        syncCloudPreferences(enabledWindows = nextIds)
     }
 
     fun refreshNotificationPermissionState() {
@@ -1126,6 +1300,13 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     fun addJournalEntry(entry: JournalEntryEntity) {
         viewModelScope.launch {
             repository.addJournalEntry(entry)
+            cloudRepository?.saveJournalNote(
+                symbol = entry.symbol,
+                direction = entry.direction,
+                strategyTag = entry.strategyTag,
+                notes = entry.notes,
+                netPnlUsd = entry.netPnlUsd
+            )
         }
     }
 
@@ -1236,6 +1417,18 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
     fun askAiAboutAlert(folio: SignalFolio, question: String) {
         val cleanQuestion = question.trim()
         if (cleanQuestion.isEmpty()) return
+        if (!_uiState.value.aiSecurity.aiServiceEnabled) {
+            _uiState.update { state ->
+                state.copy(
+                    alertAiPanel = state.alertAiPanel.copy(
+                        signalId = folio.signalId,
+                        isLoading = false,
+                        errorMessage = "El servicio de IA científica está apagado. Enciéndelo en Ajustes → Servicio de IA para usar tu cuenta."
+                    )
+                )
+            }
+            return
+        }
 
         alertAiJob?.cancel()
         val currentPanel = _uiState.value.alertAiPanel
@@ -1371,13 +1564,52 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleAiServiceEnabled(enabled: Boolean) {
+        aiSecurityStore.setAiServiceEnabled(enabled)
+        val refreshed = aiSecurityStore.readState(
+            sessionUnlocked = aiSessionUnlocked,
+            activeUserEmail = _uiState.value.userEmail
+        )
+        _uiState.update { state ->
+            state.copy(
+                aiSecurity = refreshed,
+                aiSecurityFeedback = if (enabled) {
+                    "Servicio de IA científica ACTIVADO. Puedes vincular tu propia clave de Gemini o usar la cuenta activa."
+                } else {
+                    "Servicio de IA APAGADO. Los avisos mostrarán solo indicadores técnicos y proyección probabilística."
+                }
+            )
+        }
+        syncCloudPreferences(aiServiceEnabled = enabled)
+    }
+
+    fun deleteMyAccountAndCloudData(onFinished: () -> Unit) {
+        if (_uiState.value.isDeletingAccount) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isDeletingAccount = true, cloudError = null) }
+            cloudProfileJob?.cancel()
+            cloudRepository?.deleteAllUserCloudData()
+            aiSecurityStore.clearAllLocalAiData()
+            runCatching {
+                Firebase.auth.currentUser?.delete()?.await()
+            }.onFailure { err ->
+                Log.w("ScalpingViewModel", "Auth user record delete deferred (re-auth may be required): ${err.message}")
+            }
+            _uiState.update { it.copy(isDeletingAccount = false) }
+            onFinished()
+        }
+    }
+
     fun savePersonalGeminiKey(
         rawKey: String,
         retryFolio: SignalFolio? = null,
         retryQuestion: String? = null
     ) {
         val result = aiSecurityStore.savePersonalGeminiKey(rawKey)
-        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val refreshed = aiSecurityStore.readState(
+            sessionUnlocked = aiSessionUnlocked,
+            activeUserEmail = _uiState.value.userEmail
+        )
         val msg = result.getOrElse { it.message ?: "No se pudo guardar la clave de tu cuenta Gemini." }
         _uiState.update { state ->
             state.copy(
@@ -1390,6 +1622,9 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
                 }
             )
         }
+        if (result.isSuccess) {
+            syncCloudPreferences(aiServiceEnabled = true)
+        }
         if (result.isSuccess && retryFolio != null && !retryQuestion.isNullOrBlank()) {
             askAiAboutAlert(retryFolio, retryQuestion)
         }
@@ -1397,7 +1632,10 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
 
     fun clearPersonalGeminiKey() {
         aiSecurityStore.clearPersonalGeminiKey()
-        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val refreshed = aiSecurityStore.readState(
+            sessionUnlocked = aiSessionUnlocked,
+            activeUserEmail = _uiState.value.userEmail
+        )
         _uiState.update { state ->
             state.copy(
                 aiSecurity = refreshed,
@@ -1411,7 +1649,10 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         if (!enabled) {
             aiSessionUnlocked = false
         }
-        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val refreshed = aiSecurityStore.readState(
+            sessionUnlocked = aiSessionUnlocked,
+            activeUserEmail = _uiState.value.userEmail
+        )
         val msg = result.fold(
             onSuccess = {
                 if (enabled) "Candado de contraseña activado para proteger tu cuenta IA cuando prestes la app."
@@ -1433,7 +1674,10 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             // Keep owner's current session unlocked right after setting/updating their password
             aiSessionUnlocked = true
         }
-        val refreshed = aiSecurityStore.readState(sessionUnlocked = aiSessionUnlocked)
+        val refreshed = aiSecurityStore.readState(
+            sessionUnlocked = aiSessionUnlocked,
+            activeUserEmail = _uiState.value.userEmail
+        )
         val msg = result.getOrElse { it.message ?: "No se pudo actualizar la contraseña." }
         _uiState.update { state ->
             state.copy(
@@ -1449,7 +1693,10 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
             aiSessionUnlocked = true
             _uiState.update { state ->
                 state.copy(
-                    aiSecurity = aiSecurityStore.readState(sessionUnlocked = true),
+                    aiSecurity = aiSecurityStore.readState(
+                        sessionUnlocked = true,
+                        activeUserEmail = state.userEmail
+                    ),
                     aiSecurityFeedback = "Acceso a la IA desbloqueado para esta sesión."
                 )
             }
@@ -1462,6 +1709,7 @@ class ScalpingViewModel(application: Application) : AndroidViewModel(application
         effectivenessJob?.cancel()
         temporalidadJob?.cancel()
         alertAiJob?.cancel()
+        cloudProfileJob?.cancel()
         super.onCleared()
     }
 }

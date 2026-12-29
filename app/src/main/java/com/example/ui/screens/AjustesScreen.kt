@@ -58,7 +58,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import com.example.ui.theme.AppThemeStyle
@@ -84,10 +90,13 @@ fun AjustesScreen(
     onSendTestNotification: () -> Unit,
     onExportAuditJson: () -> Unit,
     onSelectThemeStyle: (AppThemeStyle) -> Unit = {},
+    onToggleAiServiceEnabled: (Boolean) -> Unit = {},
     onSavePersonalGeminiKey: (String) -> Unit = {},
     onClearPersonalGeminiKey: () -> Unit = {},
     onToggleAiPasswordLock: (Boolean) -> Unit = {},
     onUpdateAiPassword: (String, String) -> Unit = { _, _ -> },
+    onSignOut: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -100,9 +109,44 @@ fun AjustesScreen(
     var showInventory by remember { mutableStateOf(false) }
     var showAiKeyForm by remember { mutableStateOf(false) }
     var showAiPwdForm by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var geminiKeyDraft by remember { mutableStateOf("") }
-    var emailConfirmDraft by remember { mutableStateOf(state.aiSecurity.ownerEmail) }
+    var emailConfirmDraft by remember(state.userEmail, state.aiSecurity.ownerEmail) {
+        mutableStateOf(state.userEmail.ifBlank { state.aiSecurity.ownerEmail })
+    }
     var newPasswordDraft by remember { mutableStateOf("") }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            title = { Text("¿Eliminar mi cuenta y todos mis datos?") },
+            text = {
+                Text(
+                    "Esta acción eliminará permanentemente tu perfil en la nube privada, tus notas de bitácora sincronizadas y tu clave local de Gemini en este dispositivo, y cerrará tu sesión de inmediato."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("btn_confirm_delete_account")
+                ) {
+                    Text("Sí, eliminar todo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -125,7 +169,100 @@ fun AjustesScreen(
             }
         }
 
-        // ESTILO VISUAL (4 estilos de interfaz seleccionables)
+        // CUENTA DE USUARIO Y NUBE PRIVADA (Google Sign-In + Firestore + Eliminación Play Store)
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth().testTag("ajustes_user_cloud_card"),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = state.userDisplayName.ifBlank { "Cuenta de usuario" },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = state.userEmail.ifBlank { "Sesión activa de Google" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        SemanticPill(
+                            text = state.cloudSyncStatus,
+                            containerColor = EmeraldContainer.copy(alpha = 0.7f),
+                            contentColor = EmeraldOnContainer
+                        )
+                    }
+
+                    Text(
+                        text = "Tu configuración, estilo visual, filtros de mercado y bitácora se respaldan únicamente en tu espacio privado. Herramienta educativa y estadística; no ofrece asesoría financiera personalizada.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    state.cloudError?.let { err ->
+                        Surface(
+                            color = AmberContainer.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberOnContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            enabled = !state.isDeletingAccount,
+                            modifier = Modifier.testTag("btn_sign_out")
+                        ) {
+                            Icon(Icons.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(" Cerrar sesión")
+                        }
+                        OutlinedButton(
+                            onClick = { showDeleteAccountDialog = true },
+                            enabled = !state.isDeletingAccount,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                            modifier = Modifier.testTag("btn_delete_account")
+                        ) {
+                            Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(if (state.isDeletingAccount) " Eliminando..." else " Eliminar mi cuenta y datos")
+                        }
+                    }
+                }
+            }
+        }
+
+        // ESTILO VISUAL (5 estilos de interfaz seleccionables)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -145,11 +282,11 @@ fun AjustesScreen(
                         )
                         Column {
                             Text(
-                                "Estilo visual de la interfaz (4 temas)",
+                                "Estilo visual de la interfaz (${AppThemeStyle.entries.size} temas)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                "Toca cualquier estilo para cambiar colores al instante.",
+                                "Toca cualquier estilo para cambiar colores al instante y guardarlo en tu nube.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -230,9 +367,10 @@ fun AjustesScreen(
             }
         }
 
-        // CUENTA IA GEMINI PERSONAL + CONTRASENA OPCIONAL PARA TERCEROS
+        // SERVICIO OPCIONAL DE IA CIENTÍFICA POR USUARIO (ENCENDER / APAGAR + CLAVE PERSONAL GEMINI)
         item {
             val sec = state.aiSecurity
+            val activeAccountLabel = state.userEmail.ifBlank { sec.ownerEmail }
             Surface(
                 modifier = Modifier.fillMaxWidth().testTag("ajustes_ai_account_card"),
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -247,32 +385,58 @@ fun AjustesScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Cuenta IA Gemini y Contraseña",
+                                "Servicio de IA científica (opcional)",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "Titular: ${sec.ownerEmail} · Modo científico, probabilístico y financiero.",
+                                "Cuenta activa: $activeAccountLabel · Respuestas científicas y probabilísticas.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         SemanticPill(
-                            text = if (sec.hasPersonalGeminiKey) "ENLAZADA" else "FIREBASE",
-                            containerColor = if (sec.hasPersonalGeminiKey) EmeraldContainer.copy(alpha = 0.7f) else CyanContainer.copy(alpha = 0.65f),
-                            contentColor = if (sec.hasPersonalGeminiKey) EmeraldOnContainer else CyanOnContainer
+                            text = when {
+                                !sec.aiServiceEnabled -> "APAGADA"
+                                sec.hasPersonalGeminiKey -> "ENLAZADA"
+                                else -> "ACTIVA"
+                            },
+                            containerColor = when {
+                                !sec.aiServiceEnabled -> AmberContainer.copy(alpha = 0.65f)
+                                sec.hasPersonalGeminiKey -> EmeraldContainer.copy(alpha = 0.7f)
+                                else -> CyanContainer.copy(alpha = 0.65f)
+                            },
+                            contentColor = when {
+                                !sec.aiServiceEnabled -> AmberOnContainer
+                                sec.hasPersonalGeminiKey -> EmeraldOnContainer
+                                else -> CyanOnContainer
+                            }
                         )
                     }
 
-                    Text(
-                        text = if (sec.hasPersonalGeminiKey) {
-                            "Tu cuenta Gemini está vinculada localmente (${sec.maskedPersonalKey}). Funciona incluso cuando actualizas la APK desde GitHub."
-                        } else {
-                            "Al actualizar por GitHub, vincula aquí tu clave personal de Google AI Studio (${sec.ownerEmail}) una sola vez para usar tu cuenta Gemini en el celular."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Activar consultor IA en los avisos", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (sec.aiServiceEnabled) {
+                                    "ENCENDIDA: puedes consultar la IA científica dentro de cada aviso con tu cuenta."
+                                } else {
+                                    "APAGADA: los avisos muestran solo análisis técnico y proyección +30 min."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = sec.aiServiceEnabled,
+                            onCheckedChange = onToggleAiServiceEnabled,
+                            modifier = Modifier.testTag("switch_ai_service_enabled")
+                        )
+                    }
 
                     state.aiSecurityFeedback?.let { fb ->
                         Surface(
@@ -289,125 +453,139 @@ fun AjustesScreen(
                         }
                     }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Button(
-                            onClick = { showAiKeyForm = !showAiKeyForm },
-                            modifier = Modifier.testTag("btn_toggle_gemini_key_form")
-                        ) {
-                            Text(if (sec.hasPersonalGeminiKey) "Cambiar clave Gemini" else "Enlazar mi cuenta Gemini")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(com.example.data.AiAccountSecurityStore.AI_STUDIO_KEY_URL)
-                                        )
-                                    )
-                                }
-                            }
-                        ) {
-                            Text("Abrir AI Studio Key")
-                        }
-                        if (sec.hasPersonalGeminiKey) {
-                            OutlinedButton(onClick = onClearPersonalGeminiKey) {
-                                Text("Desvincular")
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(visible = showAiKeyForm) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.OutlinedTextField(
-                                value = geminiKeyDraft,
-                                onValueChange = { geminiKeyDraft = it },
-                                label = { Text("Pega tu clave API personal de Gemini") },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("input_ajustes_gemini_key")
-                            )
-                            Button(
-                                onClick = {
-                                    onSavePersonalGeminiKey(geminiKeyDraft)
-                                    geminiKeyDraft = ""
-                                    showAiKeyForm = false
-                                },
-                                enabled = geminiKeyDraft.trim().length >= 20,
-                                modifier = Modifier.fillMaxWidth().testTag("btn_save_ajustes_gemini_key")
-                            ) {
-                                Text("Guardar clave en este celular")
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pedir contraseña a terceros para usar IA", style = MaterialTheme.typography.titleSmall)
+                    AnimatedVisibility(visible = sec.aiServiceEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = if (sec.passwordProtectionEnabled) {
-                                    "ACTIVADA: solicita contraseña al abrir la IA."
+                                text = if (sec.hasPersonalGeminiKey) {
+                                    "Tu clave personal de Gemini está vinculada localmente (${sec.maskedPersonalKey}). Se conserva aunque actualices la app."
                                 } else {
-                                    "APAGADA (uso personal directo con tu cuenta ${sec.ownerEmail})."
+                                    "Cada usuario puede vincular aquí su propia clave personal de Google AI Studio (gratis) una sola vez para usar la IA con su cuenta."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                        }
-                        Switch(
-                            checked = sec.passwordProtectionEnabled,
-                            onCheckedChange = { wantOn ->
-                                if (wantOn && !sec.hasPasswordConfigured) {
-                                    showAiPwdForm = true
-                                } else {
-                                    onToggleAiPasswordLock(wantOn)
-                                }
-                            },
-                            modifier = Modifier.testTag("switch_ai_password_lock")
-                        )
-                    }
 
-                    OutlinedButton(
-                        onClick = { showAiPwdForm = !showAiPwdForm },
-                        modifier = Modifier.testTag("btn_toggle_ai_pwd_form")
-                    ) {
-                        Text(if (sec.hasPasswordConfigured) "Modificar contraseña (vía ${sec.ownerEmail})" else "Crear contraseña de acceso IA")
-                    }
-
-                    AnimatedVisibility(visible = showAiPwdForm) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.OutlinedTextField(
-                                value = emailConfirmDraft,
-                                onValueChange = { emailConfirmDraft = it },
-                                label = { Text("Confirma tu correo Google titular") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("input_ai_owner_email")
-                            )
-                            androidx.compose.material3.OutlinedTextField(
-                                value = newPasswordDraft,
-                                onValueChange = { newPasswordDraft = it },
-                                label = { Text("Nueva contraseña (mínimo 6 caracteres)") },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("input_ai_new_password")
-                            )
-                            Button(
-                                onClick = {
-                                    onUpdateAiPassword(emailConfirmDraft, newPasswordDraft)
-                                    newPasswordDraft = ""
-                                    showAiPwdForm = false
-                                },
-                                enabled = newPasswordDraft.trim().length >= 6,
-                                modifier = Modifier.fillMaxWidth().testTag("btn_save_ai_password")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("Guardar contraseña cifrada")
+                                Button(
+                                    onClick = { showAiKeyForm = !showAiKeyForm },
+                                    modifier = Modifier.testTag("btn_toggle_gemini_key_form")
+                                ) {
+                                    Text(if (sec.hasPersonalGeminiKey) "Cambiar clave Gemini" else "Enlazar mi clave Gemini")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(
+                                                    android.content.Intent.ACTION_VIEW,
+                                                    android.net.Uri.parse(com.example.data.AiAccountSecurityStore.AI_STUDIO_KEY_URL)
+                                                )
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text("Obtener clave AI Studio")
+                                }
+                                if (sec.hasPersonalGeminiKey) {
+                                    OutlinedButton(onClick = onClearPersonalGeminiKey) {
+                                        Text("Desvincular")
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showAiKeyForm) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = geminiKeyDraft,
+                                        onValueChange = { geminiKeyDraft = it },
+                                        label = { Text("Pega tu clave API personal de Gemini") },
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("input_ajustes_gemini_key")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onSavePersonalGeminiKey(geminiKeyDraft)
+                                            geminiKeyDraft = ""
+                                            showAiKeyForm = false
+                                        },
+                                        enabled = geminiKeyDraft.trim().length >= 20,
+                                        modifier = Modifier.fillMaxWidth().testTag("btn_save_ajustes_gemini_key")
+                                    ) {
+                                        Text("Guardar clave en este celular")
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Pedir contraseña a terceros para usar IA", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = if (sec.passwordProtectionEnabled) {
+                                            "ACTIVADA: solicita contraseña al abrir la IA."
+                                        } else {
+                                            "APAGADA (uso personal directo con tu cuenta $activeAccountLabel)."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = sec.passwordProtectionEnabled,
+                                    onCheckedChange = { wantOn ->
+                                        if (wantOn && !sec.hasPasswordConfigured) {
+                                            showAiPwdForm = true
+                                        } else {
+                                            onToggleAiPasswordLock(wantOn)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("switch_ai_password_lock")
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { showAiPwdForm = !showAiPwdForm },
+                                modifier = Modifier.testTag("btn_toggle_ai_pwd_form")
+                            ) {
+                                Text(if (sec.hasPasswordConfigured) "Modificar contraseña (vía $activeAccountLabel)" else "Crear contraseña de acceso IA")
+                            }
+
+                            AnimatedVisibility(visible = showAiPwdForm) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = emailConfirmDraft,
+                                        onValueChange = { emailConfirmDraft = it },
+                                        label = { Text("Confirma tu correo Google titular") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("input_ai_owner_email")
+                                    )
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = newPasswordDraft,
+                                        onValueChange = { newPasswordDraft = it },
+                                        label = { Text("Nueva contraseña (mínimo 6 caracteres)") },
+                                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("input_ai_new_password")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onUpdateAiPassword(emailConfirmDraft, newPasswordDraft)
+                                            newPasswordDraft = ""
+                                            showAiPwdForm = false
+                                        },
+                                        enabled = newPasswordDraft.trim().length >= 6,
+                                        modifier = Modifier.fillMaxWidth().testTag("btn_save_ai_password")
+                                    ) {
+                                        Text("Guardar contraseña cifrada")
+                                    }
+                                }
                             }
                         }
                     }

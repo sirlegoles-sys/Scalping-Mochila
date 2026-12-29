@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -87,6 +88,34 @@ fun FichaScreen(
     val outbox = state.outboxEntries.firstOrNull { it.signalId == folio.signalId }
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
     var section by remember { mutableIntStateOf(0) } // 0=3 Gráficas, 1=Resultado, 2=Envío
+    var showExpandedChart by remember { mutableStateOf(false) }
+    var showTradingView by remember { mutableStateOf(false) }
+
+    val extendedBars = remember(folio.symbol, folio.bars, state.liveM5BySymbol) {
+        val live = state.liveM5BySymbol[folio.symbol].orEmpty()
+        if (live.size > folio.bars.size) live else folio.bars
+    }
+    val takeProfitRef = viableSpot.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
+
+    if (showExpandedChart) {
+        com.example.ui.components.ExpandableNativeChartDialog(
+            bars = extendedBars,
+            annotation = folio.annotation,
+            takeProfitPrice = takeProfitRef,
+            engineId = folio.engineId,
+            onOpenTradingView = {
+                showExpandedChart = false
+                showTradingView = true
+            },
+            onDismiss = { showExpandedChart = false }
+        )
+    }
+    if (showTradingView) {
+        com.example.ui.components.TradingViewChartDialog(
+            symbol = folio.symbol,
+            onDismiss = { showTradingView = false }
+        )
+    }
 
     // Detection vs Creation vs Notification times in COT
     val detectedUtc = folio.bars.lastOrNull()?.closeTimeUtc
@@ -198,6 +227,19 @@ fun FichaScreen(
                     Text("Comparar grupo de divergencia en lienzo (3–4 curvas)")
                 }
             }
+        }
+
+        // Immediate Extended-Day + Next-30-Min Scientific Projection Canvas right inside every alert
+        item {
+            com.example.ui.components.ScientificProjectionCanvasCard(
+                bars = extendedBars,
+                direction = folio.direction,
+                entryPrice = folio.annotation.entryRefPrice,
+                takeProfitPrice = takeProfitRef,
+                invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
+                onExpandChart = { showExpandedChart = true },
+                onOpenTradingView = { showTradingView = true }
+            )
         }
 
         // Reloj de Detección vs Creación vs Notificación (anti-tardanza)
@@ -404,7 +446,7 @@ fun FichaScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "R:R indicativo %.2f · Fuente: ${folio.sourceLabel} · Informativo (no es orden en XTB).".format(Locale.US, viableSpot.rrEstimate),
+                        text = "R:R indicativo %.2f · Fuente: ${folio.sourceLabel} · Análisis educativo y estadístico (no es asesoría financiera).".format(Locale.US, viableSpot.rrEstimate),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -430,7 +472,13 @@ fun FichaScreen(
 
         when (section) {
             0 -> {
-                item { SignalDetailCard(folio = folio) }
+                item {
+                    SignalDetailCard(
+                        folio = folio,
+                        extendedBars = extendedBars,
+                        showInlineProjection = false
+                    )
+                }
                 item { RiskGateSummaryCard(assessment = risk, symbol = folio.symbol) }
             }
             1 -> {

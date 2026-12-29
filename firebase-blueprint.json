@@ -1,0 +1,148 @@
+{
+  "entities": {
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "Private per-user cloud profile and synced app preferences for Radar Pro.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google Sign-In or profile."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address from Google Sign-In (owner-only read)."
+        },
+        "themeStyle": {
+          "type": "string",
+          "enum": ["OBSIDIANA_PRO", "PASTEL_DIA", "ARENA_CALIDA", "BOSQUE_MENTA", "NOCHE_SUAVE"],
+          "description": "Selected visual theme style ID."
+        },
+        "riskBaseUsd": {
+          "type": "number",
+          "description": "Configured educational risk base in USD."
+        },
+        "alertsPaused": {
+          "type": "boolean",
+          "description": "Whether push alert notifications are currently paused."
+        },
+        "viableOnlyNotifications": {
+          "type": "boolean",
+          "description": "Whether only high-confluence (>=80%) alerts trigger notifications."
+        },
+        "scanIntervalSeconds": {
+          "type": "integer",
+          "description": "Preferred automatic radar scan interval in seconds."
+        },
+        "aiServiceEnabled": {
+          "type": "boolean",
+          "description": "Whether the optional AI consultant panel is enabled by the user."
+        },
+        "disclaimerAccepted": {
+          "type": "boolean",
+          "description": "Whether the user acknowledged the educational/non-advisory risk disclaimer."
+        },
+        "enabledWindows": {
+          "type": "array",
+          "description": "Enabled market session window IDs (max 10)."
+        },
+        "favoriteSymbols": {
+          "type": "array",
+          "description": "Pinned/favorite instrument symbols (max 30)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "themeStyle",
+        "riskBaseUsd",
+        "alertsPaused",
+        "viableOnlyNotifications",
+        "scanIntervalSeconds",
+        "aiServiceEnabled",
+        "disclaimerAccepted",
+        "enabledWindows",
+        "favoriteSymbols",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserJournalCloudEntry": {
+      "title": "UserJournalCloudEntry",
+      "description": "Per-user cloud-synced trading journal note stored under the user's private subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this note."
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Instrument symbol (e.g., BTC/USD, EUR/USD, NVDA)."
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["ALZA", "BAJA", "NEUTRAL"],
+          "description": "Recorded directional bias."
+        },
+        "strategyTag": {
+          "type": "string",
+          "description": "Strategy identifier or label."
+        },
+        "notes": {
+          "type": "string",
+          "description": "User educational trade/study notes."
+        },
+        "netPnlUsd": {
+          "type": "number",
+          "description": "Simulated or recorded net PnL in USD."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "symbol",
+        "direction",
+        "strategyTag",
+        "notes",
+        "netPnlUsd",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudProfile" },
+      "description": "Private per-user profile, theme, alert preferences, AI toggle, and favorites."
+    },
+    "/users/{userId}/journal_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/UserJournalCloudEntry" },
+      "description": "Private per-user cloud-synced journal entries."
+    }
+  }
+}

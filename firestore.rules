@@ -1,0 +1,163 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened reusable helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserCloudProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             data.email is string &&
+             data.email.size() <= 160 &&
+             data.themeStyle is string &&
+             data.themeStyle in ['OBSIDIANA_PRO', 'PASTEL_DIA', 'ARENA_CALIDA', 'BOSQUE_MENTA', 'NOCHE_SUAVE'] &&
+             data.riskBaseUsd is number &&
+             data.riskBaseUsd >= 5 &&
+             data.riskBaseUsd <= 500 &&
+             data.alertsPaused is bool &&
+             data.viableOnlyNotifications is bool &&
+             data.scanIntervalSeconds is int &&
+             data.scanIntervalSeconds >= 10 &&
+             data.scanIntervalSeconds <= 600 &&
+             data.aiServiceEnabled is bool &&
+             data.disclaimerAccepted is bool &&
+             data.enabledWindows is list &&
+             data.enabledWindows.size() <= 10 &&
+             (data.enabledWindows.size() == 0 || data.enabledWindows[0] is string) &&
+             data.favoriteSymbols is list &&
+             data.favoriteSymbols.size() <= 30 &&
+             (data.favoriteSymbols.size() == 0 || data.favoriteSymbols[0] is string);
+    }
+
+    function isValidJournalCloudEntry(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.symbol is string &&
+             data.symbol.size() >= 1 &&
+             data.symbol.size() <= 32 &&
+             data.direction is string &&
+             data.direction in ['ALZA', 'BAJA', 'NEUTRAL'] &&
+             data.strategyTag is string &&
+             data.strategyTag.size() <= 80 &&
+             data.notes is string &&
+             data.notes.size() <= 1000 &&
+             data.netPnlUsd is number &&
+             data.netPnlUsd >= -100000 &&
+             data.netPnlUsd <= 100000;
+    }
+
+    // Private per-user profile (strict PII isolation: owner-only get, never list)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'email', 'themeStyle', 'riskBaseUsd',
+                         'alertsPaused', 'viableOnlyNotifications', 'scanIntervalSeconds',
+                         'aiServiceEnabled', 'disclaimerAccepted', 'enabledWindows',
+                         'favoriteSymbols', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'email', 'themeStyle', 'riskBaseUsd',
+                         'alertsPaused', 'viableOnlyNotifications', 'scanIntervalSeconds',
+                         'aiServiceEnabled', 'disclaimerAccepted', 'enabledWindows',
+                         'favoriteSymbols', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserCloudProfile(incoming()) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserCloudProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'themeStyle', 'riskBaseUsd',
+                         'alertsPaused', 'viableOnlyNotifications', 'scanIntervalSeconds',
+                         'aiServiceEnabled', 'disclaimerAccepted', 'enabledWindows',
+                         'favoriteSymbols', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // Private per-user cloud-synced journal entries
+      match /journal_notes/{noteId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'symbol', 'direction', 'strategyTag',
+                           'notes', 'netPnlUsd', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'symbol', 'direction', 'strategyTag',
+                           'notes', 'netPnlUsd', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidJournalCloudEntry(incoming()) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time;
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         isOwner(userId) &&
+                         isValidJournalCloudEntry(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'symbol', 'direction', 'strategyTag', 'notes', 'netPnlUsd', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+    }
+  }
+}

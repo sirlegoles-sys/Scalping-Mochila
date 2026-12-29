@@ -77,35 +77,16 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `main activity launches renders home switches all 4 themes and opens comparator and results without crashing`() {
+    fun `main activity launches into welcome auth screen with educational disclaimer and google sign in`() {
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_hero_resultados").assertExists()
-        composeRule.onNodeWithTag("btn_hero_comparador").assertExists()
+        composeRule.onNodeWithTag("auth_disclaimer_card").assertExists()
+        composeRule.onNodeWithTag("auth_disclaimer_checkbox").assertExists()
+        composeRule.onNodeWithTag("btn_google_sign_in").assertExists()
 
-        // Scroll vertical list to theme studio row and switch through all 4 visual themes
-        composeRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("home_theme_row"))
+        // Toggle educational disclaimer off and back on cleanly without crashing
+        composeRule.onNodeWithTag("auth_disclaimer_checkbox").performClick()
         composeRule.waitForIdle()
-        listOf(
-            "home_theme_arena_calida",
-            "home_theme_bosque_menta",
-            "home_theme_noche_suave",
-            "home_theme_pastel_dia"
-        ).forEach { tag ->
-            composeRule.onNodeWithTag("home_theme_row").performScrollToNode(hasTestTag(tag))
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag(tag).performClick()
-            composeRule.waitForIdle()
-        }
-
-        // Scroll back to Hero and navigate to Comparador and Resultados
-        composeRule.onNodeWithTag("home_lazy_column").performScrollToNode(hasTestTag("btn_hero_comparador"))
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_hero_comparador").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_back_comparator").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("btn_hero_resultados").performClick()
+        composeRule.onNodeWithTag("auth_disclaimer_checkbox").performClick()
         composeRule.waitForIdle()
     }
 }

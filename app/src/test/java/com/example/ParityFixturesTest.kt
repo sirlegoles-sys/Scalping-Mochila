@@ -1128,12 +1128,12 @@ class ParityFixturesTest {
     fun appThemeStyles_provideAtLeastThreeDistinctPersistedThemes() {
         val styles = com.example.ui.theme.AppThemeStyle.entries
         assertTrue("Debe haber al menos 3 estilos visuales seleccionables (actual: ${styles.size})", styles.size >= 3)
-        assertEquals(4, styles.size)
+        assertEquals(5, styles.size)
         styles.forEach { style ->
             assertEquals(style, com.example.ui.theme.AppThemeStyle.fromId(style.id))
             assertTrue(style.label.isNotBlank())
         }
-        assertEquals(com.example.ui.theme.AppThemeStyle.PASTEL_DIA, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
+        assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
     }
 
     @Test
@@ -1859,5 +1859,56 @@ class ParityFixturesTest {
         assertTrue("Debe incluir cátedra de estadística/matemática con fórmulas", classes.any { it.perspectiveTag.contains("Matemático") && it.formulasAndRules.size >= 5 })
         assertTrue("Debe incluir cátedra de física/cuántica del mercado", classes.any { it.perspectiveTag.contains("Físico") && it.coreExplanation.contains("Cuántico", ignoreCase = true) })
         assertTrue("Debe explicar mercados e índices", classes.any { it.title.contains("Índice", ignoreCase = true) })
+    }
+
+    @Test
+    fun scientificProjectionEngine_producesDeterministic30MinConeAndDayCloseRange() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 28, 9, 0)
+        val bars = (0 until 40).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + i * 0.28 + kotlin.math.sin(i * 0.6) * 0.12
+            val c = o + 0.22
+            MarketBar(
+                symbol = "BTC/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o,
+                high = maxOf(o, c) + 0.15,
+                low = minOf(o, c) - 0.12,
+                close = c,
+                volume = 95.0,
+                isClosed = true,
+                source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        val proj = com.example.domain.ScientificProjectionEngine.compute(
+            bars = bars,
+            signalDirection = com.example.data.SignalDirection.LONG
+        )
+        org.junit.Assert.assertNotNull("Debe calcular proyección científica +30 min", proj)
+        val p = proj!!
+        assertEquals(6, p.steps30m.size)
+        assertEquals(30, p.steps30m.last().minutesAhead)
+        assertTrue("Banda 90% superior debe superar banda 68% superior", p.steps30m.last().upper90 > p.steps30m.last().upper68)
+        assertTrue("Banda 68% superior debe superar precio central", p.steps30m.last().upper68 > p.steps30m.last().expectedPrice)
+        assertTrue("Precio central debe superar banda 68% inferior", p.steps30m.last().expectedPrice > p.steps30m.last().lower68)
+        assertTrue("Banda 68% inferior debe superar banda 90% inferior", p.steps30m.last().lower68 > p.steps30m.last().lower90)
+        assertTrue("Probabilidad alcista debe estar acotada", p.bullishProbPct in 18..88)
+        assertTrue("Rango cierre del día debe ser ordenado", p.dayClose.projectedCloseP20 < p.dayClose.projectedCloseBase && p.dayClose.projectedCloseBase < p.dayClose.projectedCloseP80)
+        assertTrue("Explicación científica no puede estar vacía", p.scientificExplanationEs.isNotBlank())
+    }
+
+    @Test
+    fun tradingViewSymbolMapper_mapsCryptoFxColombiaAndStocksAccurately() {
+        assertEquals("BINANCE:BTCUSDT", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("BTC/USD"))
+        assertEquals("FX:EURUSD", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("EUR/USD"))
+        assertEquals("FX_IDC:USDCOP", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("USD/COP"))
+        assertEquals("NASDAQ:NVDA", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("NVDA"))
+        assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId("OBSIDIANA_PRO"))
+        assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId(null))
+        assertTrue(com.example.data.AiAccessSecurityState().aiServiceEnabled)
     }
 }

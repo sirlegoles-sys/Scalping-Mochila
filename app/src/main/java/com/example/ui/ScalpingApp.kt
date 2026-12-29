@@ -40,9 +40,16 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import android.app.Application
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +59,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.JournalAccountType
 import com.example.data.local.JournalEntryEntity
 import com.example.domain.SessionCalendar
+import com.example.ui.auth.signOutUser
 import com.example.ui.components.SignalDetailCard
 import com.example.ui.screens.ActividadScreen
 import com.example.ui.screens.AjustesScreen
@@ -77,7 +88,12 @@ import com.example.ui.screens.ParityLabScreen
 import com.example.ui.screens.TendenciasScreen
 import com.example.ui.screens.VentanasScreen
 import com.example.ui.screens.VolatilidadScreen
+import com.example.ui.screens.WelcomeAuthScreen
+import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.ScalpingMochilaTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 
 private data class NavDestination(
     val tab: AppTab,
@@ -95,12 +111,58 @@ private val destinations = listOf(
 
 @Composable
 fun ScalpingApp(
-    viewModel: ScalpingViewModel = viewModel(),
+    initialSignalIdFromNotification: String? = null,
+    onNotificationSignalConsumed: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as Application
+    val auth = remember { Firebase.auth }
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
+    val activeUser = currentUser
+    if (activeUser == null) {
+        ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
+            WelcomeAuthScreen(
+                onAuthSuccess = { currentUser = auth.currentUser }
+            )
+        }
+        return
+    }
+
+    key(activeUser.uid) {
+        val uid = activeUser.uid
+        val viewModel: ScalpingViewModel = viewModel(
+            key = "scalping_vm_$uid",
+            factory = viewModelFactory {
+                initializer { ScalpingViewModel(app, uid) }
+            }
+        )
+        AuthenticatedScalpingShell(
+            viewModel = viewModel,
+            initialSignalIdFromNotification = initialSignalIdFromNotification,
+            onNotificationSignalConsumed = onNotificationSignalConsumed
+        )
+    }
+}
+
+@Composable
+private fun AuthenticatedScalpingShell(
+    viewModel: ScalpingViewModel,
     initialSignalIdFromNotification: String? = null,
     onNotificationSignalConsumed: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     LaunchedEffect(initialSignalIdFromNotification, state.folios.size) {
         val sigId = initialSignalIdFromNotification ?: return@LaunchedEffect
@@ -204,6 +266,7 @@ fun ScalpingApp(
                                 onToggleAlertsPaused = viewModel::toggleAlertsPaused,
                                 onRefreshMacro = viewModel::refreshMacroNewsNow,
                                 onRequestPermissionRefresh = viewModel::refreshNotificationPermissionState,
+                                onCheckUpdate = viewModel::checkForAppUpdate,
                                 onInstallUpdate = viewModel::installUpdateNow,
                                 onSelectThemeStyle = viewModel::setThemeStyle,
                                 modifier = contentModifier
@@ -331,10 +394,19 @@ fun ScalpingApp(
                                 onSendTestNotification = viewModel::sendTestNotification,
                                 onExportAuditJson = viewModel::prepareAuditExport,
                                 onSelectThemeStyle = viewModel::setThemeStyle,
+                                onToggleAiServiceEnabled = viewModel::toggleAiServiceEnabled,
                                 onSavePersonalGeminiKey = { key -> viewModel.savePersonalGeminiKey(key) },
                                 onClearPersonalGeminiKey = viewModel::clearPersonalGeminiKey,
                                 onToggleAiPasswordLock = viewModel::toggleAiPasswordLock,
                                 onUpdateAiPassword = viewModel::updateAiPassword,
+                                onSignOut = {
+                                    signOutUser(credentialManager, scope)
+                                },
+                                onDeleteAccount = {
+                                    viewModel.deleteMyAccountAndCloudData {
+                                        signOutUser(credentialManager, scope)
+                                    }
+                                },
                                 modifier = contentModifier
                             )
                             AppScreen.BITACORA -> AuditLogScreen(

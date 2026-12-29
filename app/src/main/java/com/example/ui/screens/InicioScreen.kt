@@ -123,6 +123,7 @@ fun InicioScreen(
     onToggleAlertsPaused: (Boolean) -> Unit = {},
     onRefreshMacro: () -> Unit = {},
     onRequestPermissionRefresh: () -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
     onSelectThemeStyle: (AppThemeStyle) -> Unit = {},
     modifier: Modifier = Modifier
@@ -323,15 +324,26 @@ fun InicioScreen(
                                     )
                                 }
                             }
+                            val hasUpdate = state.updateStatus?.isUpdateAvailable == true
                             Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(50)
+                                color = if (hasUpdate) Color(0xFF10B981) else Color.White.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        if (hasUpdate) onInstallUpdate() else onCheckUpdate()
+                                    }
+                                    .testTag("home_update_pill")
                             ) {
                                 Text(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                    text = when {
+                                        state.isCheckingUpdate -> "Buscando..."
+                                        hasUpdate -> "↑ Actualizar ${state.updateStatus?.latestTag ?: "nueva"}"
+                                        else -> "v${BuildConfig.VERSION_NAME} · Actualizar"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (hasUpdate) Color(0xFF031F16) else Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
                         }
@@ -364,15 +376,55 @@ fun InicioScreen(
                         }
                     }
 
-                    // Youthful bold greeting / title
+                    // Prominent Update Available Banner right in the Main Menu when a newer version is ready
+                    if (state.updateStatus?.isUpdateAvailable == true) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onInstallUpdate() }
+                                .testTag("home_update_available_banner"),
+                            color = Color(0xFF10B981),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Nueva actualización disponible (${state.updateStatus.latestTag ?: ""})",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF031F16)
+                                    )
+                                    Text(
+                                        text = "Toca aquí para descargar e instalar sin buscar en Ajustes.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF064E3B)
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Instalar actualización",
+                                    tint = Color(0xFF031F16)
+                                )
+                            }
+                        }
+                    }
+
+                    // Commercial bold greeting / user cloud status
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
                         Text(
-                            text = "Mi Radar",
+                            text = if (firstName != null) "Hola, $firstName" else "Radar Pro",
                             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
                             color = Color.White
                         )
                         Text(
-                            text = "Sesiones: $activeWinSummary · FX $2–$10 · Cripto ≤$25",
+                            text = "Sesiones: $activeWinSummary · Nube: ${state.cloudSyncStatus}",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.88f)
                         )

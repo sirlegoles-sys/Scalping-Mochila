@@ -83,7 +83,7 @@ class MarketFeedClient(
     suspend fun fetchCoinbaseCandles(
         symbol: String,
         timeframe: Timeframe,
-        limit: Int = 36,
+        limit: Int = 144,
         nowMillis: Long = System.currentTimeMillis()
     ): CandleFetchResult = withContext(Dispatchers.IO) {
         val productId = symbol.replace("/", "-")
@@ -308,7 +308,7 @@ class MarketFeedClient(
     suspend fun fetchKrakenOhlc(
         symbol: String,
         timeframe: Timeframe,
-        limit: Int = 36,
+        limit: Int = 144,
         nowMillis: Long = System.currentTimeMillis()
     ): CandleFetchResult = withContext(Dispatchers.IO) {
         val krakenPair = when (symbol.uppercase()) {
@@ -446,7 +446,7 @@ class MarketFeedClient(
      */
     suspend fun fetchYahooFxCandles(
         symbol: String,
-        limit: Int = 48,
+        limit: Int = 144,
         nowMillis: Long = System.currentTimeMillis()
     ): CandleFetchResult = withContext(Dispatchers.IO) {
         val yahooTicker = symbol.replace("/", "").uppercase() + "=X"
@@ -566,7 +566,7 @@ class MarketFeedClient(
      */
     suspend fun fetchYahooStockCandles(
         symbol: String,
-        limit: Int = 48,
+        limit: Int = 144,
         nowMillis: Long = System.currentTimeMillis()
     ): CandleFetchResult = withContext(Dispatchers.IO) {
         val startNs = System.nanoTime()
@@ -685,7 +685,7 @@ class MarketFeedClient(
         symbol: String,
         basket: BasketBlock,
         chartTf: com.example.domain.ChartTimeframe,
-        limit: Int = 42,
+        limit: Int = 144,
         nowMillis: Long = System.currentTimeMillis()
     ): List<MarketBar> = withContext(Dispatchers.IO) {
         try {

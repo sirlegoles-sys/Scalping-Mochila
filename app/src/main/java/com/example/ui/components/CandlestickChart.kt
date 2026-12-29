@@ -66,7 +66,10 @@ fun CandlestickChart(
     modifier: Modifier = Modifier,
     takeProfitPrice: Double? = null,
     assetTitleOverride: String? = null,
-    engineId: Int = 0
+    engineId: Int = 0,
+    expandedMode: Boolean = false,
+    onRequestExpand: (() -> Unit)? = null,
+    onRequestTradingView: (() -> Unit)? = null
 ) {
     if (bars.isEmpty()) return
 
@@ -201,6 +204,20 @@ fun CandlestickChart(
                     label = { Text("RSI / Estoc. / MACD", style = MaterialTheme.typography.labelSmall) }
                 )
             }
+            if (!expandedMode && onRequestExpand != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = onRequestExpand,
+                    label = { Text("⤢ Ampliar", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) }
+                )
+            }
+            if (!expandedMode && onRequestTradingView != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = onRequestTradingView,
+                    label = { Text("TradingView", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) }
+                )
+            }
         }
 
         // Interactive OHLCV + Indicator + Pivots + Latest Crossover readout strip
@@ -281,10 +298,12 @@ fun CandlestickChart(
             }
         }
 
+        val boxHeight = if (expandedMode) 390.dp else 256.dp
+        val canvasHeight = if (expandedMode) 370.dp else 236.dp
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(244.dp)
+                .height(boxHeight)
                 .background(chartBg, RoundedCornerShape(14.dp))
                 .border(1.dp, chartBorder, RoundedCornerShape(14.dp))
                 .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
@@ -292,7 +311,7 @@ fun CandlestickChart(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(224.dp)
+                    .height(canvasHeight)
                     .padding(end = 56.dp)
                     .pointerInput(bars) {
                         detectTapGestures { offset ->
