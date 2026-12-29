@@ -60,6 +60,7 @@ import com.example.data.AiAccessSecurityState
 import com.example.data.AiAccountSecurityStore
 import com.example.data.LiveRadarBus
 import com.example.data.ScanCutSummary
+import com.example.data.UserAccountStore
 import com.example.data.network.AiSetupRequiredException
 import com.example.data.network.AlertAiConsultantClient
 import com.example.data.network.AlertAiMessage
@@ -68,6 +69,7 @@ import com.example.data.network.InvestmentMarketClient
 import com.example.domain.AppLanguage
 import com.example.domain.AppLocalization
 import com.example.domain.ChartTimeframe
+import com.example.domain.ContentHygieneEngine
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.EffectivenessSummaryBoard
 import com.example.domain.EffectivenessVerifierEngine
@@ -135,8 +137,9 @@ enum class AvisosFilter(val label: String) {
 }
 
 enum class StrategyTab(val label: String) {
-    INTRADIA("Intradía + Sesión"),
-    LARGO_PLAZO("Estudio 9 Días")
+    RAPIDAS("⚡ Rápidas"),
+    DIA_SWING("📈 Día / Swing"),
+    ANALISIS_INVERSION("🔬 Análisis Inv.")
 }
 
 enum class VerifierFilter(val label: String) {
@@ -182,7 +185,7 @@ data class ScalpingUiState(
     val backStack: List<AppScreen> = emptyList(),
     val avisosSubTab: AvisosSubTab = AvisosSubTab.VIGENTES,
     val avisosFilter: AvisosFilter = AvisosFilter.TODOS,
-    val strategyTab: StrategyTab = StrategyTab.INTRADIA,
+    val strategyTab: StrategyTab = StrategyTab.RAPIDAS,
     val alertsPaused: Boolean = false,
     val viableOnlyNotifications: Boolean = false,
     val scanIntervalSeconds: Int = 15,
@@ -265,6 +268,10 @@ data class ScalpingUiState(
     val aiSecurityFeedback: String? = null,
     val userDisplayName: String = "",
     val userEmail: String = "",
+    val userAvatarPath: String = "",
+    val userPhotoUrl: String = "",
+    val biometricLockEnabled: Boolean = false,
+    val financialControlConsentAccepted: Boolean = false,
     val countryCode: String = "CO",
     val languageCode: String = "es",
     val timezoneId: String = "America/Bogota",
@@ -310,6 +317,7 @@ class ScalpingViewModel @JvmOverloads constructor(
     private val investmentClient = InvestmentMarketClient()
     private val alertAiClient = AlertAiConsultantClient(application)
     private val aiSecurityStore = AiAccountSecurityStore(application)
+    private val userAccountStore = UserAccountStore(application)
     private var aiSessionUnlocked = false
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private val cloudRepository: UserCloudRepository? = if (authenticatedUid.isNotBlank()) {
@@ -339,6 +347,7 @@ class ScalpingViewModel @JvmOverloads constructor(
     private val initialFirebaseUser = runCatching {
         if (authenticatedUid.isNotBlank()) Firebase.auth.currentUser else null
     }.getOrNull()
+    private val initialLocalAccount = userAccountStore.read()
 
     private val _uiState = MutableStateFlow(
         ScalpingUiState(
@@ -352,16 +361,26 @@ class ScalpingViewModel @JvmOverloads constructor(
             themeStyle = AppThemeStyle.fromId(prefs.getString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)),
             aiSecurity = aiSecurityStore.readState(
                 sessionUnlocked = false,
-                activeUserEmail = initialFirebaseUser?.email
+                activeUserEmail = initialFirebaseUser?.email ?: initialLocalAccount.email
             ),
-            userDisplayName = initialFirebaseUser?.displayName?.trim().orEmpty(),
-            userEmail = initialFirebaseUser?.email?.trim().orEmpty(),
+            userDisplayName = initialLocalAccount.displayName.ifBlank {
+                initialFirebaseUser?.displayName?.trim().orEmpty()
+            },
+            userEmail = initialLocalAccount.email.ifBlank {
+                initialFirebaseUser?.email?.trim().orEmpty()
+            },
+            userAvatarPath = initialLocalAccount.avatarLocalPath,
+            userPhotoUrl = initialLocalAccount.photoUrl.ifBlank {
+                initialFirebaseUser?.photoUrl?.toString().orEmpty()
+            },
+            biometricLockEnabled = initialLocalAccount.biometricEnabled,
+            financialControlConsentAccepted = initialLocalAccount.hasFinancialControlConsent,
             countryCode = AppLocalization.countryFor(prefs.getString("country_code", "CO")).code,
             languageCode = AppLanguage.fromCode(prefs.getString("language_code", "es")).code,
             timezoneId = prefs.getString("timezone_id", null)
                 ?.takeIf { it.isNotBlank() }
                 ?: AppLocalization.countryFor(prefs.getString("country_code", "CO")).timezoneId,
-            cloudSyncStatus = if (authenticatedUid.isNotBlank()) "Conectando nube..." else "Local"
+            cloudSyncStatus = if (authenticatedUid.isNotBlank() && initialFirebaseUser != null) "Conectando nube..." else "Perfil local activo"
         )
     )
     val uiState: StateFlow<ScalpingUiState> = _uiState.asStateFlow()
@@ -596,9 +615,14 @@ class ScalpingViewModel @JvmOverloads constructor(
                 .collect { pairs ->
                     if (pairs.isNotEmpty()) {
                         val (folios, liveIds) = withContext(Dispatchers.Default) {
-                            val f = pairs.map { it.first }
+                            val rawFolios = pairs.map { it.first }
                             val ids = pairs.filter { it.second }.map { it.first.signalId }.toSet()
-                            f to ids
+                            val swept = ContentHygieneEngine.sweepRedundantFolios(
+                                folios = rawFolios,
+                                liveFolioIds = ids,
+                                maxRetained = 45
+                            )
+                            swept to ids
                         }
                         _uiState.update { state ->
                             val nextSelected = if (folios.any { it.signalId == state.selectedFolioId }) {
@@ -1681,6 +1705,21 @@ class ScalpingViewModel @JvmOverloads constructor(
         syncCloudPreferences(aiServiceEnabled = enabled)
     }
 
+    fun updateProfileAvatarFromUri(uri: android.net.Uri) {
+        val savedPath = userAccountStore.saveAvatarFromPickerUri(uri) ?: return
+        _uiState.update { it.copy(userAvatarPath = savedPath) }
+    }
+
+    fun toggleBiometricLock(enabled: Boolean) {
+        val updated = userAccountStore.setBiometricEnabled(enabled)
+        _uiState.update { it.copy(biometricLockEnabled = updated.biometricEnabled) }
+    }
+
+    fun acceptFinancialControlConsent() {
+        val updated = userAccountStore.acceptFinancialControlConsent()
+        _uiState.update { it.copy(financialControlConsentAccepted = updated.hasFinancialControlConsent) }
+    }
+
     fun deleteMyAccountAndCloudData(onFinished: () -> Unit) {
         if (_uiState.value.isDeletingAccount) return
         viewModelScope.launch {
@@ -1688,6 +1727,7 @@ class ScalpingViewModel @JvmOverloads constructor(
             cloudProfileJob?.cancel()
             cloudRepository?.deleteAllUserCloudData()
             aiSecurityStore.clearAllLocalAiData()
+            userAccountStore.clearAll()
             runCatching {
                 Firebase.auth.currentUser?.delete()?.await()
             }.onFailure { err ->

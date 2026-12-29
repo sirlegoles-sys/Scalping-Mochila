@@ -164,21 +164,30 @@ object MacroEventEngine {
         nowUtcIso: String,
         feedErrors: Int
     ): MacroRiskSnapshot {
-        if (headlines.isEmpty()) {
+        val nowMs = runCatching { SessionCalendar.parseUtcMillis(nowUtcIso) }.getOrDefault(System.currentTimeMillis())
+        val hygiene = ContentHygieneEngine.filterHighValueNews(
+            headlines = headlines,
+            nowMillis = nowMs,
+            maxPerBucket = 2,
+            maxTotal = 8
+        )
+        val cleanHeadlines = hygiene.kept
+
+        if (cleanHeadlines.isEmpty()) {
             return MacroRiskSnapshot(
                 level = MacroRiskLevel.SIN_FEED,
                 headlines = emptyList(),
                 activeKeywords = emptyList(),
                 checkedAtUtc = nowUtcIso,
                 note = if (feedErrors > 0) {
-                    "No fue posible conectar con los feeds recientes de los últimos 7 días ($feedErrors err). No se inventan noticias."
+                    "No fue posible conectar con los feeds recientes ($feedErrors err). No se inventan noticias ni se muestran titulares viejos o de relleno."
                 } else {
-                    "Sin noticias recientes con proyección en los últimos 7 días en este corte. Se omitieron noticias viejas."
+                    hygiene.summarySpanish
                 },
-                weeklyOutlookSummary = "Sin noticias frescas (≤7 días) con proyección en este corte. Toca actualizar para volver a consultar."
+                weeklyOutlookSummary = "Sin noticias relevantes que aporten soporte técnico en este momento; priorizar estructura del precio."
             )
         }
-        val ordered = headlines.sortedByDescending { it.publishedEpochMs }
+        val ordered = cleanHeadlines.sortedByDescending { it.publishedEpochMs }
         val hits = ordered.flatMap { it.matchedKeywords }.distinct()
         val highShockWords = setOf(
             "FED", "RESERVA FEDERAL", "TASAS DE INTERÉS", "TASA DE INTERÉS", "INFLACIÓN",
@@ -190,9 +199,9 @@ object MacroEventEngine {
             else -> MacroRiskLevel.CALMA
         }
         val note = when (level) {
-            MacroRiskLevel.ALTA_VOLATILIDAD -> "Catalizadores recientes (≤7 días) de alta volatilidad (${hits.take(4).joinToString()}). Vigilar rupturas y mechas."
-            MacroRiskLevel.ATENCION -> "Noticias recientes (≤7 días) con impacto en curso (${hits.take(4).joinToString()}). Seguir confluencias ≥ 80%."
-            MacroRiskLevel.CALMA -> "${ordered.size} noticias frescas (≤7 días) analizadas sin alerta de choque."
+            MacroRiskLevel.ALTA_VOLATILIDAD -> "Catalizadores verificados de alta volatilidad (${hits.take(4).joinToString()}). ${hygiene.summarySpanish}"
+            MacroRiskLevel.ATENCION -> "Noticias relevantes con impacto activo (${hits.take(4).joinToString()}). ${hygiene.summarySpanish}"
+            MacroRiskLevel.CALMA -> hygiene.summarySpanish
             MacroRiskLevel.SIN_FEED -> "Sin datos."
         }
 
@@ -200,12 +209,12 @@ object MacroEventEngine {
         val summary = if (watchList.isNotEmpty()) {
             "Foco de volatilidad esta semana: ${watchList.joinToString(" · ") { "${it.instrumentLabel} (${it.biasLabel})" }}."
         } else {
-            "Semana en calma relativa según titulares recientes (≤7 días); priorizar estructura técnica y volatilidad intradía."
+            "Sin choque macro relevante en las noticias útiles filtradas; priorizar estructura técnica."
         }
 
         return MacroRiskSnapshot(
             level = level,
-            headlines = ordered.take(18),
+            headlines = ordered,
             activeKeywords = hits,
             checkedAtUtc = nowUtcIso,
             note = note,

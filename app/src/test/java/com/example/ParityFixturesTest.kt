@@ -2195,4 +2195,141 @@ class ParityFixturesTest {
         assertTrue(fromM5.days.first().isPositive)
         assertEquals("+2.0%", fromM5.days.first().formattedPct())
     }
+
+    @Test
+    fun contentHygieneEngine_dropsJunkFluffOldAndDuplicateNewsAndCapsPerAsset() {
+        val nowMs = SessionCalendar.parseUtcMillis("2026-12-28T18:00:00Z")
+        val freshMs = nowMs - 4L * 60L * 60L * 1000L // 4h ago
+        val staleMs = nowMs - 5L * 24L * 60L * 60L * 1000L // 5 days ago (>72h intraday limit)
+
+        val candidates = listOf(
+            // 1) Junk trivia (logo color change) -> MUST BE DROPPED
+            com.example.domain.MacroHeadline(
+                source = "Portal Cripto",
+                title = "Bitcoin cambió el color de su logo en aniversario viral con meme",
+                publishedRaw = "Hoy",
+                matchedKeywords = listOf("BITCOIN"),
+                link = "https://example.com/junk",
+                categoryTag = "Divisas/Cripto",
+                publishedEpochMs = freshMs
+            ),
+            // 2) Stale >72h non-macro news -> MUST BE DROPPED
+            com.example.domain.MacroHeadline(
+                source = "Portal Cripto",
+                title = "Bitcoin sube con impulso técnico hace cinco días",
+                publishedRaw = "Hace 5d",
+                matchedKeywords = listOf("BITCOIN"),
+                link = "https://example.com/old",
+                categoryTag = "Divisas/Cripto",
+                publishedEpochMs = staleMs
+            ),
+            // 3) High-value fresh BTC #1 -> KEPT
+            com.example.domain.MacroHeadline(
+                source = "Mercado Hoy",
+                title = "Bitcoin repunta tras fuerte liquidez institucional en ETF spot",
+                publishedRaw = "Hace 4h",
+                matchedKeywords = listOf("BITCOIN", "ETF"),
+                link = "https://example.com/btc1",
+                categoryTag = "Divisas/Cripto",
+                publishedEpochMs = freshMs
+            ),
+            // 4) Near-duplicate of #3 -> MUST BE DROPPED
+            com.example.domain.MacroHeadline(
+                source = "Otra Fuente",
+                title = "Bitcoin repunta tras fuerte liquidez institucional en ETF hoy",
+                publishedRaw = "Hace 3h",
+                matchedKeywords = listOf("BITCOIN", "ETF"),
+                link = "https://example.com/btc_dup",
+                categoryTag = "Divisas/Cripto",
+                publishedEpochMs = freshMs + 3_600_000L
+            ),
+            // 5) High-value fresh BTC #2 -> KEPT
+            com.example.domain.MacroHeadline(
+                source = "Reuters",
+                title = "Analistas proyectan ruptura de resistencia en BTC por flujo de capital",
+                publishedRaw = "Hace 2h",
+                matchedKeywords = listOf("BTC", "RUPTURA"),
+                link = "https://example.com/btc2",
+                categoryTag = "Divisas/Cripto",
+                publishedEpochMs = freshMs + 7_200_000L
+            ),
+            // 6) High-value fresh BTC #3 -> DROPPED by maxPerBucket = 2 cap!
+            com.example.domain.MacroHeadline(
+                source = "Bloomberg",
+                title = "Volatilidad de Bitcoin cae cerca de soporte clave mensual",
+                publishedRaw = "Hace 1h",
+                matchedKeywords = listOf("BITCOIN", "SOPORTE"),
+                link = "https://example.com/btc3",
+                categoryTag = "Divisas/Cripto",
+                publishedEpochMs = freshMs + 10_800_000L
+            )
+        )
+
+        val result = com.example.domain.ContentHygieneEngine.filterHighValueNews(
+            headlines = candidates,
+            nowMillis = nowMs,
+            maxPerBucket = 2,
+            maxTotal = 8
+        )
+        assertEquals(2, result.kept.size)
+        assertTrue(result.droppedJunkCount >= 1)
+        assertTrue(result.droppedOldCount >= 1)
+        assertTrue(result.droppedDuplicateCount >= 2)
+        assertTrue(result.kept.none { it.title.contains("logo", ignoreCase = true) })
+
+        val emptyResult = com.example.domain.ContentHygieneEngine.filterHighValueNews(
+            headlines = listOf(candidates.first()),
+            nowMillis = nowMs
+        )
+        assertTrue(emptyResult.kept.isEmpty())
+        assertTrue(emptyResult.summarySpanish.contains("Sin noticias de valor", ignoreCase = true))
+    }
+
+    @Test
+    fun longTermResearchEngine_detectsBubbleSurgeAndPanicCrashRebound() {
+        val startMs = SessionCalendar.cotMillis(2026, 12, 20, 9, 0)
+        // Parabolic bubble surge on NVDA (+15% rapid vertical climb, high RSI & high Z-score)
+        val bubbleBars = (0 until 16).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 100.0 + (if (i < 10) i * 0.25 else 2.5 + (i - 10) * 2.1)
+            val c = o + (if (i < 10) 0.20 else 2.0)
+            MarketBar(
+                symbol = "NVDA",
+                basket = BasketBlock.STOCKS_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = c + 0.3, low = o - 0.1, close = c, volume = 200.0,
+                isClosed = true, source = "YAHOO_EQUITY",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+        // Sharp panic crash on SOL/USD (-14% rapid flush, low RSI & negative Z-score)
+        val panicBars = (0 until 16).map { i ->
+            val openMs = startMs + i * 300_000L
+            val o = 200.0 - (if (i < 10) i * 0.30 else 3.0 + (i - 10) * 4.2)
+            val c = o - (if (i < 10) 0.25 else 4.0)
+            MarketBar(
+                symbol = "SOL/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                closeTimeUtc = SessionCalendar.formatUtcIso(openMs + 300_000L),
+                open = o, high = o + 0.2, low = c - 0.5, close = c, volume = 300.0,
+                isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = SessionCalendar.formatUtcIso(openMs + 301_000L)
+            )
+        }
+
+        val findings = com.example.domain.LongTermResearchEngine.scanAll(
+            liveM5BySymbol = mapOf("NVDA" to bubbleBars, "SOL/USD" to panicBars)
+        )
+        assertEquals(2, findings.size)
+        val nvda = findings.first { it.symbol == "NVDA" }
+        val sol = findings.first { it.symbol == "SOL/USD" }
+        assertEquals(com.example.domain.ResearchPhenomenon.BURBUJA_EUFORIA, nvda.phenomenon)
+        assertEquals(com.example.domain.ResearchPhenomenon.PANICO_REBOTE, sol.phenomenon)
+        assertTrue(nvda.changePct > 10.0)
+        assertTrue(sol.changePct < -10.0)
+    }
 }

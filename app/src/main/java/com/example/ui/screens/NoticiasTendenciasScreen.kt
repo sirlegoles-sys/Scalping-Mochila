@@ -151,7 +151,7 @@ fun NoticiasTendenciasScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Solo últimos 7 días con proyección · Hora Colombia",
+                            text = "Solo noticias útiles y vigentes · filtro anti-ruido activo",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -330,11 +330,12 @@ fun NoticiasTendenciasScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Sin titulares en este filtro todavía",
+                                text = "Sin noticias que aporten soporte técnico aquí",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                text = "Toca el botón de actualizar arriba para consultar los feeds reales en español (FED, BCE, Divisas, Cripto y Colombia). No inventamos noticias.",
+                                text = state.macroSnapshot?.note?.takeIf { it.isNotBlank() }
+                                    ?: "El motor de limpieza descartó noticias viejas o sin impacto real en el precio. Si aparecen catalizadores de valor, se mostrarán aquí (máx. 2 por activo).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

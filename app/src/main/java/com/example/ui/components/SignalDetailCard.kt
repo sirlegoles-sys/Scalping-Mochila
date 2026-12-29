@@ -221,6 +221,7 @@ fun SignalDetailCard(
                     entryPrice = folio.annotation.entryRefPrice,
                     takeProfitPrice = takeProfitRef,
                     invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
+                    alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc,
                     onExpandChart = { showExpandedChart = true },
                     onOpenTradingView = { showTradingView = true }
                 )

@@ -173,8 +173,8 @@ fun MasScreen(
                 icon = Icons.Rounded.AutoAwesome,
                 iconBg = Color(0xFFFCE6F2),
                 iconTint = Color(0xFFC23C7E),
-                title = "Estrategias (17 + 9 Internet activas)",
-                subtitle = "Apertura % (#17), Pivotes INT-09, Intradía, Volatilidad zigzag, Divergencia y Noticias"
+                title = "Estrategias (3 bloques activos)",
+                subtitle = "Rápidas (scalping), Día / Swing y Análisis Largo Plazo (burbuja, pánico, 3-3-3)"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }
@@ -184,8 +184,8 @@ fun MasScreen(
                 icon = Icons.Rounded.Tune,
                 iconBg = Color(0xFFECE8FF),
                 iconTint = Color(0xFF6347F5),
-                title = "Estilos y Ajustes",
-                subtitle = "4 temas visuales, avisos ≥80%, servicio 24/7 y actualizar APK"
+                title = "Perfil, Huella y Ajustes",
+                subtitle = "Tu foto, cuenta, huella digital, país/idioma, temas y actualizar APK"
             ) {
                 onNavigate(AppScreen.AJUSTES)
             }
@@ -199,17 +199,6 @@ fun MasScreen(
                 subtitle = "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano"
             ) {
                 onNavigate(AppScreen.MERCADOS)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.Insights,
-                iconBg = Color(0xFFD9F6EC),
-                iconTint = Color(0xFF0E8F6B),
-                title = "Actividad y Seguimientos",
-                subtitle = "Trazas en vivo y seguimiento histórico (${state.captureTraces.size} registros)"
-            ) {
-                onNavigate(AppScreen.ACTIVIDAD)
             }
         }
         item {

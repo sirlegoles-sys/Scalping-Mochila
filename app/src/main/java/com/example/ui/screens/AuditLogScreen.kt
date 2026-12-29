@@ -29,7 +29,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -62,9 +65,11 @@ fun AuditLogScreen(
     onClearExport: () -> Unit,
     onAddJournalEntry: (JournalEntryEntity) -> Unit,
     onDeleteJournalEntry: (Long) -> Unit,
+    onAcceptFinancialConsent: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var showTechnicalLogs by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -99,7 +104,9 @@ fun AuditLogScreen(
             FinancialJournalSection(
                 entries = state.journalEntries,
                 onAddEntry = onAddJournalEntry,
-                onDeleteEntry = onDeleteJournalEntry
+                onDeleteEntry = onDeleteJournalEntry,
+                hasFinancialConsent = state.financialControlConsentAccepted,
+                onAcceptFinancialConsent = onAcceptFinancialConsent
             )
         }
 
@@ -176,40 +183,47 @@ fun AuditLogScreen(
             }
         }
 
-        // Notification Outbox receipts
+        // Optional collapsed technical logs (keeps Control Financiero clean; avoids duplicate history walls)
         item {
-            Text(
-                text = "Bandeja de salida (notification_outbox · ${state.outboxEntries.size})",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        if (state.outboxEntries.isEmpty()) {
-            item {
-                EmptyLogNote("Sin eventos en notification_outbox todavía. Ejecuta un escaneo en vivo o prueba el aviso local.")
+            OutlinedButton(
+                onClick = { showTechnicalLogs = !showTechnicalLogs },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("btn_toggle_technical_logs")
+            ) {
+                Text(
+                    if (showTechnicalLogs) {
+                        "Ocultar diagnóstico técnico (${state.outboxEntries.size} acuses · ${state.captureTraces.size} trazas)"
+                    } else {
+                        "Ver diagnóstico técnico opcional (${state.outboxEntries.size} acuses · ${state.captureTraces.size} trazas)"
+                    }
+                )
             }
-        } else {
-            items(state.outboxEntries.take(20), key = { it.outboxId }) { entry ->
-                OutboxRowCard(entry)
-            }
         }
-
-        // Capture Traces HTTP log
-        item {
-            Text(
-                text = "Trazas HTTP de captura (${state.captureTraces.size})",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-        if (state.captureTraces.isEmpty()) {
-            item {
-                EmptyLogNote("Aún no se han ejecutado cortes reales. Pulsa «Escanear mercado real» en la pestaña Radar.")
+        if (showTechnicalLogs) {
+            if (state.outboxEntries.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Bandeja de salida reciente (últimos 8)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                items(state.outboxEntries.take(8), key = { it.outboxId }) { entry ->
+                    OutboxRowCard(entry)
+                }
             }
-        } else {
-            items(state.captureTraces.take(30), key = { it.id }) { trace ->
-                TraceRowCard(trace)
+            if (state.captureTraces.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Trazas HTTP recientes (últimas 8)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                items(state.captureTraces.take(8), key = { it.id }) { trace ->
+                    TraceRowCard(trace)
+                }
             }
         }
     }

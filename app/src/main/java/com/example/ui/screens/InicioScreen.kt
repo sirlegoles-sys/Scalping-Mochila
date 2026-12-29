@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Schedule
@@ -74,11 +75,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
@@ -92,6 +95,7 @@ import com.example.ui.ScalpingUiState
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.EmeraldPrimary
+import java.io.File
 import java.util.Locale
 
 private data class QuickBubbleItem(
@@ -415,19 +419,64 @@ fun InicioScreen(
                         }
                     }
 
-                    // Commercial bold greeting / user cloud status
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
-                        Text(
-                            text = if (firstName != null) "Hola, $firstName" else "Radar Pro",
-                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Sesiones: $activeWinSummary · Nube: ${state.cloudSyncStatus}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
-                        )
+                    // Commercial bold greeting with User Face Avatar & profile tap
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val avatarModel: Any? = remember(state.userAvatarPath, state.userPhotoUrl) {
+                            if (state.userAvatarPath.isNotBlank() && File(state.userAvatarPath).exists()) {
+                                File(state.userAvatarPath)
+                            } else {
+                                state.userPhotoUrl.takeIf { it.isNotBlank() }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .clickable { onNavigate(AppScreen.AJUSTES) }
+                                .testTag("home_user_avatar"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (avatarModel != null) {
+                                AsyncImage(
+                                    model = avatarModel,
+                                    contentDescription = "Perfil del usuario",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = "Perfil del usuario",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
+                            Text(
+                                text = if (firstName != null) "Hola, $firstName" else "Radar Pro",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Sesiones: $activeWinSummary · ${state.cloudSyncStatus}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     // Glassmorphic Radar On/Off Pill (spacious, never clipped!)

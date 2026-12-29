@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -57,23 +58,30 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import coil.compose.AsyncImage
 import com.example.domain.AppLanguage
 import com.example.domain.AppLocalization
+import com.example.ui.auth.BiometricLockHelper
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import java.io.File
 
 /**
  * PDF p.20: Ajustes — Clean 4-step user configuration at top;
@@ -100,6 +108,8 @@ fun AjustesScreen(
     onClearPersonalGeminiKey: () -> Unit = {},
     onToggleAiPasswordLock: (Boolean) -> Unit = {},
     onUpdateAiPassword: (String, String) -> Unit = { _, _ -> },
+    onPickProfileAvatarUri: (android.net.Uri) -> Unit = {},
+    onToggleBiometricLock: (Boolean) -> Unit = {},
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -114,6 +124,12 @@ fun AjustesScreen(
         )
     }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val biometricCapable = remember(context) { BiometricLockHelper.isDeviceBiometricCapable(context) }
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onPickProfileAvatarUri(uri)
+    }
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
@@ -199,23 +215,74 @@ fun AjustesScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.CloudDone,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            val avatarModel: Any? = remember(state.userAvatarPath, state.userPhotoUrl) {
+                                if (state.userAvatarPath.isNotBlank() && File(state.userAvatarPath).exists()) {
+                                    File(state.userAvatarPath)
+                                } else {
+                                    state.userPhotoUrl.takeIf { it.isNotBlank() }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .clickable {
+                                        avatarPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .testTag("ajustes_avatar_picker"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (avatarModel != null) {
+                                    AsyncImage(
+                                        model = avatarModel,
+                                        contentDescription = "Foto de perfil del usuario",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = "Cambiar foto de perfil",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AddAPhoto,
+                                        contentDescription = "Cambiar foto",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
                             Column {
                                 Text(
                                     text = state.userDisplayName.ifBlank { "Cuenta de usuario" },
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Text(
-                                    text = state.userEmail.ifBlank { "Sesión activa de Google" },
+                                    text = state.userEmail.ifBlank { "Sesión activa" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Toca tu foto para cambiar rostro",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -224,6 +291,49 @@ fun AjustesScreen(
                             containerColor = EmeraldContainer.copy(alpha = 0.7f),
                             contentColor = EmeraldOnContainer
                         )
+                    }
+
+                    // Biometric Fingerprint Lock Switch
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Fingerprint,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Bloqueo con huella digital",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = if (biometricCapable) {
+                                        "Pide huella o PIN del dispositivo al abrir tu cuenta."
+                                    } else {
+                                        "Configura huella o bloqueo de pantalla en Android para activarlo."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = state.biometricLockEnabled,
+                                enabled = biometricCapable,
+                                onCheckedChange = onToggleBiometricLock,
+                                modifier = Modifier.testTag("switch_biometric_lock")
+                            )
+                        }
                     }
 
                     Text(

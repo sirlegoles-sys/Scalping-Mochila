@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -26,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +68,8 @@ fun FinancialJournalSection(
     entries: List<JournalEntryEntity>,
     onAddEntry: (JournalEntryEntity) -> Unit,
     onDeleteEntry: (Long) -> Unit,
+    hasFinancialConsent: Boolean = true,
+    onAcceptFinancialConsent: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.SEMANAL) }
@@ -72,6 +77,82 @@ fun FinancialJournalSection(
     var showForm by remember { mutableStateOf(false) }
     var showXtbReportForm by remember { mutableStateOf(false) }
     var showCsvImporter by remember { mutableStateOf(false) }
+    var pendingConsentAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var dialogResponsibilityChecked by remember { mutableStateOf(false) }
+    var dialogPrivacyChecked by remember { mutableStateOf(false) }
+
+    fun requireFinancialConsentThen(action: () -> Unit) {
+        if (hasFinancialConsent) {
+            action()
+        } else {
+            dialogResponsibilityChecked = false
+            dialogPrivacyChecked = false
+            pendingConsentAction = action
+        }
+    }
+
+    if (pendingConsentAction != null) {
+        AlertDialog(
+            onDismissRequest = { pendingConsentAction = null },
+            icon = { Icon(Icons.Filled.Shield, contentDescription = null, tint = EmeraldPrimary) },
+            title = {
+                Text(
+                    text = "Autorización de Control Financiero y Datos",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Antes de registrar tu primera entrada o informe financiero, confirma estas dos autorizaciones para tu protección:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(verticalAlignment = Alignment.Top) {
+                        Checkbox(
+                            checked = dialogResponsibilityChecked,
+                            onCheckedChange = { dialogResponsibilityChecked = it },
+                            modifier = Modifier.testTag("fin_consent_resp_check")
+                        )
+                        Text(
+                            text = "Entiendo que el Control Financiero es una bitácora personal auto-gestionada. La aplicación no ejecuta operaciones, no custodia dinero ni ofrece asesoría financiera; toda decisión es responsabilidad exclusiva del usuario.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.Top) {
+                        Checkbox(
+                            checked = dialogPrivacyChecked,
+                            onCheckedChange = { dialogPrivacyChecked = it },
+                            modifier = Modifier.testTag("fin_consent_data_check")
+                        )
+                        Text(
+                            text = "Autorizo guardar mis registros financieros y métricas personales bajo mi perfil de usuario (local y/o mi nube privada), con derecho a exportarlos o eliminarlos en cualquier momento.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onAcceptFinancialConsent()
+                        val action = pendingConsentAction
+                        pendingConsentAction = null
+                        action?.invoke()
+                    },
+                    enabled = dialogResponsibilityChecked && dialogPrivacyChecked,
+                    modifier = Modifier.testTag("btn_accept_financial_consent")
+                ) {
+                    Text("Autorizar y continuar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConsentAction = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
     var csvText by remember { mutableStateOf("") }
     var csvIsSynthetic by remember { mutableStateOf(false) }
     var csvPreview by remember { mutableStateOf<CsvImportPreview?>(null) }
@@ -133,6 +214,11 @@ fun FinancialJournalSection(
                 text = "Registra tus entradas individuales, informes XTB (Diario, Semanal, Mensual), CSV y planes de inversión. Separa Real, Demo, Simulación, Depósitos y Retiros.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SemanticPill(
+                text = if (hasFinancialConsent) "✓ Permiso financiero y de datos autorizado" else "🔒 Requiere autorización legal en la primera entrada",
+                containerColor = if (hasFinancialConsent) EmeraldContainer.copy(alpha = 0.65f) else AmberContainer.copy(alpha = 0.7f),
+                contentColor = if (hasFinancialConsent) EmeraldOnContainer else AmberOnContainer
             )
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -218,12 +304,16 @@ fun FinancialJournalSection(
             ) {
                 Button(
                     onClick = {
-                        showXtbReportForm = !showXtbReportForm
                         if (showXtbReportForm) {
-                            showForm = false
-                            showCsvImporter = false
+                            showXtbReportForm = false
+                        } else {
+                            requireFinancialConsentThen {
+                                showXtbReportForm = true
+                                showForm = false
+                                showCsvImporter = false
+                                xtbSavedFeedback = null
+                            }
                         }
-                        xtbSavedFeedback = null
                     },
                     modifier = Modifier.testTag("btn_toggle_xtb_report_form")
                 ) {
@@ -232,10 +322,14 @@ fun FinancialJournalSection(
                 }
                 OutlinedButton(
                     onClick = {
-                        showForm = !showForm
                         if (showForm) {
-                            showXtbReportForm = false
-                            showCsvImporter = false
+                            showForm = false
+                        } else {
+                            requireFinancialConsentThen {
+                                showForm = true
+                                showXtbReportForm = false
+                                showCsvImporter = false
+                            }
                         }
                     },
                     modifier = Modifier.testTag("btn_toggle_journal_form")
@@ -245,10 +339,14 @@ fun FinancialJournalSection(
                 }
                 OutlinedButton(
                     onClick = {
-                        showCsvImporter = !showCsvImporter
                         if (showCsvImporter) {
-                            showXtbReportForm = false
-                            showForm = false
+                            showCsvImporter = false
+                        } else {
+                            requireFinancialConsentThen {
+                                showCsvImporter = true
+                                showXtbReportForm = false
+                                showForm = false
+                            }
                         }
                     },
                     modifier = Modifier.testTag("btn_toggle_csv_importer")

@@ -65,6 +65,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.JournalAccountType
+import com.example.data.UserAccountStore
 import com.example.data.local.JournalEntryEntity
 import com.example.domain.AppLocalization
 import com.example.domain.SessionCalendar
@@ -76,6 +77,7 @@ import com.example.ui.screens.AjustesScreen
 import com.example.ui.screens.AssetDetailScreen
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.AvisosScreen
+import com.example.ui.screens.BiometricUnlockGateScreen
 import com.example.ui.screens.ComparatorScreen
 import com.example.ui.screens.EffectivenessScreen
 import com.example.ui.screens.EstrategiasScreen
@@ -119,55 +121,74 @@ fun ScalpingApp(
     val context = LocalContext.current
     val app = context.applicationContext as Application
     val firebaseAvailable = remember(context) { isFirebaseConfigured(context) }
+    val accountStore = remember(context) { UserAccountStore(context) }
+    var localAccount by remember { mutableStateOf(accountStore.read()) }
+    var biometricUnlocked by remember { mutableStateOf(!localAccount.biometricEnabled) }
 
-    // If this APK was built in GitHub CI without google-services.json, launch cleanly in local-only mode
-    // (zero Firestore reads/writes) rather than crashing with "Default FirebaseApp is not initialized".
-    if (!firebaseAvailable) {
-        val localVm: ScalpingViewModel = viewModel(
-            key = "scalping_vm_local_offline",
-            factory = viewModelFactory {
-                initializer { ScalpingViewModel(app, "") }
+    val auth = remember(firebaseAvailable) {
+        if (firebaseAvailable) runCatching { Firebase.auth }.getOrNull() else null
+    }
+    var currentFirebaseUser by remember(auth) { mutableStateOf(auth?.currentUser) }
+
+    if (auth != null) {
+        DisposableEffect(auth) {
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentFirebaseUser = firebaseAuth.currentUser
             }
-        )
-        AuthenticatedScalpingShell(
-            viewModel = localVm,
-            initialSignalIdFromNotification = initialSignalIdFromNotification,
-            onNotificationSignalConsumed = onNotificationSignalConsumed
-        )
-        return
-    }
-
-    val auth = remember { Firebase.auth }
-    var currentUser by remember { mutableStateOf(auth.currentUser) }
-
-    DisposableEffect(auth) {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
         }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
     }
 
-    val activeUser = currentUser
-    if (activeUser == null) {
+    val isSignedIn = localAccount.isSignedIn || (currentFirebaseUser != null && localAccount.hasLegalAndDataConsent)
+
+    // Always require user login & legal/privacy consents on first entry (both Firebase & standalone APK!)
+    if (!isSignedIn) {
         ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
             WelcomeAuthScreen(
-                onAuthSuccess = { currentUser = auth.currentUser }
+                firebaseAvailable = firebaseAvailable,
+                onAuthSuccess = { savedAccount ->
+                    localAccount = savedAccount
+                    currentFirebaseUser = auth?.currentUser
+                    biometricUnlocked = true
+                }
             )
         }
         return
     }
 
-    key(activeUser.uid) {
-        val uid = activeUser.uid
+    // If user enabled fingerprint / biometric protection, verify before revealing app
+    if (localAccount.biometricEnabled && !biometricUnlocked) {
+        ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
+            BiometricUnlockGateScreen(
+                account = localAccount,
+                onUnlocked = { biometricUnlocked = true },
+                onSignOutFallback = {
+                    localAccount = accountStore.signOut()
+                    biometricUnlocked = false
+                }
+            )
+        }
+        return
+    }
+
+    val resolvedUid = currentFirebaseUser?.uid ?: localAccount.uid.ifBlank { "local_profile" }
+    val cloudUidForVm = if (firebaseAvailable && currentFirebaseUser != null) currentFirebaseUser!!.uid else ""
+
+    key(resolvedUid) {
         val viewModel: ScalpingViewModel = viewModel(
-            key = "scalping_vm_$uid",
+            key = "scalping_vm_$resolvedUid",
             factory = viewModelFactory {
-                initializer { ScalpingViewModel(app, uid) }
+                initializer { ScalpingViewModel(app, cloudUidForVm) }
             }
         )
         AuthenticatedScalpingShell(
             viewModel = viewModel,
+            firebaseAvailable = firebaseAvailable,
+            onLocalSignOut = {
+                localAccount = accountStore.signOut()
+                biometricUnlocked = false
+            },
             initialSignalIdFromNotification = initialSignalIdFromNotification,
             onNotificationSignalConsumed = onNotificationSignalConsumed
         )
@@ -177,6 +198,8 @@ fun ScalpingApp(
 @Composable
 private fun AuthenticatedScalpingShell(
     viewModel: ScalpingViewModel,
+    firebaseAvailable: Boolean,
+    onLocalSignOut: () -> Unit,
     initialSignalIdFromNotification: String? = null,
     onNotificationSignalConsumed: () -> Unit = {}
 ) {
@@ -433,12 +456,20 @@ private fun AuthenticatedScalpingShell(
                                 onClearPersonalGeminiKey = viewModel::clearPersonalGeminiKey,
                                 onToggleAiPasswordLock = viewModel::toggleAiPasswordLock,
                                 onUpdateAiPassword = viewModel::updateAiPassword,
+                                onPickProfileAvatarUri = viewModel::updateProfileAvatarFromUri,
+                                onToggleBiometricLock = viewModel::toggleBiometricLock,
                                 onSignOut = {
-                                    signOutUser(credentialManager, scope)
+                                    if (firebaseAvailable) {
+                                        signOutUser(credentialManager, scope)
+                                    }
+                                    onLocalSignOut()
                                 },
                                 onDeleteAccount = {
                                     viewModel.deleteMyAccountAndCloudData {
-                                        signOutUser(credentialManager, scope)
+                                        if (firebaseAvailable) {
+                                            signOutUser(credentialManager, scope)
+                                        }
+                                        onLocalSignOut()
                                     }
                                 },
                                 modifier = contentModifier
@@ -451,6 +482,7 @@ private fun AuthenticatedScalpingShell(
                                 onClearExport = viewModel::clearAuditExport,
                                 onAddJournalEntry = viewModel::addJournalEntry,
                                 onDeleteJournalEntry = viewModel::deleteJournalEntry,
+                                onAcceptFinancialConsent = viewModel::acceptFinancialControlConsent,
                                 modifier = contentModifier
                             )
                             AppScreen.PARIDAD -> ParityLabScreen(

@@ -75,6 +75,7 @@ fun ScientificProjectionCanvasCard(
     entryPrice: Double,
     takeProfitPrice: Double?,
     invalidationPrice: Double?,
+    alertTimeUtc: String? = null,
     onExpandChart: (() -> Unit)? = null,
     onOpenTradingView: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -90,11 +91,50 @@ fun ScientificProjectionCanvasCard(
         }
     }
 
-    val report = remember(bars, direction, entryPrice, takeProfitPrice, invalidationPrice) {
+    // Locate the exact bar where the alert was emitted so we clearly show:
+    // 1) Real curve before alert -> 2) Exact Alert Point (● Aviso) -> 3) Real curve to NOW (● Actual) -> 4) Dotted +30m projection
+    val alertIdx = remember(displayedHistory, alertTimeUtc, entryPrice) {
+        val lastIdx = displayedHistory.lastIndex.coerceAtLeast(0)
+        if (alertTimeUtc.isNullOrBlank()) {
+            lastIdx
+        } else {
+            val alertMs = runCatching { SessionCalendar.parseUtcMillis(alertTimeUtc) }.getOrNull()
+            if (alertMs == null) {
+                lastIdx
+            } else {
+                var bestIdx = lastIdx
+                var bestDiff = Long.MAX_VALUE
+                displayedHistory.forEachIndexed { idx, b ->
+                    val bMs = runCatching { SessionCalendar.parseUtcMillis(b.closeTimeUtc) }.getOrNull() ?: return@forEachIndexed
+                    val diff = kotlin.math.abs(bMs - alertMs)
+                    if (diff < bestDiff) {
+                        bestDiff = diff
+                        bestIdx = idx
+                    }
+                }
+                bestIdx.coerceIn(0, lastIdx)
+            }
+        }
+    }
+    val hasPostAlertProgress = alertIdx < displayedHistory.lastIndex
+    val alertBar = displayedHistory[alertIdx]
+    val currentBar = displayedHistory.last()
+    val alertAnchorPrice = entryPrice.takeIf { it > 0.0 } ?: alertBar.close
+    val currentPrice = currentBar.close
+    val moveSinceAlertPct = if (alertAnchorPrice > 0.0) {
+        ((currentPrice - alertAnchorPrice) / alertAnchorPrice) * 100.0
+    } else 0.0
+    val postAlertFavorable = when (direction) {
+        SignalDirection.LONG -> currentPrice >= alertAnchorPrice
+        SignalDirection.SHORT -> currentPrice <= alertAnchorPrice
+        SignalDirection.NEUTRAL -> true
+    }
+
+    val report = remember(bars, direction, currentPrice, takeProfitPrice, invalidationPrice) {
         ScientificProjectionEngine.compute(
             bars = bars,
             signalDirection = direction,
-            entryPrice = entryPrice,
+            entryPrice = currentPrice.takeIf { it > 0.0 } ?: entryPrice,
             takeProfitPrice = takeProfitPrice,
             invalidationPrice = invalidationPrice
         )
@@ -115,11 +155,11 @@ fun ScientificProjectionCanvasCard(
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     val historyLineColor = MaterialTheme.colorScheme.onSurface
 
-    val firstCot = remember(displayedHistory) {
-        SessionCalendar.formatCotFromUtcIso(displayedHistory.first().openTimeUtc)
+    val alertCot = remember(alertBar) {
+        SessionCalendar.formatCotTimeOnlyFromUtcIso(alertBar.closeTimeUtc)
     }
-    val alertCot = remember(displayedHistory) {
-        SessionCalendar.formatCotFromUtcIso(displayedHistory.last().closeTimeUtc)
+    val currentCot = remember(currentBar) {
+        SessionCalendar.formatCotTimeOnlyFromUtcIso(currentBar.closeTimeUtc)
     }
 
     Surface(
@@ -231,22 +271,22 @@ fun ScientificProjectionCanvasCard(
                     fun priceToY(p: Double): Float =
                         topPad + ((padMax - p) / padRange).toFloat().coerceIn(0f, 1f) * usableH
 
-                    // Split canvas: Left 62% extended history -> Alert Point -> Right 38% +30 min projection zone
-                    val alertX = w * 0.62f
-                    val forecastW = w - alertX - 8f
+                    // Split canvas: Left 62% real intraday history (pre-alert -> Punto Aviso -> Punto Actual) -> Right 38% dotted +30 min projection
+                    val nowX = w * 0.62f
+                    val forecastW = w - nowX - 8f
 
-                    // Shaded forecast background zone
+                    // Shaded forecast background zone (starts from Punto Actual)
                     drawRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.09f),
+                                accentColor.copy(alpha = 0.10f),
                                 accentColor.copy(alpha = 0.02f)
                             ),
-                            startX = alertX,
+                            startX = nowX,
                             endX = w
                         ),
-                        topLeft = Offset(alertX, 0f),
-                        size = androidx.compose.ui.geometry.Size(w - alertX, h)
+                        topLeft = Offset(nowX, 0f),
+                        size = androidx.compose.ui.geometry.Size(w - nowX, h)
                     )
 
                     // Horizontal gridlines
@@ -265,7 +305,7 @@ fun ScientificProjectionCanvasCard(
                         val y = priceToY(tp)
                         drawLine(
                             color = EmeraldPrimary.copy(alpha = 0.75f),
-                            start = Offset(alertX, y),
+                            start = Offset(nowX, y),
                             end = Offset(w, y),
                             strokeWidth = 1.6f,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
@@ -275,132 +315,171 @@ fun ScientificProjectionCanvasCard(
                         val y = priceToY(inv)
                         drawLine(
                             color = CrimsonBlocked.copy(alpha = 0.75f),
-                            start = Offset(alertX, y),
+                            start = Offset(nowX, y),
                             end = Offset(w, y),
                             strokeWidth = 1.6f,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
                         )
                     }
 
-                    // 1. Draw extended intraday history path up to alertX
+                    // 1. Draw real intraday history path up to nowX (Punto Actual)
                     val histCount = displayedHistory.size
-                    val histPath = Path()
+                    val stepHistX = if (histCount > 1) nowX / (histCount - 1) else nowX
+                    val alertX = alertIdx * stepHistX
+                    val alertY = priceToY(alertAnchorPrice)
+                    val currentY = priceToY(currentPrice)
+
+                    // Pre-alert real curve (solid neutral)
+                    val preAlertPath = Path()
                     val histFillPath = Path()
-                    val stepHistX = if (histCount > 1) alertX / (histCount - 1) else alertX
                     displayedHistory.forEachIndexed { idx, bar ->
                         val x = idx * stepHistX
                         val y = priceToY(bar.close)
                         if (idx == 0) {
-                            histPath.moveTo(x, y)
+                            preAlertPath.moveTo(x, y)
                             histFillPath.moveTo(x, topPad + usableH)
                             histFillPath.lineTo(x, y)
                         } else {
-                            histPath.lineTo(x, y)
+                            if (idx <= alertIdx) {
+                                preAlertPath.lineTo(x, y)
+                            }
                             histFillPath.lineTo(x, y)
                         }
                     }
-                    histFillPath.lineTo(alertX, topPad + usableH)
+                    histFillPath.lineTo(nowX, topPad + usableH)
                     histFillPath.close()
 
                     drawPath(
                         path = histFillPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                CyanLab.copy(alpha = 0.16f),
+                                CyanLab.copy(alpha = 0.14f),
                                 Color.Transparent
                             )
                         )
                     )
                     drawPath(
-                        path = histPath,
-                        color = historyLineColor.copy(alpha = 0.9f),
+                        path = preAlertPath,
+                        color = historyLineColor.copy(alpha = 0.78f),
                         style = Stroke(width = 2.4f, cap = StrokeCap.Round)
                     )
 
-                    // 2. Vertical "Punto del Aviso" separator line
-                    val anchorY = priceToY(report.anchorPrice)
+                    // Post-alert real curve from Punto del Aviso -> Punto Actual (bold emerald or crimson)
+                    if (hasPostAlertProgress) {
+                        val postPath = Path()
+                        for (idx in alertIdx..displayedHistory.lastIndex) {
+                            val x = idx * stepHistX
+                            val y = priceToY(displayedHistory[idx].close)
+                            if (idx == alertIdx) postPath.moveTo(x, y) else postPath.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = postPath,
+                            color = if (postAlertFavorable) EmeraldPrimary else CrimsonBlocked,
+                            style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+                        )
+                    }
+
+                    // 2a. Vertical guide line at exact "Punto del Aviso"
                     drawLine(
-                        color = CyanLab,
+                        color = CyanLab.copy(alpha = 0.85f),
                         start = Offset(alertX, 0f),
                         end = Offset(alertX, h),
-                        strokeWidth = 2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f))
+                        strokeWidth = 1.8f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f))
                     )
 
-                    // 3. Draw 90% and 68% probabilistic cones into the +30 min future zone
+                    // 2b. Vertical guide line at "Punto Actual (AHORA)" if different from alertX
+                    if (hasPostAlertProgress) {
+                        drawLine(
+                            color = Color(0xFFF59E0B).copy(alpha = 0.85f),
+                            start = Offset(nowX, 0f),
+                            end = Offset(nowX, h),
+                            strokeWidth = 1.8f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f))
+                        )
+                    }
+
+                    // 3. Draw 90% and 68% probabilistic cones continuing seamlessly from Punto Actual (nowX, currentY)
                     val steps = report.steps30m
                     val stepProjX = forecastW / steps.size.toFloat()
 
                     val cone90 = Path().apply {
-                        moveTo(alertX, anchorY)
+                        moveTo(nowX, currentY)
                         steps.forEachIndexed { i, pt ->
-                            lineTo(alertX + (i + 1) * stepProjX, priceToY(pt.upper90))
+                            lineTo(nowX + (i + 1) * stepProjX, priceToY(pt.upper90))
                         }
                         for (i in steps.lastIndex downTo 0) {
-                            lineTo(alertX + (i + 1) * stepProjX, priceToY(steps[i].lower90))
+                            lineTo(nowX + (i + 1) * stepProjX, priceToY(steps[i].lower90))
                         }
                         close()
                     }
                     drawPath(path = cone90, color = accentColor.copy(alpha = 0.14f))
 
                     val cone68 = Path().apply {
-                        moveTo(alertX, anchorY)
+                        moveTo(nowX, currentY)
                         steps.forEachIndexed { i, pt ->
-                            lineTo(alertX + (i + 1) * stepProjX, priceToY(pt.upper68))
+                            lineTo(nowX + (i + 1) * stepProjX, priceToY(pt.upper68))
                         }
                         for (i in steps.lastIndex downTo 0) {
-                            lineTo(alertX + (i + 1) * stepProjX, priceToY(steps[i].lower68))
+                            lineTo(nowX + (i + 1) * stepProjX, priceToY(steps[i].lower68))
                         }
                         close()
                     }
                     drawPath(path = cone68, color = accentColor.copy(alpha = 0.25f))
 
-                    // 4. Median expected +30 min trajectory line
+                    // 4. Dotted / Dashed Future Projection Curve continuing seamlessly from Punto Actual
                     val projPath = Path().apply {
-                        moveTo(alertX, anchorY)
+                        moveTo(nowX, currentY)
                         steps.forEachIndexed { i, pt ->
-                            lineTo(alertX + (i + 1) * stepProjX, priceToY(pt.expectedPrice))
+                            lineTo(nowX + (i + 1) * stepProjX, priceToY(pt.expectedPrice))
                         }
                     }
                     drawPath(
                         path = projPath,
                         color = accentColor,
                         style = Stroke(
-                            width = 3.2f,
+                            width = 3.4f,
                             cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f))
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 7f))
                         )
                     )
 
                     // Terminal dot at +30 min
-                    val endX = alertX + steps.size * stepProjX
+                    val endX = nowX + steps.size * stepProjX
                     val endY = priceToY(steps.last().expectedPrice)
                     drawCircle(color = accentColor.copy(alpha = 0.30f), radius = 10f, center = Offset(endX, endY))
                     drawCircle(color = accentColor, radius = 5f, center = Offset(endX, endY))
 
-                    // Anchor dot at Punto del Aviso
-                    drawCircle(color = CyanLab.copy(alpha = 0.28f), radius = 10f, center = Offset(alertX, anchorY))
-                    drawCircle(color = CyanLab, radius = 5.5f, center = Offset(alertX, anchorY))
+                    // Exact Alert Point dot (● Aviso)
+                    drawCircle(color = CyanLab.copy(alpha = 0.30f), radius = 10f, center = Offset(alertX, alertY))
+                    drawCircle(color = CyanLab, radius = 5.5f, center = Offset(alertX, alertY))
+
+                    // Current Point dot (● Actual) — distinct Amber/Gold ring when price moved since alert
+                    if (hasPostAlertProgress) {
+                        drawCircle(color = Color(0xFFF59E0B).copy(alpha = 0.32f), radius = 10f, center = Offset(nowX, currentY))
+                        drawCircle(color = Color(0xFFF59E0B), radius = 5.5f, center = Offset(nowX, currentY))
+                    }
                 }
             }
 
-            // Timeline legend under canvas
-            Row(
+            // Explicit 3-Point Timeline Legend: ● Aviso -> ● Actual -> ⋯ Proyección +30m
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Inicio: $firstCot",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "● Aviso: $alertCot",
+                    text = "● Aviso $alertCot (${fmtProjPrice(alertAnchorPrice)})",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = CyanLab
                 )
                 Text(
-                    text = "+30 min → ${fmtProjPrice(report.expectedPrice30m)}",
+                    text = "● Actual $currentCot (${fmtProjPrice(currentPrice)} · ${"%+.2f".format(Locale.US, moveSinceAlertPct)}%)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color(0xFFD97706)
+                )
+                Text(
+                    text = "⋯ Proyección +30m → ${fmtProjPrice(report.expectedPrice30m)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = accentColor
                 )
