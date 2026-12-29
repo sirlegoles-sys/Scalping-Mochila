@@ -254,6 +254,8 @@ data class ScalpingUiState(
     ),
     val temporalidadBarsCache: Map<String, List<MarketBar>> = emptyMap(),
     val isLoadingTemporalidad: Boolean = false,
+    val monthlyDailyBarsCache: Map<String, List<MarketBar>> = emptyMap(),
+    val loadingMonthlySymbol: String? = null,
     val selectedAssetSymbol: String? = null,
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
@@ -318,6 +320,8 @@ class ScalpingViewModel @JvmOverloads constructor(
     private var autoScanJob: Job? = null
     private var effectivenessJob: Job? = null
     private var temporalidadJob: Job? = null
+    private val monthlyDailyJobs = mutableMapOf<String, Job>()
+    private val monthlyDailyFetchedAtMs = mutableMapOf<String, Long>()
     private var alertAiJob: Job? = null
     private var cloudProfileJob: Job? = null
     private var lastAppliedSummaryTs: String? = null
@@ -720,6 +724,7 @@ class ScalpingViewModel @JvmOverloads constructor(
                 currentScreen = AppScreen.ACTIVO
             )
         }
+        ensureMonthlyDailyBars(symbol)
     }
 
     private fun updateActiveCanvas(
@@ -963,6 +968,7 @@ class ScalpingViewModel @JvmOverloads constructor(
     }
 
     fun openFolioScreen(folioId: String) {
+        val targetSymbol = _uiState.value.folios.firstOrNull { it.signalId == folioId }?.symbol
         _uiState.update { state ->
             state.copy(
                 selectedFolioId = folioId,
@@ -970,6 +976,9 @@ class ScalpingViewModel @JvmOverloads constructor(
                 currentScreen = AppScreen.FICHA,
                 showDetailSheet = false
             )
+        }
+        if (!targetSymbol.isNullOrBlank()) {
+            ensureMonthlyDailyBars(targetSymbol)
         }
     }
 
@@ -1459,6 +1468,45 @@ class ScalpingViewModel @JvmOverloads constructor(
                 state.copy(
                     temporalidadBarsCache = state.temporalidadBarsCache + fetched,
                     isLoadingTemporalidad = false
+                )
+            }
+        }
+    }
+
+    fun ensureMonthlyDailyBars(symbol: String, forceRefresh: Boolean = false) {
+        val cleanSymbol = symbol.trim()
+        if (cleanSymbol.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val cached = _uiState.value.monthlyDailyBarsCache[cleanSymbol]
+        val lastFetched = monthlyDailyFetchedAtMs[cleanSymbol] ?: 0L
+        if (!forceRefresh && !cached.isNullOrEmpty() && (now - lastFetched) < 10 * 60_000L) {
+            return
+        }
+        if (monthlyDailyJobs[cleanSymbol]?.isActive == true) return
+        val basket = _uiState.value.assetPolicies.firstOrNull { it.symbol == cleanSymbol }?.basket
+            ?: BasketBlock.CRYPTO_10
+        monthlyDailyJobs[cleanSymbol] = viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(loadingMonthlySymbol = cleanSymbol) }
+            val bars = runCatching {
+                repository.fetchBarsForChartTimeframe(
+                    symbol = cleanSymbol,
+                    basket = basket,
+                    chartTf = ChartTimeframe.D1,
+                    limit = 35
+                )
+            }.getOrDefault(emptyList())
+            if (bars.isNotEmpty()) {
+                monthlyDailyFetchedAtMs[cleanSymbol] = System.currentTimeMillis()
+            }
+            _uiState.update { state ->
+                val updatedCache = if (bars.isNotEmpty()) {
+                    state.monthlyDailyBarsCache + (cleanSymbol to bars)
+                } else {
+                    state.monthlyDailyBarsCache
+                }
+                state.copy(
+                    monthlyDailyBarsCache = updatedCache,
+                    loadingMonthlySymbol = if (state.loadingMonthlySymbol == cleanSymbol) null else state.loadingMonthlySymbol
                 )
             }
         }

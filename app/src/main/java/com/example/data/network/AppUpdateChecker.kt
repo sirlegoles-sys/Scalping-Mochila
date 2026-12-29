@@ -105,6 +105,7 @@ class AppUpdateChecker(
         val req = Request.Builder()
             .url(AppUpdateStatus.GITHUB_LATEST_RELEASE_API)
             .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
             .header("User-Agent", "ScalpingMochilaAndroid/$curName")
             .get()
             .build()

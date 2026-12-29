@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import com.example.domain.TechnicalIndicatorsEngine
 import com.example.domain.TrendBias
 import com.example.domain.VolatilityAnalyzer
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.MonthlyDailyCloseCalendarCard
 import com.example.ui.components.RadarMessageCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
@@ -100,8 +102,12 @@ fun AssetDetailScreen(
     onCompareSymbol: (String) -> Unit,
     onOpenFolio: (String) -> Unit,
     onTriggerLiveScan: () -> Unit,
+    onEnsureMonthlyDailyBars: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    LaunchedEffect(symbol) {
+        onEnsureMonthlyDailyBars(symbol)
+    }
     val meta = remember(symbol) { InstrumentCatalog.metaFor(symbol) }
     val bars = remember(symbol, state.liveM5BySymbol) {
         state.liveM5BySymbol[symbol].orEmpty().filter { it.isClosed }.takeLast(48)
@@ -574,6 +580,17 @@ fun AssetDetailScreen(
                     onClick = { onOpenFolio(folio.signalId) }
                 )
             }
+        }
+
+        // Calendario mensual horizontal de cierres diarios (verde/rojo uniforme con % vs apertura)
+        item {
+            MonthlyDailyCloseCalendarCard(
+                symbol = symbol,
+                dailyBars = state.monthlyDailyBarsCache[symbol].orEmpty(),
+                fallbackM5Bars = state.liveM5BySymbol[symbol].orEmpty(),
+                isLoading = state.loadingMonthlySymbol == symbol,
+                timezoneId = state.timezoneId
+            )
         }
     }
 }

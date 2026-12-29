@@ -19,20 +19,21 @@ jobs:
       - name: Descargar código del repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17 (Temurin)
+      - name: Configurar Java 21 (Temurin · requerido por Gradle 9.3 y AGP 9.1)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Configurar Android SDK (v4)
         uses: android-actions/setup-android@v4
 
-      - name: Aceptar licencias e instalar Android SDK 37.0
+      - name: Aceptar licencias e instalar Android SDK 37
         run: |
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
-            sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0"
+            sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" || \
+            sdkmanager "platform-tools" || true
           if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
             ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
           fi
@@ -99,7 +100,7 @@ jobs:
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
-      - name: Configurar google-services.json para Firebase IA (si falta en el repo)
+      - name: Configurar google-services.json para Firebase (si falta en el repo)
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -112,7 +113,7 @@ jobs:
               printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
               echo "app/google-services.json restaurado desde secreto GOOGLE_SERVICES_JSON"
             else
-              echo "::warning::app/google-services.json no está en el repo ni en GitHub Secrets; la IA de Firebase requerirá agregar GOOGLE_SERVICES_JSON_BASE64."
+              echo "::warning::app/google-services.json no está en el repo ni en GitHub Secrets; la APK compilará en modo local sin Firebase Cloud."
             fi
           fi
 
@@ -134,11 +135,11 @@ jobs:
           retention-days: 30
 
       - name: Publicar Release directa (app-debug.apk sin ZIP)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Scalping Mochila v1.0.${{ github.run_number }}
-          body: "APK Debug compilada automáticamente desde main. Instala encima para conservar tu base SQLite y preferencias."
+          body: "APK Debug compilada automáticamente. Instala encima para conservar tu base SQLite y preferencias."
           make_latest: "true"
           files: app/build/outputs/apk/debug/app-debug.apk

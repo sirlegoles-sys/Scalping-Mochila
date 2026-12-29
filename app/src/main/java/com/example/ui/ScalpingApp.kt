@@ -68,6 +68,7 @@ import com.example.data.JournalAccountType
 import com.example.data.local.JournalEntryEntity
 import com.example.domain.AppLocalization
 import com.example.domain.SessionCalendar
+import com.example.ui.auth.isFirebaseConfigured
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.SignalDetailCard
 import com.example.ui.screens.ActividadScreen
@@ -117,6 +118,25 @@ fun ScalpingApp(
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
+    val firebaseAvailable = remember(context) { isFirebaseConfigured(context) }
+
+    // If this APK was built in GitHub CI without google-services.json, launch cleanly in local-only mode
+    // (zero Firestore reads/writes) rather than crashing with "Default FirebaseApp is not initialized".
+    if (!firebaseAvailable) {
+        val localVm: ScalpingViewModel = viewModel(
+            key = "scalping_vm_local_offline",
+            factory = viewModelFactory {
+                initializer { ScalpingViewModel(app, "") }
+            }
+        )
+        AuthenticatedScalpingShell(
+            viewModel = localVm,
+            initialSignalIdFromNotification = initialSignalIdFromNotification,
+            onNotificationSignalConsumed = onNotificationSignalConsumed
+        )
+        return
+    }
+
     val auth = remember { Firebase.auth }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
 
@@ -346,6 +366,7 @@ private fun AuthenticatedScalpingShell(
                                 onSavePersonalGeminiKey = viewModel::savePersonalGeminiKey,
                                 onUnlockAiPassword = viewModel::unlockAiSessionWithPassword,
                                 onOpenAiSettings = { viewModel.navigateTo(AppScreen.AJUSTES) },
+                                onEnsureMonthlyDailyBars = viewModel::ensureMonthlyDailyBars,
                                 modifier = contentModifier
                             )
                             AppScreen.ESTRATEGIAS -> EstrategiasScreen(
@@ -485,6 +506,7 @@ private fun AuthenticatedScalpingShell(
                                 onCompareSymbol = viewModel::openAssetInComparator,
                                 onOpenFolio = viewModel::openFolioScreen,
                                 onTriggerLiveScan = viewModel::triggerLiveScan,
+                                onEnsureMonthlyDailyBars = viewModel::ensureMonthlyDailyBars,
                                 modifier = contentModifier
                             )
                             AppScreen.NOTICIAS -> NoticiasTendenciasScreen(

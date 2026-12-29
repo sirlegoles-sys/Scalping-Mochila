@@ -2109,4 +2109,90 @@ class ParityFixturesTest {
         assertTrue("Debe calcular desglose por estrategia", board.perStrategy.isNotEmpty())
         assertEquals(folios.size, board.recordsBySignalId.size)
     }
+
+    @Test
+    fun monthlyDailyCloseEngine_computesExactDailyPctVsOpenGreenRedCountsAndMonthFilter() {
+        fun d1Bar(dayUtc: String, open: Double, close: Double) = MarketBar(
+            symbol = "BTC/USD",
+            basket = BasketBlock.CRYPTO_10,
+            timeframe = Timeframe.M5,
+            openTimeUtc = "${dayUtc}T12:00:00Z",
+            closeTimeUtc = "${dayUtc}T23:59:59Z",
+            open = open,
+            high = maxOf(open, close) * 1.01,
+            low = minOf(open, close) * 0.99,
+            close = close,
+            volume = 500.0,
+            isClosed = true,
+            source = "COINBASE_D1",
+            ingestedAtUtc = "${dayUtc}T23:59:59Z"
+        )
+        val dailyBars = listOf(
+            d1Bar("2026-11-30", 100.0, 99.0),  // -1.0% (previous month)
+            d1Bar("2026-12-01", 100.0, 102.0), // +2.0% green
+            d1Bar("2026-12-02", 200.0, 198.0), // -1.0% red
+            d1Bar("2026-12-03", 100.0, 100.45) // +0.45% green
+        )
+
+        val full30 = com.example.domain.MonthlyDailyCloseEngine.buildFromDailyBars(
+            symbol = "BTC/USD",
+            dailyBars = dailyBars,
+            timezoneId = "America/Bogota",
+            onlyCurrentMonth = false
+        )
+        assertEquals(4, full30.days.size)
+        assertEquals(2, full30.greenDays)
+        assertEquals(2, full30.redDays)
+        assertEquals(1, full30.days[1].dayNumber)
+        assertEquals("+2.0%", full30.days[1].formattedPct())
+        assertTrue(full30.days[1].isPositive)
+        assertEquals("-1.0%", full30.days[2].formattedPct())
+        assertFalse(full30.days[2].isPositive)
+        assertEquals("+0.45%", full30.days[3].formattedPct())
+
+        val currentMonthOnly = com.example.domain.MonthlyDailyCloseEngine.buildFromDailyBars(
+            symbol = "BTC/USD",
+            dailyBars = dailyBars,
+            timezoneId = "America/Bogota",
+            onlyCurrentMonth = true
+        )
+        assertEquals(3, currentMonthOnly.days.size)
+        assertEquals(2, currentMonthOnly.greenDays)
+        assertEquals(1, currentMonthOnly.redDays)
+        assertTrue(currentMonthOnly.periodLabel.contains("Dic 2026"))
+
+        // Offline fallback: aggregates real M5 bars grouped by day
+        val m5Fallback = listOf(
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = "2026-12-10T14:00:00Z",
+                closeTimeUtc = "2026-12-10T14:05:00Z",
+                open = 3000.0, high = 3020.0, low = 2990.0, close = 3015.0,
+                volume = 10.0, isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = "2026-12-10T14:05:01Z"
+            ),
+            MarketBar(
+                symbol = "ETH/USD",
+                basket = BasketBlock.CRYPTO_10,
+                timeframe = Timeframe.M5,
+                openTimeUtc = "2026-12-10T15:00:00Z",
+                closeTimeUtc = "2026-12-10T15:05:00Z",
+                open = 3015.0, high = 3065.0, low = 3010.0, close = 3060.0,
+                volume = 12.0, isClosed = true, source = "COINBASE_SPOT",
+                ingestedAtUtc = "2026-12-10T15:05:01Z"
+            )
+        )
+        val fromM5 = com.example.domain.MonthlyDailyCloseEngine.buildFromDailyBars(
+            symbol = "ETH/USD",
+            dailyBars = emptyList(),
+            fallbackM5Bars = m5Fallback,
+            timezoneId = "America/Bogota"
+        )
+        assertEquals(1, fromM5.days.size)
+        assertEquals(10, fromM5.days.first().dayNumber)
+        assertTrue(fromM5.days.first().isPositive)
+        assertEquals("+2.0%", fromM5.days.first().formattedPct())
+    }
 }

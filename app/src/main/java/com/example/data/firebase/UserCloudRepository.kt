@@ -1,7 +1,6 @@
 package com.example.data.firebase
 
 import android.content.Context
-import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -17,18 +16,28 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
+private const val DEFAULT_NAMED_FIRESTORE_DB = "ai-studio-android-remixrem-88971149-333e-4270-ad19-f1628792ec7e"
+
+private fun resolveFirestoreDatabaseId(context: Context): String {
+    val appCtx = context.applicationContext
+    val resId = appCtx.resources.getIdentifier("firestore_database_id", "string", appCtx.packageName)
+    if (resId != 0) {
+        val value = runCatching { appCtx.getString(resId) }.getOrNull()?.trim()
+        if (!value.isNullOrEmpty()) return value
+    }
+    return DEFAULT_NAMED_FIRESTORE_DB
+}
+
 /**
  * Private per-user cloud repository backed by the provisioned named Firestore database.
- * - Always resolves the named database via R.string.firestore_database_id (never default).
+ * - Always resolves the named database via firestore_database_id resource (never default).
  * - Never calls signInAnonymously(); enforces authenticated UID via requireUserId().
  * - Wraps every mutation in Result<T> and logs errors via handleFirestoreError().
  */
 class UserCloudRepository(private val db: FirebaseFirestore) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        FirebaseFirestore.getInstance(resolveFirestoreDatabaseId(context))
     )
 
     private val auth = Firebase.auth

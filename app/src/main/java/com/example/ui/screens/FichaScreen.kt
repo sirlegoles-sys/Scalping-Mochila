@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import com.example.domain.SignalLifecycleStage
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.AlertAiConsultantCard
 import com.example.ui.components.DirectionBadge
+import com.example.ui.components.MonthlyDailyCloseCalendarCard
 import com.example.ui.components.RiskGateSummaryCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.components.SignalDetailCard
@@ -82,9 +84,13 @@ fun FichaScreen(
     onSavePersonalGeminiKey: (String, com.example.data.SignalFolio?, String?) -> Unit = { _, _, _ -> },
     onUnlockAiPassword: (String) -> Boolean = { true },
     onOpenAiSettings: () -> Unit = {},
+    onEnsureMonthlyDailyBars: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val folio = state.selectedFolio
+    LaunchedEffect(folio.symbol) {
+        onEnsureMonthlyDailyBars(folio.symbol)
+    }
     val isLive = state.liveFolioIds.contains(folio.signalId)
     val circuitOpen = state.assetPolicies.firstOrNull { it.symbol == folio.symbol }?.circuitBreakerOpen ?: false
     val risk = RiskGate.assessFolio(folio, state.riskBaseUsd, spreadVerified = false, assetCircuitOpen = circuitOpen)
@@ -642,6 +648,17 @@ fun FichaScreen(
                     }
                 }
             }
+        }
+
+        // Calendario mensual horizontal de cierres diarios (verde/rojo uniforme con % vs apertura)
+        item {
+            MonthlyDailyCloseCalendarCard(
+                symbol = folio.symbol,
+                dailyBars = state.monthlyDailyBarsCache[folio.symbol].orEmpty(),
+                fallbackM5Bars = extendedBars,
+                isLoading = state.loadingMonthlySymbol == folio.symbol,
+                timezoneId = state.timezoneId
+            )
         }
     }
 }
