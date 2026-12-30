@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -426,19 +427,17 @@ fun AvisosScreen(
         )
     }
 
-    // Fullscreen dialogs for Resultados charts
+    // Fullscreen dialog showing ONLY the chart (Cantidad de aciertos vs Tiempo: Ganadora, Perdedora, Ponderado)
     if (expandEvolutionDialog) {
         ExpandableVisualDialog(
-            title = "Evolución comparativa · ${resultsSubTab.label}",
-            subtitle = "${resultsPeriod.label} · ${resultsAssetFilter.label} · ${resultsDataset.size} registros",
+            title = "Cantidad de aciertos vs Tiempo",
+            subtitle = "Solo gráfica · Ganadora (verde), Perdedora (rojo) y Ponderado (ámbar) · ${resultsPeriod.label}",
             onDismiss = { expandEvolutionDialog = false }
         ) {
-            EvolutionCurveChartCard(
+            EvolutionCurveChartCanvasOnly(
                 series = evolutionSeries,
                 subTab = resultsSubTab,
-                periodLabel = resultsPeriod.label,
-                chartHeightDp = 280,
-                onExpand = null
+                chartHeightDp = 340
             )
         }
     }
@@ -1150,7 +1149,7 @@ private fun EvolutionCurveChartCard(
 ) {
     val totalWins = series.sumOf { it.wins }
     val totalLosses = series.sumOf { it.losses }
-    val lastUsd = series.lastOrNull()?.cumulativeUsd ?: 0.0
+    val weightedPct = if (totalWins + totalLosses > 0) (totalWins * 100.0 / (totalWins + totalLosses)) else 0.0
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1170,126 +1169,200 @@ private fun EvolutionCurveChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Curvas comparativas · ${subTab.label}",
+                        text = "Cantidad de aciertos vs Tiempo",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Periodo: $periodLabel · ✅ $totalWins gan. vs ❌ $totalLosses perd. · Neto: ${if (lastUsd >= 0) "+" else "-"}$${"%.2f".format(Locale.US, kotlin.math.abs(lastUsd))}",
+                        text = "$periodLabel · ✅ $totalWins gan. · ❌ $totalLosses perd. · ⚖️ Ponderado ${"%.0f".format(Locale.US, weightedPct)}%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (onExpand != null) {
-                    IconButton(
+                    androidx.compose.material3.Button(
                         onClick = onExpand,
-                        modifier = Modifier.testTag("btn_expand_evolution_chart")
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFC62828),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_expand_evolution_chart")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.OpenInFull,
-                            contentDescription = "Ampliar gráfica de evolución",
-                            tint = MaterialTheme.colorScheme.primary
+                            contentDescription = "Ampliar solo gráfica de resultados",
+                            modifier = Modifier.size(15.dp)
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ampliar", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
 
-            if (series.isEmpty()) {
-                Text(
-                    text = "Aún no hay suficientes avisos cerrados en este periodo para trazar las curvas comparativas.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                val maxCnt = series.maxOf { maxOf(it.wins, it.losses) }.coerceAtLeast(1).toDouble()
-                val minUsd = minOf(0.0, series.minOf { it.cumulativeUsd })
-                val maxUsd = maxOf(1.0, series.maxOf { it.cumulativeUsd })
-                val usdSpan = (maxUsd - minUsd).coerceAtLeast(1.0)
-                val gridC = MaterialTheme.colorScheme.outlineVariant
+            EvolutionCurveChartCanvasOnly(
+                series = series,
+                subTab = subTab,
+                chartHeightDp = chartHeightDp
+            )
+        }
+    }
+}
 
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(chartHeightDp.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val padY = 14f
-                    val usableH = (h - padY * 2f).coerceAtLeast(1f)
-                    fun yCnt(v: Int) = padY + (1f - (v.toFloat() / maxCnt.toFloat()).coerceIn(0f, 1f)) * usableH
-                    fun yUsd(v: Double) = padY + ((maxUsd - v) / usdSpan).toFloat() * usableH
+@Composable
+private fun EvolutionCurveChartCanvasOnly(
+    series: List<EvolutionPoint>,
+    subTab: ResultsOutcomeTab,
+    chartHeightDp: Int
+) {
+    if (series.isEmpty()) {
+        Text(
+            text = "Aún no hay suficientes avisos cerrados en este periodo para trazar las curvas de Cantidad de aciertos vs Tiempo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
 
-                    drawLine(gridC.copy(alpha = 0.45f), Offset(0f, padY), Offset(w, padY), 1f)
-                    drawLine(gridC.copy(alpha = 0.55f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.1f)
-                    drawLine(gridC.copy(alpha = 0.45f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
+    // Weighted ("Ponderado") curve per time bucket: smooth running weighted mean of hits (pulls toward true hit volume)
+    val weightedValues = remember(series) {
+        var accW = 0.0
+        var accL = 0.0
+        series.map { pt ->
+            accW += pt.wins
+            accL += pt.losses
+            val totalBucket = (pt.wins + pt.losses).coerceAtLeast(1)
+            val cumulativeRate = accW / (accW + accL).coerceAtLeast(1.0)
+            cumulativeRate * totalBucket
+        }
+    }
+    val maxCnt = maxOf(
+        1.0,
+        series.maxOf { maxOf(it.wins.toDouble(), it.losses.toDouble()) },
+        weightedValues.maxOrNull() ?: 1.0
+    )
+    val gridC = MaterialTheme.colorScheme.outlineVariant
 
-                    val stepX = if (series.size > 1) w / (series.size - 1) else w / 2f
-                    val winPath = Path()
-                    val lossPath = Path()
-                    val usdPath = Path()
-                    val usdFill = Path()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Eje Y: Cantidad de aciertos / avisos (0 a ${maxCnt.toInt().coerceAtLeast(1)})",
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Explicit Y-axis numeric ticks column
+            Column(
+                modifier = Modifier
+                    .height(chartHeightDp.dp)
+                    .padding(end = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text("${maxCnt.toInt().coerceAtLeast(1)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${(maxCnt / 2.0).toInt()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(chartHeightDp.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val padY = 12f
+                val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                fun yVal(v: Double) = padY + (1f - (v / maxCnt).toFloat().coerceIn(0f, 1f)) * usableH
 
-                    series.forEachIndexed { idx, pt ->
-                        val x = if (series.size == 1) w / 2f else idx * stepX
-                        val yw = yCnt(pt.wins)
-                        val yl = yCnt(pt.losses)
-                        val yu = yUsd(pt.cumulativeUsd)
-                        if (idx == 0) {
-                            winPath.moveTo(x, yw)
-                            lossPath.moveTo(x, yl)
-                            usdPath.moveTo(x, yu)
-                            usdFill.moveTo(x, h - padY)
-                            usdFill.lineTo(x, yu)
-                        } else {
-                            winPath.lineTo(x, yw)
-                            lossPath.lineTo(x, yl)
-                            usdPath.lineTo(x, yu)
-                            usdFill.lineTo(x, yu)
-                        }
+                // Horizontal reference gridlines
+                drawLine(gridC.copy(alpha = 0.45f), Offset(0f, padY), Offset(w, padY), 1f)
+                drawLine(gridC.copy(alpha = 0.55f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.1f)
+                drawLine(gridC.copy(alpha = 0.65f), Offset(0f, h - padY), Offset(w, h - padY), 1.4f)
+
+                val stepX = if (series.size > 1) w / (series.size - 1) else w / 2f
+                val winPath = Path()
+                val winFill = Path()
+                val lossPath = Path()
+                val weightedPath = Path()
+
+                var prevX = 0f
+                var prevYw = 0f
+                var prevYl = 0f
+                var prevYp = 0f
+
+                series.forEachIndexed { idx, pt ->
+                    val x = if (series.size == 1) w / 2f else idx * stepX
+                    val yw = yVal(pt.wins.toDouble())
+                    val yl = yVal(pt.losses.toDouble())
+                    val yp = yVal(weightedValues[idx])
+                    if (idx == 0) {
+                        winPath.moveTo(x, yw)
+                        winFill.moveTo(x, h - padY)
+                        winFill.lineTo(x, yw)
+                        lossPath.moveTo(x, yl)
+                        weightedPath.moveTo(x, yp)
+                    } else {
+                        val cx = (prevX + x) / 2f
+                        winPath.cubicTo(cx, prevYw, cx, yw, x, yw)
+                        winFill.cubicTo(cx, prevYw, cx, yw, x, yw)
+                        lossPath.cubicTo(cx, prevYl, cx, yl, x, yl)
+                        weightedPath.cubicTo(cx, prevYp, cx, yp, x, yp)
                     }
-                    if (series.size > 1) {
-                        usdFill.lineTo((series.size - 1) * stepX, h - padY)
-                        usdFill.close()
+                    prevX = x
+                    prevYw = yw
+                    prevYl = yl
+                    prevYp = yp
+                }
+
+                if (series.size > 1) {
+                    winFill.lineTo((series.size - 1) * stepX, h - padY)
+                    winFill.close()
+                    if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
                         drawPath(
-                            path = usdFill,
-                            brush = Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.22f), Color.Transparent))
+                            path = winFill,
+                            brush = Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.22f), Color.Transparent))
                         )
-                        if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
-                            drawPath(winPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-                        }
-                        if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
-                            drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 3.0f, cap = StrokeCap.Round))
-                        }
-                        drawPath(usdPath, CyanLab, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+                        drawPath(winPath, EmeraldPrimary, style = Stroke(width = 3.4f, cap = StrokeCap.Round))
                     }
-                    series.forEachIndexed { idx, pt ->
-                        val x = if (series.size == 1) w / 2f else idx * stepX
-                        if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
-                            drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, yCnt(pt.wins)))
-                        }
-                        if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
-                            drawCircle(CrimsonBlocked, radius = 4.5f, center = Offset(x, yCnt(pt.losses)))
-                        }
-                        drawCircle(CyanLab, radius = 4.5f, center = Offset(x, yUsd(pt.cumulativeUsd)))
+                    if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
+                        drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 3.0f, cap = StrokeCap.Round))
                     }
+                    drawPath(weightedPath, AmberWarning, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
                 }
-
-                // Legend & axis ticks
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "● Ganadoras  ● Perdidas  ● Saldo USD",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${series.first().label} → ${series.last().label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                series.forEachIndexed { idx, pt ->
+                    val x = if (series.size == 1) w / 2f else idx * stepX
+                    if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
+                        drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, yVal(pt.wins.toDouble())))
+                    }
+                    if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
+                        drawCircle(CrimsonBlocked, radius = 4.5f, center = Offset(x, yVal(pt.losses.toDouble())))
+                    }
+                    drawCircle(AmberWarning, radius = 4.5f, center = Offset(x, yVal(weightedValues[idx])))
                 }
             }
+        }
+        // Explicit X-axis (Tiempo) ticks
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(series.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Eje X: Tiempo (${series[series.size / 2].label})", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(series.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // Clear color legend
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("● Ganadora", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
+            Text("● Perdedora", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CrimsonBlocked)
+            Text("● Ponderado", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AmberWarning)
         }
     }
 }

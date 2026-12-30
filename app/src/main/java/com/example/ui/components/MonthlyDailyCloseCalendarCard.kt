@@ -3,23 +3,27 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -115,20 +119,16 @@ fun MonthlyDailyCloseCalendarCard(
     if (expandedFullscreen) {
         ExpandableVisualDialog(
             title = "Calendario 1–31 · ${InstrumentCatalog.shortFullName(symbol)}",
-            subtitle = "${summary.periodLabel} · Curva horizontal continua del mes alineada día por día",
+            subtitle = "Solo gráfica y tira 1–${monthGridSlots.size} completa en el ancho (usa zoom para acercar)",
             onDismiss = { expandedFullscreen = false }
         ) {
-            MonthlyCalendarCardBody(
-                symbol = symbol,
+            // Pure chart + 1..31 full-width calendar strip only (no card clutter!)
+            FullWidthMonthlyChartAndStrip(
+                slots = monthGridSlots,
                 summary = summary,
-                monthGridSlots = monthGridSlots,
                 selectedDay = selectedDay,
-                onlyCurrentMonth = onlyCurrentMonth,
-                isLoading = isLoading,
                 expandedMode = true,
-                onToggleMonthMode = { onlyCurrentMonth = it },
-                onSelectDay = { selectedDateKey = it },
-                onExpandClick = null
+                onSelectDay = { selectedDateKey = it }
             )
         }
     }
@@ -170,10 +170,6 @@ private fun MonthlyCalendarCardBody(
     onSelectDay: (String) -> Unit,
     onExpandClick: (() -> Unit)?
 ) {
-    val cellWidth: Dp = if (expandedMode) 40.dp else 28.dp
-    val cellGap: Dp = if (expandedMode) 4.dp else 3.dp
-    val stripScrollState = rememberScrollState()
-
     Column(
         modifier = Modifier.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -196,12 +192,12 @@ private fun MonthlyCalendarCardBody(
                 )
                 Column {
                     Text(
-                        text = "Calendario 1–31 (${summary.periodLabel})",
+                        text = "Calendario 1–${monthGridSlots.size} (${summary.periodLabel})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${InstrumentCatalog.shortFullName(symbol)} · Curva del mes alineada sobre los días 1 al ${monthGridSlots.size}",
+                        text = "${InstrumentCatalog.shortFullName(symbol)} · Todo el mes visible en el ancho sin desplazar",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -210,15 +206,24 @@ private fun MonthlyCalendarCardBody(
             if (isLoading && summary.days.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else if (onExpandClick != null) {
-                IconButton(
+                Button(
                     onClick = onExpandClick,
-                    modifier = Modifier.testTag("btn_expand_monthly_calendar")
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFC62828),
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_expand_monthly_calendar")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.OpenInFull,
-                        contentDescription = "Ampliar calendario mensual",
-                        tint = MaterialTheme.colorScheme.primary
+                        contentDescription = "Ampliar gráfica del calendario",
+                        modifier = Modifier.size(15.dp)
                     )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Ampliar", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -277,82 +282,14 @@ private fun MonthlyCalendarCardBody(
                 )
             }
         } else {
-            val totalStripWidth: Dp = if (monthGridSlots.isEmpty()) {
-                200.dp
-            } else {
-                cellWidth * monthGridSlots.size + cellGap * (monthGridSlots.size - 1).coerceAtLeast(0)
-            }
-
-            // ONE synchronized horizontal 1..31 viewport containing the continuous monthly curve directly over the 1..31 compact squares
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Curva del mes (desliza → del día 1 al ${monthGridSlots.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val netSign = if (summary.cumulativePct >= 0.0) "+" else ""
-                        Text(
-                            text = "$netSign${"%.2f".format(Locale.US, summary.cumulativePct)}%",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (summary.cumulativePct >= 0.0) EmeraldPrimary else CrimsonBlocked
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(stripScrollState)
-                    ) {
-                        Column(
-                            modifier = Modifier.width(totalStripWidth),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            // 1) Synchronized Monthly Curve Canvas aligned pixel-for-pixel above days 1..31
-                            AlignedMonthCurveCanvas(
-                                slots = monthGridSlots,
-                                selectedDateKey = selectedDay?.dateKey,
-                                cellWidth = cellWidth,
-                                cellGap = cellGap,
-                                height = if (expandedMode) 210.dp else 112.dp,
-                                modifier = Modifier.width(totalStripWidth)
-                            )
-
-                            // 2) Straight Horizontal Row 1..31 of Compact Day Squares
-                            Row(
-                                modifier = Modifier
-                                    .width(totalStripWidth)
-                                    .testTag("monthly_close_strip_row"),
-                                horizontalArrangement = Arrangement.spacedBy(cellGap)
-                            ) {
-                                monthGridSlots.forEach { slot ->
-                                    val item = slot.data
-                                    val isSelected = item != null && selectedDay?.dateKey == item.dateKey
-                                    CompactHorizontalDayCell(
-                                        slot = slot,
-                                        isSelected = isSelected,
-                                        expandedMode = expandedMode,
-                                        cellWidth = cellWidth,
-                                        onClick = { if (item != null) onSelectDay(item.dateKey) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            // Full-width 1..31 viewport — fits ALL 30/31 days across the screen width with ZERO horizontal scrolling!
+            FullWidthMonthlyChartAndStrip(
+                slots = monthGridSlots,
+                summary = summary,
+                selectedDay = selectedDay,
+                expandedMode = expandedMode,
+                onSelectDay = onSelectDay
+            )
 
             // Selected Day concise readout
             selectedDay?.let { day ->
@@ -406,11 +343,89 @@ private fun MonthlyCalendarCardBody(
 }
 
 @Composable
+private fun FullWidthMonthlyChartAndStrip(
+    slots: List<MonthGridSlot>,
+    summary: com.example.domain.MonthlyCloseStripSummary,
+    selectedDay: DailyCloseDayItem?,
+    expandedMode: Boolean,
+    onSelectDay: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp, horizontal = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Eje Y: % Acum. · Eje X: Días 1–${slots.size} (vista completa)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val netSign = if (summary.cumulativePct >= 0.0) "+" else ""
+                Text(
+                    text = "$netSign${"%.2f".format(Locale.US, summary.cumulativePct)}%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (summary.cumulativePct >= 0.0) EmeraldPrimary else CrimsonBlocked
+                )
+            }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val count = slots.size.coerceAtLeast(1)
+                val gapDp = 1.dp
+                val computedCellWidth = ((maxWidth - gapDp * (count - 1)) / count).coerceAtLeast(4.dp)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    AlignedMonthCurveCanvas(
+                        slots = slots,
+                        selectedDateKey = selectedDay?.dateKey,
+                        height = if (expandedMode) 260.dp else 112.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("monthly_close_strip_row"),
+                        horizontalArrangement = Arrangement.spacedBy(gapDp)
+                    ) {
+                        slots.forEach { slot ->
+                            val item = slot.data
+                            val isSelected = item != null && selectedDay?.dateKey == item.dateKey
+                            CompactHorizontalDayCell(
+                                slot = slot,
+                                isSelected = isSelected,
+                                expandedMode = expandedMode,
+                                cellWidth = computedCellWidth,
+                                onClick = { if (item != null) onSelectDay(item.dateKey) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AlignedMonthCurveCanvas(
     slots: List<MonthGridSlot>,
     selectedDateKey: String?,
-    cellWidth: Dp,
-    cellGap: Dp,
     height: Dp,
     modifier: Modifier = Modifier
 ) {
@@ -436,11 +451,10 @@ private fun AlignedMonthCurveCanvas(
         val h = size.height
         val padY = 10.dp.toPx()
         val usableH = (h - padY * 2f).coerceAtLeast(1f)
-        val cellPx = cellWidth.toPx()
-        val gapPx = cellGap.toPx()
-        val stepPx = cellPx + gapPx
+        val count = slots.size.coerceAtLeast(1)
+        val colW = w / count.toFloat()
 
-        fun centerX(slotIdx: Int): Float = slotIdx * stepPx + cellPx / 2f
+        fun centerX(slotIdx: Int): Float = slotIdx * colW + colW / 2f
         fun mapY(v: Double): Float = padY + ((maxV - v) / span).toFloat() * usableH
 
         val zeroY = mapY(0.0)
@@ -453,7 +467,7 @@ private fun AlignedMonthCurveCanvas(
                 color = if (isSelected) CyanLab.copy(alpha = 0.65f) else gridColor.copy(alpha = 0.22f),
                 start = Offset(cx, 0f),
                 end = Offset(cx, h),
-                strokeWidth = if (isSelected) 2.2f else 1f
+                strokeWidth = if (isSelected) 2.2f else 0.8f
             )
         }
 
@@ -546,39 +560,25 @@ private fun CompactHorizontalDayCell(
     Surface(
         modifier = Modifier
             .width(cellWidth)
-            .height(if (expandedMode) 48.dp else 34.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .height(if (expandedMode) 28.dp else 20.dp)
+            .clip(RoundedCornerShape(3.dp))
             .then(if (item != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(item?.let { "day_bar_${it.dateKey}" } ?: "day_slot_${slot.dayNumber}"),
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(3.dp),
         color = bgColor,
-        border = BorderStroke(if (isSelected) 2.dp else 0.7.dp, borderColor)
+        border = BorderStroke(if (isSelected) 1.5.dp else 0.4.dp, borderColor)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Text(
                 text = "${slot.dayNumber}",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (expandedMode) 11.sp else 9.sp,
+                    fontSize = if (expandedMode) 8.5.sp else 6.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    lineHeight = 11.sp
-                ),
-                color = if (item != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = if (item != null) "$compactPct%" else "·",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (expandedMode) 9.sp else 7.sp,
-                    fontWeight = FontWeight.SemiBold,
                     lineHeight = 9.sp
                 ),
-                color = if (item != null) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                color = if (item != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Clip,
                 textAlign = TextAlign.Center
             )
