@@ -60,6 +60,9 @@ import com.example.data.AiAccessSecurityState
 import com.example.data.AiAccountSecurityStore
 import com.example.data.InvestmentPlanStore
 import com.example.data.LiveRadarBus
+import com.example.data.PriceAlertWatchItem
+import com.example.data.PriceWatchEvaluator
+import com.example.data.PriceWatchStore
 import com.example.data.SavedInvestmentPlan
 import com.example.data.SavedPlanMode
 import com.example.data.ScanCutSummary
@@ -145,9 +148,26 @@ enum class AvisosFilter(val label: String) {
 
 enum class StrategyTab(val label: String) {
     RAPIDAS("⚡ Rápidas"),
-    DIA_SWING("📈 Día / Swing"),
-    ANALISIS_INVERSION("🔬 Análisis Inv.")
+    DIA_SWING("📈 Largo / Swing"),
+    ANALISIS_INVERSION("🔬 Seguimiento"),
+    RESULTADOS("📊 Resultados")
 }
+
+val POPULAR_BROKERS: List<String> = listOf(
+    "Pepperstone",
+    "IC Markets",
+    "OANDA",
+    "XM",
+    "Exness",
+    "Capital.com",
+    "Interactive Brokers",
+    "Binance",
+    "Coinbase",
+    "Kraken",
+    "XTB",
+    "Trii / BVC (Colombia)",
+    "Otro bróker"
+)
 
 enum class VerifierFilter(val label: String) {
     ALL("Todas"),
@@ -284,6 +304,9 @@ data class ScalpingUiState(
     val countryCode: String = "CO",
     val languageCode: String = "es",
     val timezoneId: String = "America/Bogota",
+    val selectedBroker: String = "Pepperstone",
+    val priceWatchItems: List<PriceAlertWatchItem> = emptyList(),
+    val priceWatchFeedback: String? = null,
     val cloudSyncStatus: String = "Local",
     val cloudError: String? = null,
     val isDeletingAccount: Boolean = false
@@ -329,6 +352,7 @@ class ScalpingViewModel @JvmOverloads constructor(
     private val userAccountStore = UserAccountStore(application)
     private val volatilityAuditStore = VolatilityAuditStore(application)
     private val investmentPlanStore = InvestmentPlanStore(application)
+    private val priceWatchStore = PriceWatchStore(application)
     private var aiSessionUnlocked = false
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private val cloudRepository: UserCloudRepository? = if (authenticatedUid.isNotBlank()) {
@@ -395,6 +419,8 @@ class ScalpingViewModel @JvmOverloads constructor(
                 ?: AppLocalization.countryFor(prefs.getString("country_code", "CO")).timezoneId,
             volatilityAudits = volatilityAuditStore.loadAll(),
             savedInvestmentPlans = investmentPlanStore.loadAll(),
+            selectedBroker = prefs.getString("selected_broker", "Pepperstone")?.takeIf { it.isNotBlank() } ?: "Pepperstone",
+            priceWatchItems = priceWatchStore.loadAll(),
             cloudSyncStatus = if (authenticatedUid.isNotBlank() && initialFirebaseUser != null) "Conectando nube..." else "Perfil local activo"
         )
     )
@@ -764,7 +790,160 @@ class ScalpingViewModel @JvmOverloads constructor(
                 } else state.sessionEvaluation
             )
         }
+        evaluateLivePriceWatchAlerts()
         scheduleEffectivenessRecompute(delayMs = 250L)
+    }
+
+    private fun evaluateLivePriceWatchAlerts() {
+        val currentState = _uiState.value
+        val activeItems = currentState.priceWatchItems
+        if (activeItems.isEmpty()) return
+
+        val liveQuotes = mutableMapOf<String, Pair<Double?, Double>>()
+        activeItems.forEach { item ->
+            val bars = currentState.liveM5BySymbol[item.symbol].orEmpty().filter { it.isClosed }
+            if (bars.isNotEmpty()) {
+                val curr = bars.last().close
+                val prev = if (bars.size >= 2) bars[bars.size - 2].close else null
+                liveQuotes[item.symbol] = prev to curr
+            } else {
+                val fx = currentState.fxReferenceRates.firstOrNull { it.symbol.equals(item.symbol, ignoreCase = true) }?.rate
+                if (fx != null && fx > 0.0) {
+                    liveQuotes[item.symbol] = null to fx
+                }
+            }
+        }
+
+        val (remaining, events) = PriceWatchEvaluator.evaluateAll(activeItems, liveQuotes)
+        if (events.isEmpty() && remaining == activeItems) return
+
+        priceWatchStore.saveAll(remaining)
+        var feedback: String? = null
+        events.forEach { ev ->
+            val title = "🚨 PUNTO ${ev.pointNumber} ALCANZADO · ${ev.symbol}"
+            val doneNote = if (ev.completedBothAndRemoved) {
+                " Se cumplieron Punto 1 y Punto 2: seguimiento completado y retirado."
+            } else {
+                " Sigue activo esperando el otro punto."
+            }
+            val body = "${ev.displayName} tocó ${"%.4f".format(java.util.Locale.US, ev.livePrice)} (objetivo P${ev.pointNumber}: ${"%.4f".format(java.util.Locale.US, ev.targetPrice)}).$doneNote"
+            if (!currentState.alertsPaused) {
+                notifier.dispatchAlert(
+                    notificationId = ("pw_${ev.itemId}_p${ev.pointNumber}").hashCode(),
+                    title = title,
+                    body = body,
+                    signalId = null
+                )
+            }
+            feedback = if (ev.completedBothAndRemoved) {
+                "✅ ${ev.symbol}: tocó Punto 1 y Punto 2 — seguimiento completado y retirado automáticamente."
+            } else {
+                "🚨 ${ev.symbol}: Punto ${ev.pointNumber} alcanzado (${"%.4f".format(java.util.Locale.US, ev.livePrice)})."
+            }
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                priceWatchItems = remaining,
+                priceWatchFeedback = feedback ?: state.priceWatchFeedback
+            )
+        }
+    }
+
+    fun addPriceWatchItem(symbol: String, point1: Double? = null, point2: Double? = null) {
+        val cleanSym = symbol.trim().uppercase(java.util.Locale.US)
+        if (cleanSym.isBlank()) return
+        val currentState = _uiState.value
+        if (currentState.priceWatchItems.any { it.symbol.equals(cleanSym, ignoreCase = true) }) {
+            _uiState.update { it.copy(priceWatchFeedback = "$cleanSym ya está en tu lista de seguimiento.") }
+            return
+        }
+        val livePrice = currentState.liveM5BySymbol[cleanSym].orEmpty().lastOrNull()?.close
+            ?: currentState.fxReferenceRates.firstOrNull { it.symbol.equals(cleanSym, ignoreCase = true) }?.rate
+        val newItem = PriceAlertWatchItem(
+            id = "pw_${cleanSym}_${System.currentTimeMillis()}",
+            symbol = cleanSym,
+            displayName = com.example.domain.InstrumentCatalog.shortFullName(cleanSym),
+            point1Price = point1,
+            point2Price = point2,
+            baselinePrice = livePrice
+        )
+        val updated = currentState.priceWatchItems + newItem
+        priceWatchStore.saveAll(updated)
+        _uiState.update {
+            it.copy(
+                priceWatchItems = updated,
+                priceWatchFeedback = "Agregado $cleanSym al seguimiento por 2 puntos."
+            )
+        }
+    }
+
+    fun updatePriceWatchPoints(id: String, point1: Double?, point2: Double?) {
+        val currentState = _uiState.value
+        val updated = currentState.priceWatchItems.map { item ->
+            if (item.id == id) {
+                val livePrice = currentState.liveM5BySymbol[item.symbol].orEmpty().lastOrNull()?.close
+                    ?: item.baselinePrice
+                item.copy(
+                    point1Price = point1,
+                    point2Price = point2,
+                    baselinePrice = livePrice,
+                    point1Triggered = if (point1 != item.point1Price) false else item.point1Triggered,
+                    point2Triggered = if (point2 != item.point2Price) false else item.point2Triggered
+                )
+            } else item
+        }
+        priceWatchStore.saveAll(updated)
+        _uiState.update {
+            it.copy(
+                priceWatchItems = updated,
+                priceWatchFeedback = "Puntos de alerta actualizados y activos en vivo."
+            )
+        }
+    }
+
+    fun removePriceWatchItem(id: String) {
+        val updated = _uiState.value.priceWatchItems.filterNot { it.id == id }
+        priceWatchStore.saveAll(updated)
+        _uiState.update { it.copy(priceWatchItems = updated, priceWatchFeedback = null) }
+    }
+
+    fun setSelectedBroker(broker: String) {
+        val clean = broker.trim().ifBlank { "Pepperstone" }
+        prefs.edit().putString("selected_broker", clean).apply()
+        _uiState.update { it.copy(selectedBroker = clean) }
+    }
+
+    fun addCustomBasketAsset(symbol: String, basket: BasketBlock) {
+        val clean = symbol.trim().uppercase(java.util.Locale.US)
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val policy = AssetPolicy(
+                symbol = clean,
+                basket = basket,
+                sourceRef = when (basket) {
+                    BasketBlock.CRYPTO_10 -> "Personalizado · Coinbase/Binance"
+                    BasketBlock.TRAD_10 -> "Personalizado · Yahoo/FX"
+                    BasketBlock.STOCKS_10 -> "Personalizado · Yahoo/CFD"
+                    BasketBlock.OBSERVATION_LAB -> "Personalizado · Observación"
+                },
+                contractNote = "Instrumento personalizado agregado por el usuario (${basket.label}).",
+                globalEnabled = true,
+                intradayEnabled = basket != BasketBlock.OBSERVATION_LAB,
+                labEnabled = true,
+                circuitBreakerOpen = false,
+                consecutiveHttp400 = 0,
+                lastHttpCode = 200,
+                lastCutoffNote = "Agregado por usuario"
+            )
+            repository.savePolicy(policy)
+        }
+    }
+
+    fun removeBasketAsset(symbol: String) {
+        viewModelScope.launch {
+            repository.removePolicyBySymbol(symbol)
+        }
     }
 
     fun openAssetSheet(symbol: String) {

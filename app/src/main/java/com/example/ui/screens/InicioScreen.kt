@@ -662,8 +662,9 @@ fun InicioScreen(
         // 4. RESULTS & COMPARATOR CLEAN ACTION TILES + SECONDARY SHORTCUTS
         item {
             val effBoard = state.effectivenessBoard
-            val effSubtitle = if (effBoard != null && effBoard.global.evaluatedCount > 0) {
-                "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ⚡${effBoard.global.rapidWinsCount}G/${effBoard.global.rapidLossesCount}P · 🏔️${effBoard.global.longWinsCount}G/${effBoard.global.longLossesCount}P"
+            val effSubtitle = if (effBoard != null && effBoard.global.totalSignals > 0) {
+                val g = effBoard.global
+                "${"%.0f".format(Locale.US, g.hitRatePct)}% · ${g.hitsCount}G / ${g.failsCount}P · ${g.pendingCount} seg (${g.totalSignals})"
             } else {
                 "Rápidas 30m · Largo 16h"
             }

@@ -68,6 +68,7 @@ fun CandlestickChart(
     assetTitleOverride: String? = null,
     engineId: Int = 0,
     expandedMode: Boolean = false,
+    brokerLabel: String? = null,
     onRequestExpand: (() -> Unit)? = null,
     onRequestTradingView: (() -> Unit)? = null
 ) {
@@ -204,20 +205,13 @@ fun CandlestickChart(
                     label = { Text("RSI / Estoc. / MACD", style = MaterialTheme.typography.labelSmall) }
                 )
             }
-            if (!expandedMode && onRequestExpand != null) {
-                FilterChip(
-                    selected = false,
-                    onClick = onRequestExpand,
-                    label = { Text("⤢ Ampliar", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) }
-                )
-            }
-            if (!expandedMode && onRequestTradingView != null) {
-                FilterChip(
-                    selected = false,
-                    onClick = onRequestTradingView,
-                    label = { Text("TradingView", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) }
-                )
-            }
+        }
+        if (!expandedMode && (onRequestExpand != null || onRequestTradingView != null)) {
+            HighContrastChartActionsRow(
+                onExpand = onRequestExpand,
+                onOpenTradingView = onRequestTradingView,
+                brokerLabel = brokerLabel
+            )
         }
 
         // Interactive OHLCV + Indicator + Pivots + Latest Crossover readout strip

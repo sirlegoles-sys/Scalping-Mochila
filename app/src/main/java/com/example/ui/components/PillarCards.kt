@@ -122,7 +122,7 @@ fun RiskGateSummaryCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Invalidación: ${"%.4f".format(Locale.US, assessment.invalidationPrice)} (${"%.2f%%".format(Locale.US, assessment.stopDistancePct)}). Spread CFD XTB: ${if (assessment.spreadVerified) "verificado" else "pendiente/no inventado"}.",
+                text = "Invalidación: ${"%.4f".format(Locale.US, assessment.invalidationPrice)} (${"%.2f%%".format(Locale.US, assessment.stopDistancePct)}). Spread CFD de tu bróker: ${if (assessment.spreadVerified) "verificado" else "pendiente/no inventado"}.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -157,7 +157,7 @@ fun SixEnginesLabCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Código aislado en laboratorio — NO son 6 motores liberados. No sustituyen #5 (zigzag) ni #6 (doble curva M15). ALMA-EMA (#12) dictamen 18 dic: no se libera (−0,062 % BTC / −0,058 % ETH neto simulado). Sin backtest XTB.",
+                text = "Código aislado en laboratorio — NO son 6 motores liberados. No sustituyen #5 (zigzag) ni #6 (doble curva M15). ALMA-EMA (#12) dictamen 18 dic: no se libera (−0,062 % BTC / −0,058 % ETH neto simulado). Sin backtest de bróker CFD.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

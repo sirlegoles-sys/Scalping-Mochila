@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.AppGovernanceRegistry
 import com.example.domain.TaskInventoryStatus
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.BrokerSelectorCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -112,6 +113,7 @@ fun AjustesScreen(
     onToggleBiometricLock: (Boolean) -> Unit = {},
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
+    onSelectBroker: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiStrings = remember(state.languageCode) { AppLocalization.strings(state.languageCode) }
@@ -197,6 +199,14 @@ fun AjustesScreen(
                     )
                 }
             }
+        }
+
+        // TU BRÓKER / PLATAFORMA DE TRADING (Personalizable: Pepperstone, IC Markets, OANDA, Binance, etc.)
+        item {
+            BrokerSelectorCard(
+                selectedBroker = state.selectedBroker,
+                onSelectBroker = onSelectBroker
+            )
         }
 
         // CUENTA DE USUARIO Y NUBE PRIVADA (Google Sign-In + Firestore + Eliminación Play Store)
@@ -1123,7 +1133,11 @@ fun AjustesScreen(
                     Text(AppGovernanceRegistry.PRIMARY_CLOSURE_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(AppGovernanceRegistry.MASTER_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(AppGovernanceRegistry.IMPROVEMENTS_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(AppGovernanceRegistry.XTB_API_NOTE, style = MaterialTheme.typography.labelSmall, color = AmberOnContainer)
+                    Text(
+                        text = "Nota de plataformas: la app nunca solicita credenciales ni ejecuta órdenes en tu bróker (${state.selectedBroker}); sirve exclusivamente para análisis, alertas y control financiero personal.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberOnContainer
+                    )
                     AppGovernanceRegistry.taskInventory.forEach { item ->
                         val (bg, fg) = when (item.status) {
                             TaskInventoryStatus.CERRADA_VERIFICADA -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer

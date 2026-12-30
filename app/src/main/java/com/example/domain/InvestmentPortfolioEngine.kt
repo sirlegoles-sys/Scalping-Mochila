@@ -12,7 +12,8 @@ enum class InvestmentSector(val labelEs: String, val shortLabel: String) {
     BANCOS("Bancos y Finanzas", "Bancos"),
     PETROLEO("Petróleo y Energía", "Petróleo"),
     METALES("Metales y Minería", "Metales"),
-    AGRICULTURA("Agricultura y Consumo", "Consumo"),
+    AGRICULTURA("Alimentos y Consumo", "Consumo"),
+    SALUD("Salud y Farma", "Salud"),
     MEDIOS("Medios e Industria", "Industria"),
     FONDOS_ETF("Fondos y ETFs", "ETFs")
 }
@@ -100,9 +101,13 @@ object InvestmentPortfolioEngine {
         // Metales y Minería
         SectorAssetOption("GLD", "ETF Oro Físico (GLD)", InvestmentSector.METALES, 7.8, "Exposición directa al oro físico para amortiguar caídas bursátiles."),
         SectorAssetOption("XAG/USD", "Plata Spot", InvestmentSector.METALES, 9.0, "Metal precioso e industrial clave en paneles solares y electrónica."),
-        // Agricultura y Consumo
+        // Alimentos y Consumo
         SectorAssetOption("WMT", "Walmart Inc.", InvestmentSector.AGRICULTURA, 8.5, "Consumo masivo defensivo con ventas resilientes incluso en desaceleración."),
         SectorAssetOption("KO", "Coca-Cola Co.", InvestmentSector.AGRICULTURA, 7.0, "Flujo estable y dividendos crecientes en consumo básico global."),
+        // Salud y Farma
+        SectorAssetOption("LLY", "Eli Lilly & Co.", InvestmentSector.SALUD, 14.5, "Líder farmacéutica global con fuerte crecimiento en tratamientos metabólicos."),
+        SectorAssetOption("JNJ", "Johnson & Johnson", InvestmentSector.SALUD, 7.8, "Gigante defensivo de salud y dispositivos médicos con dividendo estable."),
+        SectorAssetOption("UNH", "UnitedHealth Group", InvestmentSector.SALUD, 10.2, "Mayor aseguradora y red de servicios de salud en EE.UU."),
         // Medios e Industria
         SectorAssetOption("NFLX", "Netflix Inc.", InvestmentSector.MEDIOS, 12.5, "Crecimiento global en suscriptores y expansión de ingresos publicitarios."),
         SectorAssetOption("CAT", "Caterpillar Inc.", InvestmentSector.MEDIOS, 10.0, "Referente industrial en infraestructura, energía y minería mundial."),

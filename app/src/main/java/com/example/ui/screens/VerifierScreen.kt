@@ -235,7 +235,7 @@ private fun StrategyStatsCard(
                 }
             }
             Text(
-                text = "Descriptivo bruto sobre muestra cerrada (NO incluye spreads CFD XTB ni predice aciertos futuros). «B» (Blanco) se excluye del denominador.",
+                text = "Descriptivo bruto sobre muestra cerrada (NO incluye spreads CFD de tu bróker ni predice aciertos futuros). «B» (Blanco) se excluye del denominador.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

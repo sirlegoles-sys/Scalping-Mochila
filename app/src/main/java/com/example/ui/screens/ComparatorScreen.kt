@@ -29,11 +29,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +56,9 @@ import com.example.data.SignalFolio
 import com.example.domain.ChartTimeframe
 import com.example.domain.CurveComparatorEngine
 import com.example.domain.InstrumentCatalog
+import com.example.domain.InvestmentPortfolioEngine
 import com.example.ui.ScalpingUiState
+import androidx.compose.material.icons.rounded.NotificationsActive
 import com.example.ui.components.ComparatorConclusionCard
 import com.example.ui.components.CurveAssetDetailCard
 import com.example.ui.components.DivergenceAlertsHubCard
@@ -62,6 +66,7 @@ import com.example.ui.components.LinkedDivergenceAlertCard
 import com.example.ui.components.MultiAssetRichOverlayCanvas
 import com.example.ui.components.OverlayCurveRenderItem
 import com.example.ui.components.PairSimilarityBreakdownCard
+import com.example.ui.components.PriceWatchAlertPane
 import com.example.ui.components.TemporalidadComparatorSection
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
@@ -81,8 +86,9 @@ private val comparatorPalette = listOf(
 )
 
 private enum class ComparatorMode(val label: String) {
-    LIENZOS("Lienzos comparativos"),
-    TEMPORALIDAD("Temporalidad (3 vistas)")
+    LIENZOS("Lienzos"),
+    SEGUIMIENTO_PUNTOS("🎯 Puntos Alerta"),
+    TEMPORALIDAD("Temporalidad")
 }
 
 private enum class ComparatorFilter(val label: String) {
@@ -127,10 +133,14 @@ fun ComparatorScreen(
     onToggleTemporalidadSymbol: (String) -> Unit = {},
     onSelectTemporalidadSlotTf: (Int, ChartTimeframe) -> Unit = { _, _ -> },
     onRefreshTemporalidad: () -> Unit = {},
+    onAddPriceWatch: (String, Double?, Double?) -> Unit = { _, _, _ -> },
+    onUpdatePriceWatchPoints: (String, Double?, Double?) -> Unit = { _, _, _ -> },
+    onRemovePriceWatch: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var mode by remember { mutableStateOf(ComparatorMode.LIENZOS) }
     var filter by remember { mutableStateOf(ComparatorFilter.TODOS) }
+    var compSearchQuery by remember { mutableStateOf("") }
     var showBreakouts by remember { mutableStateOf(true) }
     var showVolatility by remember { mutableStateOf(true) }
     var showMaxDivergence by remember { mutableStateOf(true) }
@@ -208,7 +218,7 @@ fun ComparatorScreen(
         list.add(
             DivergenceQuickPreset(
                 id = "preset_stocks4",
-                label = "Acciones XTB 4 (NVDA·TSLA·AMD·META)",
+                label = "Acciones 4 (NVDA·TSLA·AMD·META)",
                 symbols = listOf("NVDA", "TSLA", "AMD", "META")
             )
         )
@@ -288,11 +298,11 @@ fun ComparatorScreen(
             }
         }
 
-        // MODE SWITCHER: Lienzos comparativos vs Temporalidad (3 lienzos verticales M1..1D)
+        // MODE SWITCHER: Lienzos comparativos | 🎯 Puntos Alerta (1 y 2) | Temporalidad (3 vistas)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ComparatorMode.entries.forEach { entry ->
                     val selected = mode == entry
@@ -300,7 +310,7 @@ fun ComparatorScreen(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 mode = entry
                                 if (entry == ComparatorMode.TEMPORALIDAD && state.temporalidadSymbols.isNotEmpty()) {
@@ -308,29 +318,37 @@ fun ComparatorScreen(
                                 }
                             }
                             .testTag(
-                                if (entry == ComparatorMode.LIENZOS) "btn_mode_lienzos"
-                                else "btn_mode_temporalidad"
+                                when (entry) {
+                                    ComparatorMode.LIENZOS -> "btn_mode_lienzos"
+                                    ComparatorMode.SEGUIMIENTO_PUNTOS -> "btn_mode_puntos_alerta"
+                                    ComparatorMode.TEMPORALIDAD -> "btn_mode_temporalidad"
+                                }
                             ),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                         shadowElevation = if (selected) 4.dp else 1.dp,
                         border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (entry == ComparatorMode.LIENZOS) Icons.Rounded.Layers else Icons.Rounded.Schedule,
+                                imageVector = when (entry) {
+                                    ComparatorMode.LIENZOS -> Icons.Rounded.Layers
+                                    ComparatorMode.SEGUIMIENTO_PUNTOS -> Icons.Rounded.NotificationsActive
+                                    ComparatorMode.TEMPORALIDAD -> Icons.Rounded.Schedule
+                                },
                                 contentDescription = null,
                                 tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = entry.label,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
                             )
                         }
                     }
@@ -338,7 +356,23 @@ fun ComparatorScreen(
             }
         }
 
-        if (mode == ComparatorMode.TEMPORALIDAD) {
+        if (mode == ComparatorMode.SEGUIMIENTO_PUNTOS) {
+            item {
+                PriceWatchAlertPane(
+                    items = state.priceWatchItems,
+                    liveM5BySymbol = state.liveM5BySymbol,
+                    feedbackMessage = state.priceWatchFeedback,
+                    onAddInstrument = onAddPriceWatch,
+                    onUpdatePoints = onUpdatePriceWatchPoints,
+                    onRemoveInstrument = onRemovePriceWatch,
+                    onCompareTrackedInstruments = { syms ->
+                        onLoadSymbolGroup(syms, "Comparación en vivo con proyecciones (${syms.joinToString(" · ")})")
+                        mode = ComparatorMode.LIENZOS
+                    },
+                    onOpenAsset = onOpenAsset
+                )
+            }
+        } else if (mode == ComparatorMode.TEMPORALIDAD) {
             item {
                 TemporalidadComparatorSection(
                     selectedSymbols = state.temporalidadSymbols,
@@ -720,13 +754,65 @@ fun ComparatorScreen(
             }
         }
 
-        // Category Filter + Instrument Picker (ALL 10+10+Colombia!)
+        // Category Filter + Universal Open-Catalog Search & Instrument Picker
         item {
+            val openCompMatches = remember(compSearchQuery) {
+                val q = compSearchQuery.trim().uppercase()
+                if (q.isBlank()) {
+                    emptyList()
+                } else {
+                    val merged = linkedMapOf<String, String>()
+                    InstrumentCatalog.allInstruments().forEach { merged[it.symbol.uppercase()] = it.fullName }
+                    InvestmentPortfolioEngine.allOpenCatalogAssets().forEach {
+                        merged.putIfAbsent(it.ticker.uppercase(), it.name)
+                    }
+                    merged.entries
+                        .filter { (sym, name) -> sym.contains(q) || name.uppercase().contains(q) }
+                        .take(8)
+                        .map { it.key to it.value }
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Agregar o quitar instrumentos en ${activeCanvas.title} (${filteredPolicies.size} disponibles)",
+                    text = "Agregar o quitar instrumentos en ${activeCanvas.title} (${filteredPolicies.size} en canasta · base abierta 100%)",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
+                OutlinedTextField(
+                    value = compSearchQuery,
+                    onValueChange = { compSearchQuery = it },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    label = { Text("Buscar en toda la base abierta (ej. NVDA, ECOPETROL, BTC, ORO)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_comparator_open_search")
+                )
+                if (openCompMatches.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        openCompMatches.forEach { (sym, name) ->
+                            val isAdded = sym in activeSymbols
+                            FilterChip(
+                                selected = isAdded,
+                                onClick = {
+                                    onToggleSymbol(sym)
+                                    compSearchQuery = ""
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isAdded) Icons.Rounded.Close else Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = { Text("$name ($sym)", style = MaterialTheme.typography.labelMedium) },
+                                modifier = Modifier.testTag("chip_comp_open_$sym")
+                            )
+                        }
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ComparatorFilter.entries) { f ->
                         FilterChip(

@@ -183,7 +183,7 @@ fun AssetDetailScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Código XTB: ${meta.xtbCode} · Presupuesto $${meta.minBudgetUsd.toInt()}–$${meta.maxBudgetUsd.toInt()}",
+                            text = "Símbolo (${state.selectedBroker}): ${meta.xtbCode} · Presupuesto $${meta.minBudgetUsd.toInt()}–$${meta.maxBudgetUsd.toInt()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -313,29 +313,17 @@ fun AssetDetailScreen(
                             ?: if (latestAlertDir == SignalDirection.SHORT) ceilingPrice else floorPrice
 
                         val assetContext = androidx.compose.ui.platform.LocalContext.current
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = { showExpandedAssetChart = true },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("btn_expand_live_asset_chart")
-                            ) {
-                                Text("⤢ Pantalla completa", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            }
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = {
-                                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(assetContext, symbol)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("btn_tradingview_live_asset")
-                            ) {
-                                Text("TradingView directo", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            }
-                        }
+                        com.example.ui.components.HighContrastChartActionsRow(
+                            onExpand = { showExpandedAssetChart = true },
+                            onOpenTradingView = {
+                                com.example.ui.components.TradingViewSymbolMapper.openDirectly(
+                                    assetContext,
+                                    symbol,
+                                    state.selectedBroker
+                                )
+                            },
+                            brokerLabel = state.selectedBroker
+                        )
 
                         val assetAnnotation = remember(bars, openPrice, floorPrice, ceilingPrice, latestAlertFolio) {
                             latestAlertFolio?.annotation ?: com.example.data.ChartAnnotation(
@@ -357,7 +345,11 @@ fun AssetDetailScreen(
                                 engineId = latestAlertFolio?.engineId ?: 109,
                                 onOpenTradingView = {
                                     showExpandedAssetChart = false
-                                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(assetContext, symbol)
+                                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(
+                                        assetContext,
+                                        symbol,
+                                        state.selectedBroker
+                                    )
                                 },
                                 onDismiss = { showExpandedAssetChart = false },
                                 direction = latestAlertDir,
@@ -409,9 +401,14 @@ fun AssetDetailScreen(
                             takeProfitPrice = latestAlertTp,
                             invalidationPrice = latestAlertInv,
                             alertTimeUtc = latestAlertUtc,
+                            brokerLabel = state.selectedBroker,
                             onExpandChart = { showExpandedAssetChart = true },
                             onOpenTradingView = {
-                                com.example.ui.components.TradingViewSymbolMapper.openDirectly(assetContext, symbol)
+                                com.example.ui.components.TradingViewSymbolMapper.openDirectly(
+                                    assetContext,
+                                    symbol,
+                                    state.selectedBroker
+                                )
                             }
                         )
                     } else {

@@ -33,8 +33,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,7 +82,10 @@ import com.example.domain.PortfolioProjectionSimulation
 import com.example.domain.SessionCalendar
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.ExpandableVisualDialog
+import com.example.ui.components.GuidedInvestmentPlanWizardCard
+import com.example.ui.components.PlanAllocationPieChart
 import com.example.ui.components.SemanticPill
+import com.example.ui.components.WizardSelectionMode
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberWarning
@@ -132,12 +138,11 @@ fun InvestmentPlansScreen(
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = Armador Multi-Sector, 1 = Plan País, 2 = Mis Guardados
 
-    // Multi-Sector Builder state
+    // Guided Multi-Sector Plan Wizard state
+    var showCreateWizard by remember { mutableStateOf(true) }
     var selectedSectors by remember { mutableStateOf(setOf(InvestmentSector.TECNOLOGICAS, InvestmentSector.FONDOS_ETF)) }
-    var builderAutoSuggest by remember { mutableStateOf(true) } // true = Simulación automática, false = Ármalo manual (base abierta)
-    var customTickers by remember { mutableStateOf(setOf("NVDA", "VOO", "BTC/USD")) }
-    var multiSearchQuery by remember { mutableStateOf("") }
-    var multiCustomInstrumentInput by remember { mutableStateOf("") }
+    var wizardSelectionMode by remember { mutableStateOf(WizardSelectionMode.MANUAL_POR_SECTOR) }
+    var customWeightMap by remember { mutableStateOf(mapOf("NVDA" to 40, "VOO" to 40, "BTC/USD" to 20)) }
     var planNameInput by remember { mutableStateOf("") }
     var budgetInput by remember { mutableStateOf("500") }
     var horizonYears by remember { mutableIntStateOf(3) }
@@ -182,8 +187,8 @@ fun InvestmentPlansScreen(
     val availableSectorAssets = remember(selectedSectors) {
         InvestmentPortfolioEngine.assetsForSectors(selectedSectors)
     }
-    val activeAllocations = remember(selectedSectors, builderAutoSuggest, customTickers, allQuotes, state.liveM5BySymbol, headlines) {
-        if (builderAutoSuggest) {
+    val activeAllocations = remember(selectedSectors, wizardSelectionMode, customWeightMap, allQuotes, state.liveM5BySymbol, headlines) {
+        if (wizardSelectionMode == WizardSelectionMode.SIMULAR_TODO) {
             InvestmentPortfolioEngine.buildRecommendedAllocations(
                 selectedSectors = selectedSectors,
                 liveQuotes = allQuotes,
@@ -191,10 +196,11 @@ fun InvestmentPlansScreen(
                 newsHeadlines = headlines
             )
         } else {
-            val pickedList = customTickers.toList().ifEmpty { availableSectorAssets.take(3).map { it.ticker } }
+            val pickedList = customWeightMap.keys.toList().ifEmpty { availableSectorAssets.take(3).map { it.ticker } }
+            val positiveWeights = customWeightMap.filterValues { it > 0 }
             InvestmentPortfolioEngine.buildCustomAllocations(
                 selectedTickers = pickedList,
-                customWeightMap = emptyMap(),
+                customWeightMap = positiveWeights,
                 liveQuotes = allQuotes,
                 liveM5BySymbol = state.liveM5BySymbol
             )
@@ -304,73 +310,8 @@ fun InvestmentPlansScreen(
             }
         }
 
-        // Top Shield Summary Card with Category Badges (Jade / Cerulean / Golden Amber) matching the Shield visual guide
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .testTag("invest_shield_overview_card"),
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(20.dp),
-            shadowElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Proyección estimada a $horizonYears ${if (horizonYears == 1) "año" else "años"}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "$${"%,.0f".format(Locale.US, projectionSim.projectedFinalUsd)} USD",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    SemanticPill(
-                        text = "+${"%.1f".format(Locale.US, projectionSim.weightedAnnualRatePct)}% anual",
-                        containerColor = EmeraldContainer,
-                        contentColor = EmeraldOnContainer
-                    )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ShieldCategoryBadge(
-                        icon = Icons.Filled.AttachMoney,
-                        label = "Capital $${"%.0f".format(Locale.US, capitalUsd)}",
-                        containerColor = EmeraldPrimary
-                    )
-                    ShieldCategoryBadge(
-                        icon = Icons.Filled.BusinessCenter,
-                        label = "${selectedSectors.size} sectores",
-                        containerColor = CyanLab
-                    )
-                    ShieldCategoryBadge(
-                        icon = Icons.AutoMirrored.Filled.ShowChart,
-                        label = "${activeAllocations.size} activos",
-                        containerColor = AmberWarning
-                    )
-                    ShieldCategoryBadge(
-                        icon = Icons.Filled.Groups,
-                        label = "${countryProfile.flag} ${countryProfile.nameEs}",
-                        containerColor = CyanLab
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
+        // Clean top action strip (replaces cluttered global summary wall)
+        Spacer(Modifier.height(2.dp))
 
         TabRow(
             selectedTabIndex = subTab,
@@ -424,295 +365,142 @@ fun InvestmentPlansScreen(
             when (subTab) {
                 0 -> {
                     // =========================================================================
-                    // TAB 1: ARMADOR MULTI-SECTOR (1 o varios sectores, Sugerido vs Ármalo tú)
+                    // TAB 1: CREAR NUEVO PLAN DE INVERSIÓN (Asistente guiado paso a paso)
                     // =========================================================================
-                    // 2x2 Clean Pure-White Summary Grid with Circular Shield Icons (matching 4th Shield mockup)
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { showCreateWizard = !showCreateWizard },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_toggle_create_plan_wizard")
                             ) {
-                                InvestmentSummaryMiniCard(
-                                    icon = Icons.AutoMirrored.Filled.ShowChart,
-                                    iconBg = EmeraldPrimary,
-                                    title = "Meta $horizonYears ${if (horizonYears == 1) "Año" else "Años"}",
-                                    value = "$${"%,.0f".format(Locale.US, projectionSim.projectedFinalUsd)}",
-                                    subtitle = "Base ${"%.1f".format(Locale.US, projectionSim.weightedAnnualRatePct)}% anual",
-                                    onClick = { expandProjectionDialog = true },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                InvestmentSummaryMiniCard(
-                                    icon = Icons.Filled.PieChart,
-                                    iconBg = CyanLab,
-                                    title = "Diversificación",
-                                    value = "${activeAllocations.size} activos",
-                                    subtitle = if (builderAutoSuggest) "Simulación auto" else "Base abierta",
-                                    onClick = { builderAutoSuggest = !builderAutoSuggest },
-                                    modifier = Modifier.weight(1f)
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (showCreateWizard) "Ocultar creador de plan" else "Crear nuevo plan de inversión",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                InvestmentSummaryMiniCard(
-                                    icon = Icons.Filled.AccountBalance,
-                                    iconBg = AmberWarning,
-                                    title = "Plan ${countryProfile.nameEs}",
-                                    value = countryProfile.primaryEtf,
-                                    subtitle = countryProfile.fxPair,
-                                    onClick = { subTab = 1 },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                InvestmentSummaryMiniCard(
-                                    icon = Icons.Filled.BookmarkAdded,
-                                    iconBg = CyanLab,
-                                    title = "Mis Guardados",
-                                    value = "${state.savedInvestmentPlans.size} planes",
-                                    subtitle = "Seguimiento Punto Cero",
+                            if (state.savedInvestmentPlans.isNotEmpty()) {
+                                OutlinedButton(
                                     onClick = { subTab = 2 },
-                                    modifier = Modifier.weight(1f)
-                                )
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Mis planes (${state.savedInvestmentPlans.size})", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
 
-                    item {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 2.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = "1. Elige 1 o combina varios sectores",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = "Puedes invertir en un solo sector (ej. solo Petróleo) o combinar varios (ej. Petróleo + Bancos + Tecnológicas).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    InvestmentSector.entries.forEach { sec ->
-                                        val isOn = sec in selectedSectors
-                                        FilterChip(
-                                            selected = isOn,
-                                            onClick = {
-                                                selectedSectors = if (isOn && selectedSectors.size > 1) {
-                                                    selectedSectors - sec
-                                                } else {
-                                                    selectedSectors + sec
-                                                }
-                                                savedBanner = null
-                                            },
-                                            label = { Text(sec.labelEs, style = MaterialTheme.typography.labelSmall) },
-                                            modifier = Modifier.testTag("sector_chip_${sec.name.lowercase()}")
-                                        )
+                    if (showCreateWizard) {
+                        item {
+                            GuidedInvestmentPlanWizardCard(
+                                planName = planNameInput,
+                                onPlanNameChange = { planNameInput = it },
+                                horizonYears = horizonYears,
+                                onHorizonChange = { horizonYears = it },
+                                saveMode = saveMode,
+                                onSaveModeChange = { saveMode = it },
+                                budgetInput = budgetInput,
+                                onBudgetChange = { budgetInput = it },
+                                selectedSectors = selectedSectors,
+                                onToggleSector = { sec ->
+                                    val isOn = sec in selectedSectors
+                                    val nextSectors = if (isOn && selectedSectors.size > 1) {
+                                        selectedSectors - sec
+                                    } else {
+                                        selectedSectors + sec
                                     }
-                                }
-
-                                // Mode: Simulación automática (volatilidad + proyecciones) vs Ármalo manual (base abierta)
-                                Text(
-                                    text = "2. ¿Cómo deseas armar tu fondo?",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = builderAutoSuggest,
-                                        onClick = { builderAutoSuggest = true; savedBanner = null },
-                                        label = { Text("Simulación automática", style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.weight(1f).testTag("btn_builder_suggest")
-                                    )
-                                    FilterChip(
-                                        selected = !builderAutoSuggest,
-                                        onClick = { builderAutoSuggest = false; savedBanner = null },
-                                        label = { Text("Ármalo manual (abierto)", style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.weight(1f).testTag("btn_builder_custom")
-                                    )
-                                }
-
-                                if (builderAutoSuggest) {
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = CyanContainer.copy(alpha = 0.28f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(0.8.dp, CyanOnContainer.copy(alpha = 0.4f))
-                                    ) {
-                                        Text(
-                                            text = "Simulación automática: seleccionamos y ponderamos estos ${activeAllocations.size} activos con base en su volatilidad real, tendencia reciente y proyecciones a futuro para los sectores elegidos (${activeAllocations.joinToString(", ") { it.ticker }}).",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = CyanOnContainer,
-                                            modifier = Modifier.padding(10.dp)
+                                    selectedSectors = nextSectors
+                                    if (wizardSelectionMode == WizardSelectionMode.SUGERIR_POR_SECTOR) {
+                                        val rec = InvestmentPortfolioEngine.buildRecommendedAllocations(
+                                            selectedSectors = nextSectors,
+                                            liveQuotes = allQuotes,
+                                            liveM5BySymbol = state.liveM5BySymbol,
+                                            newsHeadlines = headlines
                                         )
+                                        customWeightMap = rec.associate { it.ticker to it.weightPct }
                                     }
-                                } else {
-                                    OpenInstrumentPickerBlock(
-                                        allOpenAssets = openCatalogAssets,
-                                        selectedTickers = customTickers,
-                                        searchQuery = multiSearchQuery,
-                                        onSearchChange = { multiSearchQuery = it },
-                                        customInput = multiCustomInstrumentInput,
-                                        onCustomInputChange = { multiCustomInstrumentInput = it },
-                                        onToggleTicker = { tk ->
-                                            customTickers = if (tk in customTickers && customTickers.size > 1) {
-                                                customTickers - tk
-                                            } else {
-                                                customTickers + tk
-                                            }
-                                            savedBanner = null
-                                        },
-                                        onAddCustomTicker = { raw ->
-                                            val clean = raw.trim().uppercase()
-                                            if (clean.isNotEmpty()) {
-                                                customTickers = customTickers + clean
-                                                multiCustomInstrumentInput = ""
-                                                savedBanner = null
-                                            }
-                                        },
-                                        testTagPrefix = "multi"
-                                    )
-                                }
-
-                                // Visible Plan Name + Capital + Clear Year Horizon + Real vs Simulado
-                                OutlinedTextField(
-                                    value = planNameInput,
-                                    onValueChange = { planNameInput = it },
-                                    label = { Text("Nombre para guardar tu plan") },
-                                    placeholder = { Text("Ej: Fondo Retiro Petróleo + Tech 5 años") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("input_plan_name_multisector")
-                                )
-
-                                OutlinedTextField(
-                                    value = budgetInput,
-                                    onValueChange = { raw -> budgetInput = raw.filter { it.isDigit() || it == '.' } },
-                                    label = { Text("Capital inicial a invertir (USD)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("input_multi_sector_budget")
-                                )
-
-                                Text(
-                                    text = "Plazo de proyección del fondo (años)",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf(
-                                        1 to "Proyección a 1 año",
-                                        2 to "Proyección a 2 años",
-                                        3 to "Proyección a 3 años",
-                                        5 to "Proyección a 5 años",
-                                        10 to "Proyección a 10 años"
-                                    ).forEach { (yrs, lbl) ->
-                                        FilterChip(
-                                            selected = horizonYears == yrs,
-                                            onClick = { horizonYears = yrs },
-                                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                                    savedBanner = null
+                                },
+                                selectionMode = wizardSelectionMode,
+                                onSelectionModeChange = { newMode ->
+                                    wizardSelectionMode = newMode
+                                    if (newMode == WizardSelectionMode.SUGERIR_POR_SECTOR) {
+                                        val rec = InvestmentPortfolioEngine.buildRecommendedAllocations(
+                                            selectedSectors = selectedSectors,
+                                            liveQuotes = allQuotes,
+                                            liveM5BySymbol = state.liveM5BySymbol,
+                                            newsHeadlines = headlines
                                         )
+                                        customWeightMap = rec.associate { it.ticker to it.weightPct }
                                     }
-                                }
-
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SavedPlanMode.entries.forEach { m ->
-                                        FilterChip(
-                                            selected = saveMode == m,
-                                            onClick = { saveMode = m },
-                                            label = { Text("Modo: ${m.labelEs}", style = MaterialTheme.typography.labelSmall) },
-                                            modifier = Modifier.testTag("mode_chip_${m.name.lowercase()}")
-                                        )
+                                    savedBanner = null
+                                },
+                                allOpenAssets = openCatalogAssets,
+                                selectedTickerWeights = customWeightMap,
+                                onAddTicker = { tk ->
+                                    val clean = tk.trim().uppercase(Locale.US)
+                                    if (clean.isNotEmpty() && !customWeightMap.containsKey(clean)) {
+                                        val nextKeys = customWeightMap.keys + clean
+                                        val eq = (100 / nextKeys.size.coerceAtLeast(1)).coerceAtLeast(1)
+                                        customWeightMap = customWeightMap + (clean to eq)
+                                        savedBanner = null
                                     }
-                                }
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                                Text(
-                                    text = "Distribución justificada (100% · ${activeAllocations.size} activos)",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                activeAllocations.forEach { item ->
-                                    val usdPart = capitalUsd * item.weightPct / 100.0
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "${item.ticker} · ${item.name}",
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                SemanticPill(
-                                                    text = "${item.weightPct}% ($${"%.0f".format(Locale.US, usdPart)})",
-                                                    containerColor = EmeraldContainer.copy(alpha = 0.7f),
-                                                    contentColor = EmeraldOnContainer
-                                                )
-                                            }
-                                            Text(
-                                                text = item.justificationEs,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                },
+                                onRemoveTicker = { tk ->
+                                    if (customWeightMap.size > 1) {
+                                        customWeightMap = customWeightMap - tk
+                                        savedBanner = null
+                                    }
+                                },
+                                onUpdateTickerWeight = { tk, pct ->
+                                    customWeightMap = customWeightMap + (tk to pct)
+                                    savedBanner = null
+                                },
+                                onAutoBalanceWeights = {
+                                    val keys = customWeightMap.keys.toList()
+                                    if (keys.isNotEmpty()) {
+                                        val base = 100 / keys.size
+                                        var rem = 100 - base * keys.size
+                                        customWeightMap = keys.associateWith {
+                                            val extra = if (rem > 0) { rem--; 1 } else 0
+                                            base + extra
                                         }
                                     }
+                                },
+                                activeAllocations = activeAllocations,
+                                capitalUsd = capitalUsd,
+                                savedBanner = savedBanner,
+                                onSavePlan = {
+                                    val finalName = planNameInput.trim().ifBlank {
+                                        "Plan ${selectedSectors.joinToString(" + ") { it.shortLabel }} (${horizonYears}A)"
+                                    }
+                                    onSaveStructuredPlan(
+                                        finalName,
+                                        saveMode,
+                                        activeCountryCode,
+                                        selectedSectors.map { it.labelEs },
+                                        capitalUsd,
+                                        horizonYears,
+                                        projectionSim.weightedAnnualRatePct,
+                                        activeAllocations
+                                    )
+                                    val detail = activeAllocations.joinToString(", ") { "${it.ticker} ${it.weightPct}%" }
+                                    onSavePlanToJournal(
+                                        "$finalName [${saveMode.labelEs}]",
+                                        "Punto Cero $${"%.0f".format(Locale.US, capitalUsd)} USD · $horizonYears años · $detail"
+                                    )
+                                    savedBanner = "✅ Guardado «$finalName» en Mis Guardados (${saveMode.labelEs})."
+                                    planNameInput = ""
                                 }
-
-                                Button(
-                                    onClick = {
-                                        val finalName = planNameInput.trim().ifBlank {
-                                            "Plan ${selectedSectors.joinToString(" + ") { it.shortLabel }} (${horizonYears}A)"
-                                        }
-                                        onSaveStructuredPlan(
-                                            finalName,
-                                            saveMode,
-                                            activeCountryCode,
-                                            selectedSectors.map { it.labelEs },
-                                            capitalUsd,
-                                            horizonYears,
-                                            projectionSim.weightedAnnualRatePct,
-                                            activeAllocations
-                                        )
-                                        val detail = activeAllocations.joinToString(", ") { "${it.ticker} ${it.weightPct}%" }
-                                        onSavePlanToJournal(
-                                            "$finalName [${saveMode.labelEs}]",
-                                            "Punto Cero $${"%.0f".format(Locale.US, capitalUsd)} USD · $horizonYears años · $detail"
-                                        )
-                                        savedBanner = "Guardado en «Mis Guardados» (${saveMode.labelEs}). Hoy inicia tu seguimiento desde Punto Cero (Día 0)."
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("btn_save_investment_pkg")
-                                ) {
-                                    Text("Guardar Plan (${saveMode.labelEs}) y activar seguimiento Punto Cero")
-                                }
-                                savedBanner?.let { msg ->
-                                    Text(msg, style = MaterialTheme.typography.labelSmall, color = EmeraldOnContainer)
-                                }
-                            }
+                            )
                         }
                     }
 
@@ -1183,11 +971,20 @@ private fun ProjectionSimulationCard(
                     )
                 }
                 if (onExpand != null) {
-                    IconButton(
+                    Button(
                         onClick = onExpand,
-                        modifier = Modifier.testTag("btn_expand_investment_projection")
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFC62828),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_expand_investment_projection")
                     ) {
-                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar proyección", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar proyección", modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ampliar", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -1199,6 +996,22 @@ private fun ProjectionSimulationCard(
                 val maxV = (allVals.maxOrNull() ?: sim.projectedFinalUsd) * 1.04
                 val span = (maxV - minV).coerceAtLeast(10.0)
                 val gridC = MaterialTheme.colorScheme.outlineVariant
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Eje Y: Capital USD ($${"%.0f".format(Locale.US, maxV)} – $${"%.0f".format(Locale.US, minV)})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Curva suave",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = EmeraldPrimary
+                    )
+                }
 
                 Canvas(
                     modifier = Modifier
@@ -1214,20 +1027,27 @@ private fun ProjectionSimulationCard(
                     drawLine(gridC.copy(alpha = 0.5f), Offset(0f, mapY(sim.initialCapitalUsd)), Offset(w, mapY(sim.initialCapitalUsd)), 1.2f)
                     val stepX = w / (sim.points.size - 1)
 
-                    // Conservative dashed curve
+                    // Smooth cubic Bezier conservative dashed curve
                     val consPath = Path()
                     sim.points.forEachIndexed { i, pt ->
                         val x = i * stepX
                         val y = mapY(pt.conservativeValueUsd)
-                        if (i == 0) consPath.moveTo(x, y) else consPath.lineTo(x, y)
+                        if (i == 0) {
+                            consPath.moveTo(x, y)
+                        } else {
+                            val px = (i - 1) * stepX
+                            val py = mapY(sim.points[i - 1].conservativeValueUsd)
+                            val mx = (px + x) / 2f
+                            consPath.cubicTo(mx, py, mx, y, x, y)
+                        }
                     }
                     drawPath(
                         path = consPath,
-                        color = CyanLab.copy(alpha = 0.8f),
-                        style = Stroke(width = 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f))
+                        color = CyanLab.copy(alpha = 0.85f),
+                        style = Stroke(width = 2.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f))
                     )
 
-                    // Base weighted compounding curve
+                    // Smooth cubic Bezier base weighted compounding curve
                     val projPath = Path()
                     val fillPath = Path()
                     sim.points.forEachIndexed { i, pt ->
@@ -1238,14 +1058,17 @@ private fun ProjectionSimulationCard(
                             fillPath.moveTo(x, h - padY)
                             fillPath.lineTo(x, y)
                         } else {
-                            projPath.lineTo(x, y)
-                            fillPath.lineTo(x, y)
+                            val px = (i - 1) * stepX
+                            val py = mapY(sim.points[i - 1].projectedValueUsd)
+                            val mx = (px + x) / 2f
+                            projPath.cubicTo(mx, py, mx, y, x, y)
+                            fillPath.cubicTo(mx, py, mx, y, x, y)
                         }
                     }
                     fillPath.lineTo(w, h - padY)
                     fillPath.close()
                     drawPath(fillPath, Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.25f), Color.Transparent)))
-                    drawPath(projPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                    drawPath(projPath, EmeraldPrimary, style = Stroke(width = 3.4f, cap = StrokeCap.Round))
 
                     // Point Zero marker (Día 0)
                     drawCircle(Color(0xFF0F172A), radius = 8f, center = Offset(0f, mapY(sim.initialCapitalUsd)))
@@ -1258,7 +1081,7 @@ private fun ProjectionSimulationCard(
                             color = Color(0xFFF59E0B),
                             start = Offset(0f, liveY),
                             end = Offset(w, liveY),
-                            strokeWidth = 2f,
+                            strokeWidth = 2.2f,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
                         )
                     }
@@ -1268,7 +1091,7 @@ private fun ProjectionSimulationCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(sim.points.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Eje X: ${sim.points.first().label}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Acelera ~M${sim.compoundingStartMonth}", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
                     Text(sim.points.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1423,9 +1246,22 @@ private fun SavedPlanMonitorCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row {
-                    IconButton(onClick = onExpandChart) {
-                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar curva del plan", tint = MaterialTheme.colorScheme.primary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Button(
+                        onClick = onExpandChart,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFC62828),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar curva del plan", modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Ampliar", style = MaterialTheme.typography.labelSmall)
                     }
                     IconButton(onClick = onDelete) {
                         Icon(Icons.Filled.Delete, contentDescription = "Eliminar plan", tint = CrimsonBlocked)
@@ -1452,6 +1288,14 @@ private fun SavedPlanMonitorCard(
                     text = "Vivo: $${"%.2f".format(Locale.US, liveStatus.currentValueUsd)} ($sign${"%.2f".format(Locale.US, liveStatus.livePnlPct)}%)",
                     containerColor = if (isPos) EmeraldContainer.copy(alpha = 0.5f) else CrimsonContainer.copy(alpha = 0.5f),
                     contentColor = if (isPos) EmeraldOnContainer else CrimsonOnContainer
+                )
+            }
+
+            // Self-contained Plan Pie Chart (Torta) showing ONLY this plan's sectors/instruments & %
+            if (plan.allocations.isNotEmpty()) {
+                PlanAllocationPieChart(
+                    allocations = plan.allocations,
+                    capitalUsd = plan.capitalUsd
                 )
             }
 

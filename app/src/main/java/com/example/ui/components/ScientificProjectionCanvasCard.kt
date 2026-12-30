@@ -77,6 +77,7 @@ fun ScientificProjectionCanvasCard(
     invalidationPrice: Double?,
     alertTimeUtc: String? = null,
     chartHeightDp: Int = 225,
+    brokerLabel: String? = null,
     onExpandChart: (() -> Unit)? = null,
     onOpenTradingView: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -433,9 +434,11 @@ fun ScientificProjectionCanvasCard(
                         }
                     }
 
-                    // Pre-alert real curve (solid neutral)
+                    // Pre-alert real curve (smooth cubic Bezier)
                     val preAlertPath = Path()
                     val histFillPath = Path()
+                    var prevX = 0f
+                    var prevY = 0f
                     displayedHistory.forEachIndexed { idx, bar ->
                         val x = idx * stepHistX
                         val y = priceToY(bar.close)
@@ -444,11 +447,14 @@ fun ScientificProjectionCanvasCard(
                             histFillPath.moveTo(x, topPad + usableH)
                             histFillPath.lineTo(x, y)
                         } else {
+                            val cx = (prevX + x) / 2f
                             if (idx <= alertIdx) {
-                                preAlertPath.lineTo(x, y)
+                                preAlertPath.cubicTo(cx, prevY, cx, y, x, y)
                             }
-                            histFillPath.lineTo(x, y)
+                            histFillPath.cubicTo(cx, prevY, cx, y, x, y)
                         }
+                        prevX = x
+                        prevY = y
                     }
                     histFillPath.lineTo(nowX, topPad + usableH)
                     histFillPath.close()
@@ -465,21 +471,30 @@ fun ScientificProjectionCanvasCard(
                     drawPath(
                         path = preAlertPath,
                         color = historyLineColor.copy(alpha = 0.80f),
-                        style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+                        style = Stroke(width = 2.6f, cap = StrokeCap.Round)
                     )
 
-                    // Post-alert real curve from Punto del Aviso -> Punto Actual (bold emerald or crimson)
+                    // Post-alert real curve from Punto del Aviso -> Punto Actual (smooth cubic Bezier)
                     if (hasPostAlertProgress) {
                         val postPath = Path()
+                        var pPrevX = 0f
+                        var pPrevY = 0f
                         for (idx in alertIdx..displayedHistory.lastIndex) {
                             val x = idx * stepHistX
                             val y = priceToY(displayedHistory[idx].close)
-                            if (idx == alertIdx) postPath.moveTo(x, y) else postPath.lineTo(x, y)
+                            if (idx == alertIdx) {
+                                postPath.moveTo(x, y)
+                            } else {
+                                val cx = (pPrevX + x) / 2f
+                                postPath.cubicTo(cx, pPrevY, cx, y, x, y)
+                            }
+                            pPrevX = x
+                            pPrevY = y
                         }
                         drawPath(
                             path = postPath,
                             color = if (postAlertFavorable) EmeraldPrimary else CrimsonBlocked,
-                            style = Stroke(width = 3.4f, cap = StrokeCap.Round)
+                            style = Stroke(width = 3.5f, cap = StrokeCap.Round)
                         )
                     }
 
@@ -644,37 +659,13 @@ fun ScientificProjectionCanvasCard(
                 }
             }
 
-            // Quick Full-Screen Expand + TradingView buttons right under the projection
+            // High-Contrast Full-Screen Expand (Crimson) + Direct TradingView (Cerulean) buttons
             if (onExpandChart != null || onOpenTradingView != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (onExpandChart != null) {
-                        OutlinedButton(
-                            onClick = onExpandChart,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_expand_projection_chart")
-                        ) {
-                            Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Ampliar gráfica", maxLines = 1)
-                        }
-                    }
-                    if (onOpenTradingView != null) {
-                        OutlinedButton(
-                            onClick = onOpenTradingView,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_open_tradingview_chart")
-                        ) {
-                            Icon(Icons.Rounded.ShowChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("TradingView", maxLines = 1)
-                        }
-                    }
-                }
+                HighContrastChartActionsRow(
+                    onExpand = onExpandChart,
+                    onOpenTradingView = onOpenTradingView,
+                    brokerLabel = brokerLabel
+                )
             }
         }
     }

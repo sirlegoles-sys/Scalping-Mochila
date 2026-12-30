@@ -56,7 +56,7 @@ enum class NineDayVerdict(val label: String) {
 enum class BasketBlock(val label: String) {
     CRYPTO_10("Cripto 10 (USD)"),
     TRAD_10("Forex 10 (CFD Ref)"),
-    STOCKS_10("Acciones CFD 10 (XTB)"),
+    STOCKS_10("Acciones CFD 10"),
     OBSERVATION_LAB("Observación / Lab")
 }
 
@@ -152,7 +152,14 @@ data class SignalFolio(
     val bars: List<MarketBar>,
     val annotation: ChartAnnotation,
     val payloadVersion: String = "v355"
-)
+) {
+    val isLongTerm: Boolean
+        get() = horizonLabel.contains("Largo", ignoreCase = true) ||
+            horizonLabel.contains("Swing", ignoreCase = true) ||
+            horizonLabel.contains("16h", ignoreCase = true) ||
+            strategyName.contains("Largo", ignoreCase = true) ||
+            strategyName.contains("Swing", ignoreCase = true)
+}
 
 data class NotificationOutboxEntry(
     val outboxId: String,

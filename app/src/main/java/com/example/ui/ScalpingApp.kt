@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -470,6 +471,7 @@ private fun AuthenticatedScalpingShell(
                                 onFilterChange = viewModel::setAvisosFilter,
                                 onOpenFolio = viewModel::openFolioScreen,
                                 onOpenEffectiveness = { viewModel.navigateTo(AppScreen.EFECTIVIDAD) },
+                                onVerifyNow = viewModel::reVerifyLiveFolios,
                                 modifier = contentModifier
                             )
                             AppScreen.VOLATILIDAD -> VolatilidadScreen(
@@ -580,6 +582,8 @@ private fun AuthenticatedScalpingShell(
                                 onResetCircuit = viewModel::resetCircuitBreaker,
                                 onKrakenCrossCheck = viewModel::runKrakenCrossCheck,
                                 onOpenAsset = viewModel::openAssetSheet,
+                                onAddCustomAsset = viewModel::addCustomBasketAsset,
+                                onRemoveAsset = viewModel::removeBasketAsset,
                                 modifier = contentModifier
                             )
                             AppScreen.AJUSTES -> AjustesScreen(
@@ -617,6 +621,7 @@ private fun AuthenticatedScalpingShell(
                                         onLocalSignOut()
                                     }
                                 },
+                                onSelectBroker = viewModel::setSelectedBroker,
                                 modifier = contentModifier
                             )
                             AppScreen.BITACORA -> AuditLogScreen(
@@ -628,6 +633,7 @@ private fun AuthenticatedScalpingShell(
                                 onAddJournalEntry = viewModel::addJournalEntry,
                                 onDeleteJournalEntry = viewModel::deleteJournalEntry,
                                 onAcceptFinancialConsent = viewModel::acceptFinancialControlConsent,
+                                onSelectBroker = viewModel::setSelectedBroker,
                                 modifier = contentModifier
                             )
                             AppScreen.PARIDAD -> ParityLabScreen(
@@ -666,6 +672,9 @@ private fun AuthenticatedScalpingShell(
                                 onToggleTemporalidadSymbol = viewModel::toggleTemporalidadSymbol,
                                 onSelectTemporalidadSlotTf = viewModel::setTemporalidadSlotTimeframe,
                                 onRefreshTemporalidad = viewModel::refreshTemporalidadData,
+                                onAddPriceWatch = viewModel::addPriceWatchItem,
+                                onUpdatePriceWatchPoints = viewModel::updatePriceWatchPoints,
+                                onRemovePriceWatch = viewModel::removePriceWatchItem,
                                 modifier = contentModifier
                             )
                             AppScreen.EFECTIVIDAD -> EffectivenessScreen(
@@ -719,7 +728,8 @@ private fun AuthenticatedScalpingShell(
                                 assetEffectiveness = state.effectivenessBoard?.perAsset?.firstOrNull { it.symbol == sel.symbol },
                                 strategyEffectiveness = state.effectivenessBoard?.perStrategy?.firstOrNull { row ->
                                     sel.strategyName.contains(row.strategyName, ignoreCase = true)
-                                }
+                                },
+                                brokerName = state.selectedBroker
                             )
                         }
                     }
@@ -827,11 +837,15 @@ private fun GlobalShieldHeaderBar(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

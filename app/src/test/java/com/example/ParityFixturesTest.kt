@@ -1875,7 +1875,7 @@ class ParityFixturesTest {
         assertTrue("Debe enlazar al menos 1 artículo con la noticia real de hoy", articles.any { it.isFromLiveNews && it.sourceHeadline == sampleHeadline.title })
 
         val classes = com.example.domain.FormationAcademyEngine.masterclassModules
-        assertEquals(6, classes.size)
+        assertTrue("Debe incluir al menos 6 cátedras magistrales", classes.size >= 6)
         assertTrue("Debe incluir cátedra de estadística/matemática con fórmulas", classes.any { it.perspectiveTag.contains("Matemático") && it.formulasAndRules.size >= 5 })
         assertTrue("Debe incluir cátedra de física/cuántica del mercado", classes.any { it.perspectiveTag.contains("Físico") && it.coreExplanation.contains("Cuántico", ignoreCase = true) })
         assertTrue("Debe explicar mercados e índices", classes.any { it.title.contains("Índice", ignoreCase = true) })

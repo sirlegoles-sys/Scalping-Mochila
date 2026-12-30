@@ -20,10 +20,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -67,9 +71,14 @@ fun BasketScreen(
     onResetCircuit: (String) -> Unit,
     onKrakenCrossCheck: (String) -> Unit,
     onOpenAsset: (String) -> Unit = {},
+    onAddCustomAsset: (String, BasketBlock) -> Unit = { _, _ -> },
+    onRemoveAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    var showAddAssetForm by remember { mutableStateOf(false) }
+    var newAssetSymbol by remember { mutableStateOf("") }
+    var newAssetBasket by remember { mutableStateOf(BasketBlock.STOCKS_10) }
     val normalizedQuery = searchQuery.trim().uppercase()
     val displayed = state.assetPolicies.filter { policy ->
         val matchesBlock = state.basketFilter == null || policy.basket == state.basketFilter
@@ -93,7 +102,7 @@ fun BasketScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Cripto USD (${state.activeCryptoCount}/10) · Divisas (${state.activeTradCount}/10) · Acciones CFD XTB (${state.activeStocksCount}/10) activas. Circuitos HTTP 400: ${state.openCircuitCount}. Desactivar un activo es reversible y no borra historial.",
+                    text = "Cripto USD (${state.activeCryptoCount}/10) · Divisas (${state.activeTradCount}/10) · Acciones CFD (${state.activeStocksCount}/10) activas (${state.selectedBroker}). Desactivar un activo es reversible y no borra historial.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -101,15 +110,87 @@ fun BasketScreen(
         }
 
         item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Buscar símbolo o fuente (ej. NVDA, TSLA, BTC, COP)") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("input_search_basket")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Buscar símbolo (ej. NVDA, TSLA, BTC, COP)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("input_search_basket")
+                )
+                Button(
+                    onClick = { showAddAssetForm = !showAddAssetForm },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_toggle_add_basket_asset")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "Agregar activo", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (showAddAssetForm) "Cerrar" else "Nuevo")
+                }
+            }
+        }
+
+        if (showAddAssetForm) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Agregar instrumento personalizado a tu canasta",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                        OutlinedTextField(
+                            value = newAssetSymbol,
+                            onValueChange = { newAssetSymbol = it },
+                            label = { Text("Símbolo (ej. AAPL, XAU/USD, PEPE/USD, NFLX)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_new_basket_asset")
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(listOf(BasketBlock.STOCKS_10, BasketBlock.CRYPTO_10, BasketBlock.TRAD_10)) { b ->
+                                FilterChip(
+                                    selected = newAssetBasket == b,
+                                    onClick = { newAssetBasket = b },
+                                    label = { Text(b.label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val cleaned = newAssetSymbol.trim().uppercase()
+                                if (cleaned.isNotBlank()) {
+                                    onAddCustomAsset(cleaned, newAssetBasket)
+                                    newAssetSymbol = ""
+                                    showAddAssetForm = false
+                                }
+                            },
+                            enabled = newAssetSymbol.isNotBlank(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_confirm_add_basket_asset")
+                        ) {
+                            Text("Agregar a la canasta")
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -150,16 +231,19 @@ fun BasketScreen(
         }
 
         items(displayed, key = { it.symbol }) { policy ->
+            val isCustomPolicy = policy.sourceRef.contains("Personalizado", ignoreCase = true) ||
+                policy.contractNote.contains("personalizado", ignoreCase = true) ||
+                policy.sourceRef.contains("Usuario", ignoreCase = true)
             AssetPolicyCard(
                 policy = policy,
                 report = state.instrumentReports[policy.symbol],
+                isCustomPolicy = isCustomPolicy,
                 onOpenAsset = { onOpenAsset(policy.symbol) },
                 onToggleGlobal = { onToggleGlobal(policy.symbol) },
                 onToggleIntraday = { onToggleIntraday(policy.symbol) },
                 onToggleLab = { onToggleLab(policy.symbol) },
-                onSimulateHttp400 = { onSimulateHttp400(policy.symbol) },
                 onResetCircuit = { onResetCircuit(policy.symbol) },
-                onKrakenCrossCheck = { onKrakenCrossCheck(policy.symbol) }
+                onRemoveAsset = { onRemoveAsset(policy.symbol) }
             )
         }
     }
@@ -170,13 +254,13 @@ fun BasketScreen(
 private fun AssetPolicyCard(
     policy: AssetPolicy,
     report: InstrumentEvalReport?,
+    isCustomPolicy: Boolean,
     onOpenAsset: () -> Unit,
     onToggleGlobal: () -> Unit,
     onToggleIntraday: () -> Unit,
     onToggleLab: () -> Unit,
-    onSimulateHttp400: () -> Unit,
     onResetCircuit: () -> Unit,
-    onKrakenCrossCheck: () -> Unit
+    onRemoveAsset: () -> Unit
 ) {
     val isObsOnly = policy.basket == BasketBlock.OBSERVATION_LAB
 
@@ -312,28 +396,24 @@ private fun AssetPolicyCard(
                     Spacer(Modifier.width(4.dp))
                     Text("Ver curva", style = MaterialTheme.typography.labelMedium)
                 }
-                if (!isObsOnly) {
+                if (!isObsOnly && (policy.consecutiveHttp400 > 0 || policy.circuitBreakerOpen)) {
                     OutlinedButton(
-                        onClick = onSimulateHttp400,
-                        modifier = Modifier.testTag("btn_400_${policy.symbol}")
+                        onClick = onResetCircuit,
+                        modifier = Modifier.testTag("btn_reset_${policy.symbol}")
                     ) {
-                        Text("Simular HTTP 400", style = MaterialTheme.typography.labelMedium)
+                        Text("Restablecer conexión", style = MaterialTheme.typography.labelMedium)
                     }
-                    if (policy.basket == BasketBlock.CRYPTO_10) {
-                        OutlinedButton(
-                            onClick = onKrakenCrossCheck,
-                            modifier = Modifier.testTag("btn_kraken_${policy.symbol}")
-                        ) {
-                            Text("Contrastar Kraken", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    if (policy.consecutiveHttp400 > 0 || policy.circuitBreakerOpen) {
-                        OutlinedButton(
-                            onClick = onResetCircuit,
-                            modifier = Modifier.testTag("btn_reset_${policy.symbol}")
-                        ) {
-                            Text("Reset (HTTP 200)", style = MaterialTheme.typography.labelMedium)
-                        }
+                }
+                if (isCustomPolicy) {
+                    IconButton(
+                        onClick = onRemoveAsset,
+                        modifier = Modifier.testTag("btn_remove_asset_${policy.symbol}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = "Quitar ${policy.symbol} de la canasta",
+                            tint = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }

@@ -89,7 +89,8 @@ import com.example.ui.auth.BiometricLockHelper
 import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.checkEmailVerificationConfirmed
 import com.example.ui.auth.onGoogleSignInClicked
-import com.example.ui.auth.registerOrSendEmailVerificationLink
+import com.example.ui.auth.registerNewAccountAndSendVerification
+import com.example.ui.auth.signInExistingEmailAccount
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import java.io.File
@@ -120,6 +121,7 @@ fun WelcomeAuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val biometricCapable = remember(context) { BiometricLockHelper.isDeviceBiometricCapable(context) }
 
+    var isRegisterMode by remember { mutableStateOf(initialAccount.email.isBlank()) }
     var isLoading by remember { mutableStateOf(false) }
     var autoChecking by remember { mutableStateOf(firebaseAvailable && !requireEmailReverification) }
     var displayName by remember { mutableStateOf(initialAccount.displayName) }
@@ -127,10 +129,13 @@ fun WelcomeAuthScreen(
     var passwordInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var verificationLinkSent by remember { mutableStateOf(false) }
+    var pendingLocalVerifyEmail by remember { mutableStateOf<String?>(null) }
+    var pendingLocalCode by remember { mutableStateOf("") }
+    var enteredLocalCode by remember { mutableStateOf("") }
     var infoBanner by remember {
         mutableStateOf(
             if (requireEmailReverification) {
-                "Verificación obligatoria de correo: ingresa tu correo y contraseña abajo para recibir el enlace automático de confirmación y validar tu bandeja de entrada."
+                "Verificación obligatoria de correo: selecciona Iniciar sesión o Registrarse para confirmar tu correo electrónico."
             } else {
                 null
             }
@@ -340,6 +345,64 @@ fun WelcomeAuthScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Explicit Login vs Register Mode Selector
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = !isRegisterMode,
+                            onClick = {
+                                isRegisterMode = false
+                                errorMessage = null
+                                infoBanner = null
+                                verificationLinkSent = false
+                                pendingLocalVerifyEmail = null
+                            },
+                            label = {
+                                Text(
+                                    text = "Iniciar sesión",
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("auth_mode_login")
+                        )
+                        FilterChip(
+                            selected = isRegisterMode,
+                            onClick = {
+                                isRegisterMode = true
+                                errorMessage = null
+                                infoBanner = null
+                                verificationLinkSent = false
+                                pendingLocalVerifyEmail = null
+                            },
+                            label = {
+                                Text(
+                                    text = "Registrarse",
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    textAlign = TextAlign.Center
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("auth_mode_register")
+                        )
+                    }
+                    Text(
+                        text = if (isRegisterMode) {
+                            "Cuenta nueva: al registrarte te enviaremos una confirmación obligatoria a tu correo antes de ingresar."
+                        } else {
+                            "Ya tienes cuenta: ingresa con tu correo verificado o con Google."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF4A90B8),
+                        textAlign = TextAlign.Center
+                    )
                     Box(
                         modifier = Modifier
                             .size(88.dp)
@@ -430,31 +493,31 @@ fun WelcomeAuthScreen(
                             .testTag("auth_email_input")
                     )
 
-                    if (firebaseAvailable) {
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { passwordInput = it; errorMessage = null },
-                            label = { Text("Contraseña (mín. 6 caracteres, para correo)") },
-                            placeholder = { Text("Tu clave segura", color = Color(0xFF7D91A3)) },
-                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    Icon(
-                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = "Mostrar u ocultar contraseña",
-                                        tint = Color(0xFF53697D)
-                                    )
-                                }
-                            },
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            singleLine = true,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_password_input")
-                        )
-                    }
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it; errorMessage = null },
+                        label = {
+                            Text(if (isRegisterMode) "Crea tu contraseña (mín. 6 caracteres)" else "Contraseña")
+                        },
+                        placeholder = { Text("Tu clave segura", color = Color(0xFF7D91A3)) },
+                        leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Mostrar u ocultar contraseña",
+                                    tint = Color(0xFF53697D)
+                                )
+                            }
+                        },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_password_input")
+                    )
 
                     // Country quick selector for Proyecto País
                     Column(
@@ -720,49 +783,42 @@ fun WelcomeAuthScreen(
                 }
             }
 
-            // Primary / Secondary CTA 2: Email + Real Verification Link (Firebase) or Local Profile (standalone)
-            val submitEmailLogin = {
+            // Primary / Secondary CTA 2: Explicit Login vs Register with Mandatory Email Verification
+            val submitEmailAuth = {
                 val cleanName = displayName.trim()
                 val cleanEmail = emailInput.trim()
                 when {
                     !consentsReady -> {
                         errorMessage = "Debes aceptar ambos permisos legales (responsabilidad financiera y datos personales)."
                     }
-                    cleanName.length < 2 -> {
-                        errorMessage = "Escribe tu nombre para crear o abrir tu perfil."
+                    isRegisterMode && cleanName.length < 2 -> {
+                        errorMessage = "Escribe tu nombre completo para registrar tu cuenta."
                     }
                     !Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches() -> {
                         errorMessage = "Ingresa un correo electrónico válido (ejemplo@correo.com)."
                     }
-                    firebaseAvailable && passwordInput.length < 6 -> {
-                        errorMessage = "Crea o ingresa una contraseña de al menos 6 caracteres para enviarte el enlace de verificación al correo."
+                    passwordInput.length < 6 -> {
+                        errorMessage = "Ingresa una contraseña de al menos 6 caracteres."
                     }
-                    firebaseAvailable -> {
+                    firebaseAvailable && isRegisterMode -> {
                         errorMessage = null
                         infoBanner = null
                         isLoading = true
-                        registerOrSendEmailVerificationLink(
+                        registerNewAccountAndSendVerification(
                             context = context,
                             email = cleanEmail,
                             password = passwordInput,
                             displayName = cleanName,
                             languageCode = selectedLanguage,
-                            onAlreadyVerified = { _, verifiedEmail, verifiedName ->
-                                isLoading = false
-                                onSelectCountry(selectedCountry)
-                                onSelectLanguage(selectedLanguage)
-                                val saved = accountStore.signInWithEmailProfile(
-                                    displayName = verifiedName.ifBlank { cleanName },
-                                    email = verifiedEmail.ifBlank { cleanEmail },
-                                    avatarLocalPath = avatarLocalPath,
-                                    enableBiometric = enableBiometric
-                                )
-                                onAuthSuccess(saved)
-                            },
                             onVerificationEmailSent = { msg ->
                                 isLoading = false
                                 verificationLinkSent = true
                                 infoBanner = msg
+                            },
+                            onAlreadyExists = { msg ->
+                                isLoading = false
+                                isRegisterMode = false
+                                errorMessage = msg
                             },
                             onError = { err ->
                                 isLoading = false
@@ -771,36 +827,92 @@ fun WelcomeAuthScreen(
                             scope = scope
                         )
                     }
-                    else -> {
+                    firebaseAvailable && !isRegisterMode -> {
                         errorMessage = null
-                        onSelectCountry(selectedCountry)
-                        onSelectLanguage(selectedLanguage)
-                        val saved = accountStore.signInWithEmailProfile(
-                            displayName = cleanName,
+                        infoBanner = null
+                        isLoading = true
+                        signInExistingEmailAccount(
+                            context = context,
                             email = cleanEmail,
-                            avatarLocalPath = avatarLocalPath,
-                            enableBiometric = enableBiometric
+                            password = passwordInput,
+                            languageCode = selectedLanguage,
+                            onVerifiedSignIn = { _, verifiedEmail, verifiedName ->
+                                isLoading = false
+                                onSelectCountry(selectedCountry)
+                                onSelectLanguage(selectedLanguage)
+                                val saved = accountStore.signInWithEmailProfile(
+                                    displayName = verifiedName.ifBlank { cleanName.ifBlank { verifiedEmail.substringBefore("@") } },
+                                    email = verifiedEmail.ifBlank { cleanEmail },
+                                    avatarLocalPath = avatarLocalPath,
+                                    enableBiometric = enableBiometric
+                                )
+                                onAuthSuccess(saved)
+                            },
+                            onNeedsEmailVerification = { msg ->
+                                isLoading = false
+                                verificationLinkSent = true
+                                infoBanner = msg
+                            },
+                            onNotRegistered = { msg ->
+                                isLoading = false
+                                isRegisterMode = true
+                                errorMessage = msg
+                            },
+                            onError = { err ->
+                                isLoading = false
+                                errorMessage = err
+                            },
+                            scope = scope
                         )
-                        onAuthSuccess(saved)
+                    }
+                    !isRegisterMode -> {
+                        // Standalone fallback (no Firebase config bundled): only allow previously verified local email
+                        if (initialAccount.email.equals(cleanEmail, ignoreCase = true) && initialAccount.isEmailVerificationUpToDate) {
+                            errorMessage = null
+                            onSelectCountry(selectedCountry)
+                            onSelectLanguage(selectedLanguage)
+                            val saved = accountStore.signInWithEmailProfile(
+                                displayName = cleanName.ifBlank { initialAccount.displayName.ifBlank { cleanEmail.substringBefore("@") } },
+                                email = cleanEmail,
+                                avatarLocalPath = avatarLocalPath,
+                                enableBiometric = enableBiometric
+                            )
+                            onAuthSuccess(saved)
+                        } else {
+                            errorMessage = "Este correo aún no está registrado ni confirmado en este dispositivo. Cambia a «Registrarse» para confirmar tu correo."
+                        }
+                    }
+                    else -> {
+                        // Standalone Register fallback: NEVER skip straight in — require explicit confirmation step!
+                        errorMessage = null
+                        val generated = ((cleanEmail.hashCode().toLong() and 0x7FFFFFFFL) % 900_000L + 100_000L).toString()
+                        pendingLocalCode = generated
+                        pendingLocalVerifyEmail = cleanEmail
+                        enteredLocalCode = ""
+                        infoBanner = "Esta compilación no incluye servidor Firebase activo para correo automático. Confirma tu registro ingresando el código de verificación $generated para $cleanEmail (o usa una versión conectada a Firebase para enlace por correo)."
                     }
                 }
             }
 
             if (firebaseAvailable) {
                 OutlinedButton(
-                    onClick = submitEmailLogin,
+                    onClick = submitEmailAuth,
                     enabled = !isLoading && consentsReady,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .testTag("btn_email_sign_in"),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFF3FA37C))
+                    border = BorderStroke(1.2.dp, Color(0xFF3FA37C))
                 ) {
                     Icon(Icons.Rounded.Email, contentDescription = null, tint = Color(0xFF3FA37C))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (verificationLinkSent) "Reenviar enlace de verificación" else "Enviar enlace de verificación al correo",
+                        text = when {
+                            verificationLinkSent -> "Reenviar enlace de confirmación al correo"
+                            isRegisterMode -> "Registrarse y enviar correo de confirmación"
+                            else -> "Iniciar sesión con correo verificado"
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = Color(0xFF1D6247)
                     )
@@ -818,7 +930,7 @@ fun WelcomeAuthScreen(
                                     onSelectCountry(selectedCountry)
                                     onSelectLanguage(selectedLanguage)
                                     val saved = accountStore.signInWithEmailProfile(
-                                        displayName = verifiedName.ifBlank { displayName.trim() },
+                                        displayName = verifiedName.ifBlank { displayName.trim().ifBlank { verifiedEmail.substringBefore("@") } },
                                         email = verifiedEmail.ifBlank { emailInput.trim() },
                                         avatarLocalPath = avatarLocalPath,
                                         enableBiometric = enableBiometric
@@ -846,14 +958,14 @@ fun WelcomeAuthScreen(
                         Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Ya aprobé el enlace en mi correo · Entrar",
+                            text = "Ya confirmé mi correo · Entrar",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
             } else {
                 Button(
-                    onClick = submitEmailLogin,
+                    onClick = submitEmailAuth,
                     enabled = consentsReady,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -865,12 +977,45 @@ fun WelcomeAuthScreen(
                         contentColor = Color.White
                     )
                 ) {
-                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Crear perfil e iniciar sesión",
+                        text = if (isRegisterMode) "Solicitar confirmación de registro" else "Iniciar sesión con correo confirmado",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
+                }
+
+                if (pendingLocalVerifyEmail != null) {
+                    OutlinedTextField(
+                        value = enteredLocalCode,
+                        onValueChange = { enteredLocalCode = it.filter { ch -> ch.isDigit() }.take(6); errorMessage = null },
+                        label = { Text("Código de confirmación (6 dígitos)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("auth_local_code_input")
+                    )
+                    Button(
+                        onClick = {
+                            if (enteredLocalCode == pendingLocalCode && pendingLocalCode.isNotBlank()) {
+                                errorMessage = null
+                                onSelectCountry(selectedCountry)
+                                onSelectLanguage(selectedLanguage)
+                                val saved = accountStore.signInWithEmailProfile(
+                                    displayName = displayName.trim().ifBlank { pendingLocalVerifyEmail!!.substringBefore("@") },
+                                    email = pendingLocalVerifyEmail!!,
+                                    avatarLocalPath = avatarLocalPath,
+                                    enableBiometric = enableBiometric
+                                )
+                                onAuthSuccess(saved)
+                            } else {
+                                errorMessage = "Código incorrecto. Ingresa los 6 dígitos de confirmación para validar tu correo."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("btn_confirm_local_code"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3FA37C), contentColor = Color.White)
+                    ) {
+                        Text("Confirmar registro y entrar", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 

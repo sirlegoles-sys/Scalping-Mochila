@@ -58,6 +58,8 @@ fun MercadosScreen(
     onResetCircuit: (String) -> Unit,
     onKrakenCrossCheck: (String) -> Unit,
     onOpenAsset: (String) -> Unit = {},
+    onAddCustomAsset: (String, BasketBlock) -> Unit = { _, _ -> },
+    onRemoveAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showXtbGuide by remember { mutableStateOf(false) }
@@ -78,7 +80,7 @@ fun MercadosScreen(
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = "Toca cualquier activo (Cripto, Divisas o Acciones CFD XTB) para ver su curva e indicadores.",
+                    text = "Toca cualquier activo (Cripto, Divisas o Acciones CFD · ${state.selectedBroker}) para ver su curva e indicadores.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -100,7 +102,7 @@ fun MercadosScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SemanticPill("Acciones CFD 10 (XTB)", EmeraldContainer.copy(alpha = 0.7f), EmeraldOnContainer)
+                    SemanticPill("Acciones CFD 10", EmeraldContainer.copy(alpha = 0.7f), EmeraldOnContainer)
                     listOf("Divisas 10 (en vivo)", "Cripto 10 (Spot)", "Colombia USD/COP", "Real Brasileño", "Peso Mexicano").forEach { cat ->
                         SemanticPill(cat, CyanContainer.copy(alpha = 0.6f), CyanOnContainer)
                     }
@@ -115,14 +117,14 @@ fun MercadosScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Guía XTB CFD para scalping (Top 10 Acciones + Top Divisas)",
+                        text = "Guía CFD para scalping (${state.selectedBroker} · Top 10 Acciones + Divisas)",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
                     Icon(
                         imageVector = if (showXtbGuide) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (showXtbGuide) "Ocultar guía XTB" else "Ver guía XTB",
+                        contentDescription = if (showXtbGuide) "Ocultar guía CFD" else "Ver guía CFD",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -150,6 +152,8 @@ fun MercadosScreen(
             onResetCircuit = onResetCircuit,
             onKrakenCrossCheck = onKrakenCrossCheck,
             onOpenAsset = onOpenAsset,
+            onAddCustomAsset = onAddCustomAsset,
+            onRemoveAsset = onRemoveAsset,
             modifier = Modifier.weight(1f)
         )
     }

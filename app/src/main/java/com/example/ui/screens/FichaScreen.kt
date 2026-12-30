@@ -126,7 +126,7 @@ fun FichaScreen(
             engineId = folio.engineId,
             onOpenTradingView = {
                 showExpandedChart = false
-                com.example.ui.components.TradingViewSymbolMapper.openDirectly(context, folio.symbol)
+                com.example.ui.components.TradingViewSymbolMapper.openDirectly(context, folio.symbol, state.selectedBroker)
             },
             onDismiss = { showExpandedChart = false },
             direction = folio.direction,
@@ -406,9 +406,10 @@ fun FichaScreen(
                 takeProfitPrice = takeProfitRef,
                 invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
                 alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc,
+                brokerLabel = state.selectedBroker,
                 onExpandChart = { showExpandedChart = true },
                 onOpenTradingView = {
-                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(context, folio.symbol)
+                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(context, folio.symbol, state.selectedBroker)
                 }
             )
         }
@@ -651,7 +652,8 @@ fun FichaScreen(
                         verifiedRecord = verifiedRecord,
                         assetEffectiveness = assetEff,
                         strategyEffectiveness = strategyEff,
-                        nowMillis = nowMs
+                        nowMillis = nowMs,
+                        brokerName = state.selectedBroker
                     )
                 }
                 item { RiskGateSummaryCard(assessment = risk, symbol = folio.symbol) }

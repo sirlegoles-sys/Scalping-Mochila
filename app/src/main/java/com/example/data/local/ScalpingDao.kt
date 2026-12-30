@@ -25,6 +25,9 @@ interface ScalpingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPolicy(policy: AssetPolicyEntity)
 
+    @Query("DELETE FROM asset_policies WHERE symbol = :symbol")
+    suspend fun deletePolicyBySymbol(symbol: String)
+
     // Market Bars (idempotent insert: ignores duplicates so original first read is preserved!)
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertBarsIgnoreDuplicates(bars: List<MarketBarEntity>)
@@ -96,17 +99,17 @@ interface ScalpingDao {
     @Query("SELECT * FROM fx_reference_rates ORDER BY symbol ASC")
     suspend fun getAllFxRates(): List<FxReferenceRateEntity>
 
-    // Signal Folios (persisted live + reference, strictly bounded for instant UI performance)
-    @Query("SELECT * FROM signal_folios ORDER BY isLiveCaptured DESC, createdAtUtc DESC, signalId ASC LIMIT 140")
+    // Signal Folios (persisted live + reference — full historical inventory up to 5000 so no alert is silently dropped)
+    @Query("SELECT * FROM signal_folios ORDER BY isLiveCaptured DESC, createdAtUtc DESC, signalId ASC LIMIT 5000")
     fun observeAllFolios(): Flow<List<SignalFolioEntity>>
 
-    @Query("SELECT * FROM signal_folios WHERE isLiveCaptured = 1 ORDER BY createdAtUtc DESC LIMIT 80")
+    @Query("SELECT * FROM signal_folios WHERE isLiveCaptured = 1 ORDER BY createdAtUtc DESC LIMIT 5000")
     suspend fun getLiveFolios(): List<SignalFolioEntity>
 
-    @Query("SELECT * FROM signal_folios ORDER BY isLiveCaptured DESC, createdAtUtc DESC, signalId ASC LIMIT 140")
+    @Query("SELECT * FROM signal_folios ORDER BY isLiveCaptured DESC, createdAtUtc DESC, signalId ASC LIMIT 5000")
     suspend fun getAllFolios(): List<SignalFolioEntity>
 
-    @Query("DELETE FROM signal_folios WHERE isLiveCaptured = 1 AND isActive = 0 AND signalId NOT IN (SELECT signalId FROM signal_folios WHERE isLiveCaptured = 1 ORDER BY createdAtUtc DESC LIMIT 100)")
+    @Query("DELETE FROM signal_folios WHERE isLiveCaptured = 1 AND isActive = 0 AND signalId NOT IN (SELECT signalId FROM signal_folios WHERE isLiveCaptured = 1 ORDER BY createdAtUtc DESC LIMIT 5000)")
     suspend fun trimOldLiveFolios()
 
     @Query("SELECT COUNT(*) FROM signal_folios WHERE isLiveCaptured = 0")

@@ -151,7 +151,7 @@ fun MasScreen(
                 icon = Icons.Rounded.AccountBalanceWallet,
                 iconBg = AmberContainer,
                 iconTint = AmberOnContainer,
-                title = "Control Financiero y XTB",
+                title = "Control Financiero (${state.selectedBroker})",
                 subtitle = "Entradas, informes diarios/semanales/mensuales y CSV (${state.journalEntries.size} reg.)"
             ) {
                 onNavigate(AppScreen.BITACORA)
@@ -184,8 +184,8 @@ fun MasScreen(
                 icon = Icons.Rounded.AutoAwesome,
                 iconBg = CeruleanContainer,
                 iconTint = CeruleanOnContainer,
-                title = "Estrategias (3 bloques activos)",
-                subtitle = "Rápidas (30m), Largo Plazo / Swing (16h) y Seguimiento / Divergencia"
+                title = "Estrategias (4 bloques activos)",
+                subtitle = "Rápidas (30m), Largo Plazo (16h), Divergencia y Resultados unificados"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }

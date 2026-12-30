@@ -191,6 +191,10 @@ class ScalpingRepository(
         dao.upsertPolicy(policy.toEntity())
     }
 
+    suspend fun removePolicyBySymbol(symbol: String) = withContext(Dispatchers.IO) {
+        dao.deletePolicyBySymbol(symbol)
+    }
+
     suspend fun updatePolicyTransform(symbol: String, transform: (AssetPolicy) -> AssetPolicy) =
         withContext(Dispatchers.IO) {
             val current = dao.getAllPolicies().firstOrNull { it.symbol == symbol }?.toDomain() ?: return@withContext
@@ -219,6 +223,9 @@ class ScalpingRepository(
     private val cachedStockM5BySymbol = mutableMapOf<String, List<MarketBar>>()
     private val cachedStockTrends = mutableMapOf<String, IntradayTrendSnapshot>()
     private val cachedStockVolatility = mutableMapOf<String, DailyVolatilityItem>()
+    private val alertedVolatilityKeys = mutableSetOf<String>()
+    private val alertedSessionBellKeys = mutableSetOf<String>()
+    private val alertedMacroHeadlineKeys = mutableSetOf<String>()
 
     suspend fun refreshMacroSnapshotNow(): MacroRiskSnapshot = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
@@ -480,7 +487,11 @@ class ScalpingRepository(
                                     viableSpot.isViableSpot -> "ARCHIVADA"
                                     else -> "SEG."
                                 }
-                                val title = "$tag $arrow · $fullDisplay$scoreTxt"
+                                val rawTitle = "$tag $arrow · $fullDisplay$scoreTxt"
+                                val title = com.example.domain.SirenNotificationFormatter.formatSignalTitle(
+                                    baseTitle = rawTitle,
+                                    isRapidSignal = !emitted.isLongTerm
+                                )
                                 val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
                                 val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} · Hora Colombia: $cotNowShort\n" +
                                     "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
@@ -592,7 +603,11 @@ class ScalpingRepository(
                         }
                         val fullDisplay = InstrumentCatalog.displayName(emitted.symbol)
                         val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE ≥80% ✓" else "ARCHIVADA"
-                        val title = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
+                        val rawTitle = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
+                        val title = com.example.domain.SirenNotificationFormatter.formatSignalTitle(
+                            baseTitle = rawTitle,
+                            isRapidSignal = !emitted.isLongTerm
+                        )
                         val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
                         val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} (${emitted.horizonLabel}) · Hora Colombia: $cotNowShort\n" +
                             "Aviso: ${"%.4f".format(java.util.Locale.US, emitted.annotation.entryRefPrice)} · " +
@@ -769,7 +784,11 @@ class ScalpingRepository(
                                         viableSpot.isViableSpot -> "ARCHIVADA FX"
                                         else -> "SEG. FX"
                                     }
-                                    val title = "$tag $arrow · $fullDisplay$scoreTxt"
+                                    val rawTitle = "$tag $arrow · $fullDisplay$scoreTxt"
+                                    val title = com.example.domain.SirenNotificationFormatter.formatSignalTitle(
+                                        baseTitle = rawTitle,
+                                        isRapidSignal = !emitted.isLongTerm
+                                    )
                                     val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
                                     val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} · Hora Colombia: $cotNowShort\n" +
                                         "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
@@ -903,7 +922,11 @@ class ScalpingRepository(
                         val tpTxt = "%.5f".format(java.util.Locale.US, viableSpot.takeProfitRef)
                         val invTxt = "%.5f".format(java.util.Locale.US, emitted.annotation.invalidationPrice)
                         val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE FX DIV ≥80% ✓" else "ARCHIVADA FX DIV"
-                        val title = "$tag $arrow · $fullDisplay$scoreTxt"
+                        val rawTitle = "$tag $arrow · $fullDisplay$scoreTxt"
+                        val title = com.example.domain.SirenNotificationFormatter.formatSignalTitle(
+                            baseTitle = rawTitle,
+                            isRapidSignal = !emitted.isLongTerm
+                        )
                         val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
                         val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} (${emitted.horizonLabel}) · Hora Colombia: $cotNowShort\n" +
                             "Aviso: $refTxt · Recoger: $tpTxt · Quiebra: $invTxt\n" +
@@ -1048,7 +1071,11 @@ class ScalpingRepository(
                                         viableSpot.isViableSpot -> "ARCHIVADA ACCIÓN CFD"
                                         else -> "SEG. ACCIÓN CFD"
                                     }
-                                    val title = "$tag $arrow · $fullDisplay$scoreTxt"
+                                    val rawTitle = "$tag $arrow · $fullDisplay$scoreTxt"
+                                    val title = com.example.domain.SirenNotificationFormatter.formatSignalTitle(
+                                        baseTitle = rawTitle,
+                                        isRapidSignal = !emitted.isLongTerm
+                                    )
                                     val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
                                     val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} · Hora Colombia: $cotNowShort\n" +
                                         "Aviso: $$refTxt · Recoger: $$tpTxt · Quiebra: $$invTxt\n" +
@@ -1151,7 +1178,11 @@ class ScalpingRepository(
                             val tpTxt = "%.2f".format(java.util.Locale.US, viableSpot.takeProfitRef)
                             val invTxt = "%.2f".format(java.util.Locale.US, emitted.annotation.invalidationPrice)
                             val tag = if (viableSpot.meetsNotificationThreshold) "VIABLE ACCIÓN DIV ≥80% ✓" else "ARCHIVADA ACCIÓN DIV"
-                            val title = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
+                            val rawTitle = "$tag $arrow · $fullDisplay · ${viableSpot.scorePct}%"
+                            val title = com.example.domain.SirenNotificationFormatter.formatSignalTitle(
+                                baseTitle = rawTitle,
+                                isRapidSignal = !emitted.isLongTerm
+                            )
                             val cotNowShort = SessionCalendar.formatCotTimeOnly12h(nowMs)
                             val body = "${com.example.domain.StrategyCatalog.cleanDisplayName(emitted.strategyName, emitted.engineId)} (${emitted.horizonLabel}) · Hora Colombia: $cotNowShort\n" +
                                 "Aviso: $$refTxt · Recoger: $$tpTxt · Quiebra: $$invTxt\n" +
@@ -1293,6 +1324,73 @@ class ScalpingRepository(
         val fxLabel = if (fxM5NeedsRefresh) "Divisas $fxM5Ok OK" else "Divisas ${combinedFxM5.size} OK"
         val stockLabel = "Acciones ${combinedStockM5.size} OK"
         val summaryText = "$cotDisplay · $activeWin · Cripto $cryptoOk · $fxLabel · $stockLabel · $newFolios nuevos"
+        val sortedVolatility = volatilityItems.distinctBy { it.symbol }.sortedWith(
+            compareByDescending<DailyVolatilityItem> { it.recommendedToStart }
+                .thenByDescending { it.volatilityScore }
+        )
+
+        // 5. Priority 🚨 Siren Notifications: New High Volatility, Market Open/Close Bells & Panic/High-Impact News
+        if (!alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+            val todayKey = cotDisplay.take(10)
+
+            // 5a. New high-volatility instrument entering Top 5 / recommended zone
+            sortedVolatility
+                .filter { it.recommendedToStart && it.volatilityScore >= 65 }
+                .take(2)
+                .forEach { vol ->
+                    val volKey = "${todayKey}_${vol.symbol}"
+                    if (alertedVolatilityKeys.add(volKey)) {
+                        val (vTitle, vBody) = com.example.domain.SirenNotificationFormatter.formatNewHighVolatilityAlert(
+                            symbol = vol.symbol,
+                            displayName = vol.displayName,
+                            rangePct = vol.dayRangePct,
+                            patternLabel = vol.pattern.labelEs
+                        )
+                        val r = notifier.dispatchAlert(
+                            notificationId = ("vol_$volKey").hashCode(),
+                            title = vTitle,
+                            body = vBody
+                        )
+                        if (r.acceptedByOs) alertsAccepted++
+                        if (r.shownInStatusBar) alertsShown++
+                    }
+                }
+
+            // 5b. Market session open/close bells (COT)
+            com.example.domain.SirenNotificationFormatter.detectActiveSessionBell(nowMs)?.let { bell ->
+                if (alertedSessionBellKeys.add(bell.dedupeKey)) {
+                    val (bTitle, bBody) = com.example.domain.SirenNotificationFormatter.formatMarketSessionBell(bell)
+                    val r = notifier.dispatchAlert(
+                        notificationId = ("bell_${bell.dedupeKey}").hashCode(),
+                        title = bTitle,
+                        body = bBody
+                    )
+                    if (r.acceptedByOs) alertsAccepted++
+                    if (r.shownInStatusBar) alertsShown++
+                }
+            }
+
+            // 5c. High-impact / panic macro news alert (FED, rates, CPI, panic)
+            lastMacroSnapshot?.let { snap ->
+                val urgent = snap.headlines.firstOrNull { headline ->
+                    com.example.domain.SirenNotificationFormatter.isHighImpactOrPanicHeadline(headline, snap.level)
+                }
+                if (urgent != null) {
+                    val newsKey = "${todayKey}_${urgent.title.take(40).uppercase(java.util.Locale.ROOT)}"
+                    if (alertedMacroHeadlineKeys.add(newsKey)) {
+                        val (nTitle, nBody) = com.example.domain.SirenNotificationFormatter.formatHighImpactNewsAlert(urgent)
+                        val r = notifier.dispatchAlert(
+                            notificationId = ("news_$newsKey").hashCode(),
+                            title = nTitle,
+                            body = nBody
+                        )
+                        if (r.acceptedByOs) alertsAccepted++
+                        if (r.shownInStatusBar) alertsShown++
+                    }
+                }
+            }
+        }
+
         val summary = ScanCutSummary(
             timestampUtc = nowIso,
             cotDisplay = cotDisplay,
@@ -1310,10 +1408,7 @@ class ScalpingRepository(
             liveSixEnginesBySymbol = sixEnginesBySymbol,
             fxRefUpdatedAtMs = if (lastFxFetchMs > 0L) lastFxFetchMs else null,
             macroSnapshot = lastMacroSnapshot,
-            dailyVolatility = volatilityItems.distinctBy { it.symbol }.sortedWith(
-                compareByDescending<DailyVolatilityItem> { it.recommendedToStart }
-                    .thenByDescending { it.volatilityScore }
-            ),
+            dailyVolatility = sortedVolatility,
             liveM5BySymbol = allLiveM5
         )
         LiveRadarBus.publish(summary)

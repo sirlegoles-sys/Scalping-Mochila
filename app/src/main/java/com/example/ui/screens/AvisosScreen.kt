@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Button
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.SignalFolio
 import com.example.domain.AppLocalization
 import com.example.domain.AssetClass
+import com.example.domain.EffectivenessVerdict
 import com.example.domain.InstrumentCatalog
 import com.example.domain.RiskGate
 import com.example.domain.SessionCalendar
@@ -115,6 +117,7 @@ private enum class ResultsOutcomeTab(val label: String) {
 }
 
 private enum class ResultsPeriodFilter(val label: String, val daysWindow: Int) {
+    TODO_HISTORIAL("Todo", 3650),
     HOY("Hoy", 1),
     SEMANA("Semana", 7),
     MES("Mes", 30),
@@ -183,6 +186,7 @@ fun AvisosScreen(
     onFilterChange: (AvisosFilter) -> Unit,
     onOpenFolio: (String) -> Unit,
     onOpenEffectiveness: () -> Unit = {},
+    onVerifyNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -200,14 +204,14 @@ fun AvisosScreen(
     var viablesLimit by remember { mutableIntStateOf(10) }
     var viablesMenuExpanded by remember { mutableStateOf(false) }
     var historyCategory by remember { mutableStateOf(UnifiedHistoryCategory.TODOS) }
-    var historyLimit by remember { mutableIntStateOf(20) }
+    var historyLimit by remember { mutableIntStateOf(50) }
     var historyMenuExpanded by remember { mutableStateOf(false) }
 
-    // Resultados executive report controls
+    // Resultados executive report controls — default to FULL historical inventory (100% aligned with Top 8 & Verificador)
     var resultsSubTab by remember { mutableStateOf(ResultsOutcomeTab.TODOS) }
-    var resultsPeriod by remember { mutableStateOf(ResultsPeriodFilter.MES) }
+    var resultsPeriod by remember { mutableStateOf(ResultsPeriodFilter.TODO_HISTORIAL) }
     var resultsAssetFilter by remember { mutableStateOf(ResultsAssetFilter.TODOS) }
-    var resultsQtyLimit by remember { mutableIntStateOf(150) } // 20, 50, 150, 500, 1000, 2000, Int.MAX_VALUE
+    var resultsQtyLimit by remember { mutableIntStateOf(Int.MAX_VALUE) } // 20, 50, 150, 500, 1000, 2000, Int.MAX_VALUE
     var resultsQtyMenuExpanded by remember { mutableStateOf(false) }
     var expandEvolutionDialog by remember { mutableStateOf(false) }
     var expandTop10Dialog by remember { mutableStateOf(false) }
@@ -285,11 +289,16 @@ fun AvisosScreen(
         resultsQtyLimit,
         nowMs / 60_000L
     ) {
-        val cutoffMs = nowMs - resultsPeriod.daysWindow * 86_400_000L
+        val cutoffMs = if (resultsPeriod == ResultsPeriodFilter.TODO_HISTORIAL) {
+            Long.MIN_VALUE
+        } else {
+            nowMs - resultsPeriod.daysWindow * 86_400_000L
+        }
         val base = state.folios.mapNotNull { f ->
-            if (!isViableFolio(f)) return@mapNotNull null
-            val lc = lifecycleById[f.signalId] ?: return@mapNotNull null
             val verified = verifiedMap[f.signalId]
+            // Use identical inclusion rule as EffectivenessVerifierEngine (verifiedMap record or viable folio)
+            if (verified == null && !isViableFolio(f)) return@mapNotNull null
+            val lc = lifecycleById[f.signalId] ?: return@mapNotNull null
             val assetClass = InstrumentCatalog.assetClass(f.symbol)
             val classMatches = when (resultsAssetFilter) {
                 ResultsAssetFilter.TODOS -> true
@@ -300,7 +309,9 @@ fun AvisosScreen(
             if (!classMatches) return@mapNotNull null
 
             val anchorIso = f.bars.lastOrNull()?.closeTimeUtc
-            val ts = anchorIso?.let { runCatching { SessionCalendar.parseUtcMillis(it) }.getOrNull() } ?: nowMs
+            val ts = verified?.anchorEpochMs?.takeIf { it > 0L }
+                ?: anchorIso?.let { runCatching { SessionCalendar.parseUtcMillis(it) }.getOrNull() }
+                ?: nowMs
             if (ts < cutoffMs) return@mapNotNull null
 
             val isRapidWin = verified?.rapid30mVerdict == com.example.domain.Rapid30mVerdict.GANADA_RAPIDA ||
@@ -314,11 +325,21 @@ fun AvisosScreen(
             val isRapidToLong = verified?.isRapidToLongFollowUp == true ||
                 (lc.category == SignalHorizonCategory.RAPIDA && lc.isSwing16hFollowUp)
 
-            val isWinner = lc.stage == SignalLifecycleStage.CERRADA_GANADORA || isRapidWin || isLongWin
-            val isLoser = !isWinner && (lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA || isLongLoss || isRapidLoss)
+            // SINGLE SOURCE OF TRUTH (No double-counting!):
+            // A rapid 30m loss enters 16h follow-up and NEVER counts as a final global loss until 16h confirms FALLO.
+            val isWinner = if (verified != null) {
+                verified.verdict == EffectivenessVerdict.ACIERTO_5_USD
+            } else {
+                lc.stage == SignalLifecycleStage.CERRADA_GANADORA
+            }
+            val isLoser = if (verified != null) {
+                verified.verdict == EffectivenessVerdict.FALLO
+            } else {
+                !isWinner && lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA && !lc.isSwing16hFollowUp
+            }
 
             val matchesOutcome = when (resultsSubTab) {
-                ResultsOutcomeTab.TODOS -> isWinner || isLoser || isRapidWin || isRapidLoss || isLongWin || isLongLoss
+                ResultsOutcomeTab.TODOS -> isWinner || isLoser
                 ResultsOutcomeTab.GANADA_RAPIDA -> isRapidWin
                 ResultsOutcomeTab.PERDIDA_RAPIDA -> isRapidLoss
                 ResultsOutcomeTab.GANADA_LARGO -> isLongWin
@@ -602,9 +623,11 @@ fun AvisosScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
+                                        val totalHist = globalEff?.totalSignals ?: (winsCount + pendingCount + failsCount)
+                                        DonutLegendRow("Total histórico", "$totalHist avisos", CyanLab)
                                         DonutLegendRow("Ganadoras", "$winsCount", EmeraldPrimary)
                                         DonutLegendRow("Seguimiento 16h", "$pendingCount", AmberWarning)
-                                        DonutLegendRow("Perdidas", "$failsCount", CrimsonBlocked)
+                                        DonutLegendRow("Perdidas (16h)", "$failsCount", CrimsonBlocked)
                                     }
                                 }
 
@@ -740,10 +763,35 @@ fun AvisosScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = "Informe de Resultados · Rápidas (30m) y Largo Plazo (16h)",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Informe de Resultados · Historial Completo",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        val g = state.effectivenessBoard?.global
+                                        if (g != null) {
+                                            Text(
+                                                text = "Inventario unificado: ${g.totalSignals} avisos · ${g.hitsCount}G / ${g.failsCount}P (16h) · ${g.pendingCount} seg. · ${"%.0f".format(Locale.US, g.hitRatePct)}%",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = onVerifyNow,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("btn_recalculate_all_history")
+                                    ) {
+                                        Icon(Icons.Filled.Refresh, contentDescription = "Recalcular historial", modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Recalcular", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
                                 // 5 Outcome Sub-tabs: Todos | Ganada Rápida | Perdida Rápida | Ganada Largo | Perdida Largo
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(ResultsOutcomeTab.entries) { tab ->
@@ -831,20 +879,28 @@ fun AvisosScreen(
                                     }
                                 }
 
-                                // Executive KPI Summary row (Donut + Ganada/Perdida Rápida 30m + Ganada/Perdida Largo 16h)
-                                val wins = resultsDataset.count { it.isWinner }
-                                val losses = resultsDataset.count { it.isLoser }
+                                // Executive KPI Summary row — 100% synced with EffectivenessVerifierEngine when showing full unfiltered inventory!
+                                val isUnfilteredGlobal = resultsSubTab == ResultsOutcomeTab.TODOS &&
+                                    resultsPeriod == ResultsPeriodFilter.TODO_HISTORIAL &&
+                                    resultsAssetFilter == ResultsAssetFilter.TODOS &&
+                                    resultsQtyLimit == Int.MAX_VALUE &&
+                                    state.effectivenessBoard?.global != null
+                                val gGlobal = state.effectivenessBoard?.global
+
+                                val wins = if (isUnfilteredGlobal && gGlobal != null) gGlobal.hitsCount else resultsDataset.count { it.isWinner }
+                                val losses = if (isUnfilteredGlobal && gGlobal != null) gGlobal.failsCount else resultsDataset.count { it.isLoser }
+                                val pendingTotal = if (isUnfilteredGlobal && gGlobal != null) gGlobal.pendingCount else swing16hActiveCount
                                 val total = wins + losses
                                 val effPct = if (total > 0) (wins * 100.0 / total) else 0.0
                                 val netUsdTotal = resultsDataset.sumOf { it.netUsd }
 
-                                val rapidWins = resultsDataset.count { it.isRapidWin }
-                                val rapidLosses = resultsDataset.count { it.isRapidLoss }
+                                val rapidWins = if (isUnfilteredGlobal && gGlobal != null) gGlobal.rapidWinsCount else resultsDataset.count { it.isRapidWin }
+                                val rapidLosses = if (isUnfilteredGlobal && gGlobal != null) gGlobal.rapidLossesCount else resultsDataset.count { it.isRapidLoss }
                                 val rapidPct = if (rapidWins + rapidLosses > 0) rapidWins * 100.0 / (rapidWins + rapidLosses) else 0.0
-                                val longWins = resultsDataset.count { it.isLongWin }
-                                val longLosses = resultsDataset.count { it.isLongLoss }
+                                val longWins = if (isUnfilteredGlobal && gGlobal != null) gGlobal.longWinsCount else resultsDataset.count { it.isLongWin }
+                                val longLosses = if (isUnfilteredGlobal && gGlobal != null) gGlobal.longLossesCount else resultsDataset.count { it.isLongLoss }
                                 val longPct = if (longWins + longLosses > 0) longWins * 100.0 / (longWins + longLosses) else 0.0
-                                val rapidToLongCnt = resultsDataset.count { it.isRapidToLongFollowUp }
+                                val rapidToLongCnt = if (isUnfilteredGlobal && gGlobal != null) gGlobal.rapidToLongFollowUpCount else resultsDataset.count { it.isRapidToLongFollowUp }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -910,11 +966,11 @@ fun AvisosScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        DonutLegendRow("Ganada Rápida (30m)", "$rapidWins", EmeraldPrimary)
-                                        DonutLegendRow("Perdida Rápida (30m)", "$rapidLosses", CrimsonBlocked)
-                                        DonutLegendRow("Ganada Largo (16h)", "$longWins", CyanLab)
-                                        DonutLegendRow("Perdida Largo (16h)", "$longLosses", CrimsonBlocked)
-                                        DonutLegendRow("Seg. Rápida → Largo 16h", "$swing16hActiveCount ($rapidToLongCnt eval.)", AmberWarning)
+                                        DonutLegendRow("Ganadoras totales", "$wins", EmeraldPrimary)
+                                        DonutLegendRow("Perdidas definitivas (16h)", "$losses", CrimsonBlocked)
+                                        DonutLegendRow("Seguimiento 16h activo", "$pendingTotal ($rapidToLongCnt eval.)", AmberWarning)
+                                        DonutLegendRow("⚡ Rápidas 30m (G/P)", "${rapidWins}G / ${rapidLosses}P", CyanLab)
+                                        DonutLegendRow("🏔️ Largo 16h (G/P)", "${longWins}G / ${longLosses}P", CyanLab)
                                         val netSign = if (netUsdTotal >= 0.0) "+" else ""
                                         DonutLegendRow(
                                             "Neto (post-swap)",
@@ -940,6 +996,12 @@ fun AvisosScreen(
                                         contentColor = EmeraldOnContainer
                                     )
                                 }
+
+                                Text(
+                                    text = "Nota anti-doble conteo: si una rápida (30m) no cumple en 30 min, se registra en «Perdida Rápida» pero pasa automáticamente a Seguimiento 16h; solo suma como «Perdida definitiva» si tampoco logra el objetivo al completar las 16 horas.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -1479,7 +1541,7 @@ private fun buildEvolutionSeries(
             ResultsPeriodFilter.HOY -> "%02d:00".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY))
             ResultsPeriodFilter.SEMANA, ResultsPeriodFilter.MES ->
                 "%02d/%02d".format(Locale.US, cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1)
-            ResultsPeriodFilter.SEIS_MESES, ResultsPeriodFilter.ANIO ->
+            ResultsPeriodFilter.SEIS_MESES, ResultsPeriodFilter.ANIO, ResultsPeriodFilter.TODO_HISTORIAL ->
                 "S%02d-%02d".format(Locale.US, cal.get(Calendar.WEEK_OF_YEAR), cal.get(Calendar.YEAR) % 100)
         }
         grouped.getOrPut(key) { mutableListOf() }.add(r)

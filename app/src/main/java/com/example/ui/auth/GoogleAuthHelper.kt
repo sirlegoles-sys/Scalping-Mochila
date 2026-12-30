@@ -176,9 +176,126 @@ fun signOutUser(
 }
 
 /**
- * Registers or signs in with Email + Password in Firebase Auth and sends a REAL verification link
- * email to the user's inbox in the user's chosen/default language (ES, EN, PT, FR).
- * Access is only granted once `user.isEmailVerified == true`.
+ * Explicitly registers a NEW account with Email + Password in Firebase Auth and ALWAYS sends
+ * a real verification email link before allowing access. If the email already exists, informs
+ * the user to switch to "Iniciar sesión".
+ */
+fun registerNewAccountAndSendVerification(
+    context: Context,
+    email: String,
+    password: String,
+    displayName: String,
+    languageCode: String = java.util.Locale.getDefault().language,
+    onVerificationEmailSent: (String) -> Unit,
+    onAlreadyExists: (String) -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val lang = com.example.domain.AppLanguage.fromCode(languageCode)
+    if (!isFirebaseConfigured(context)) {
+        onError("Esta compilación no incluye Firebase Auth activo para envío automático de correo de verificación.")
+        return
+    }
+    scope.launch {
+        try {
+            val auth = Firebase.auth
+            val cleanEmail = email.trim()
+            val result = auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val user = result.user ?: run {
+                onError("No se pudo crear tu cuenta de correo.")
+                return@launch
+            }
+            if (displayName.isNotBlank()) {
+                runCatching {
+                    val req = com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                        .setDisplayName(displayName.trim())
+                        .build()
+                    user.updateProfile(req).await()
+                }
+            }
+            auth.setLanguageCode(lang.code)
+            user.sendEmailVerification().await()
+            onVerificationEmailSent(
+                "Cuenta creada. Enviamos un correo de confirmación a $cleanEmail. Abre tu bandeja de entrada (o spam), toca el enlace de verificación y luego presiona «Ya confirmé mi correo · Entrar»."
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+            onAlreadyExists("Este correo ya está registrado. Cambia a la pestaña «Iniciar sesión» para ingresar o reenviar tu confirmación.")
+        } catch (e: Exception) {
+            val msg = e.localizedMessage.orEmpty()
+            val friendly = when {
+                msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ||
+                    msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ->
+                    "El proveedor Correo/Contraseña aún no está activado en Firebase Console. Usa «Continuar con cuenta de Google» o activa Email/Password en Firebase."
+                msg.contains("WEAK_PASSWORD", ignoreCase = true) ->
+                    "La contraseña debe tener al menos 6 caracteres."
+                else -> msg.ifBlank { "No se pudo crear la cuenta ni enviar el correo de confirmación." }
+            }
+            onError(friendly)
+        }
+    }
+}
+
+/**
+ * Signs in an EXISTING account with Email + Password in Firebase Auth.
+ * If the account exists but its email has NOT been verified yet, blocks entry and sends
+ * a fresh verification email link.
+ */
+fun signInExistingEmailAccount(
+    context: Context,
+    email: String,
+    password: String,
+    languageCode: String = java.util.Locale.getDefault().language,
+    onVerifiedSignIn: (uid: String, email: String, name: String) -> Unit,
+    onNeedsEmailVerification: (String) -> Unit,
+    onNotRegistered: (String) -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val lang = com.example.domain.AppLanguage.fromCode(languageCode)
+    if (!isFirebaseConfigured(context)) {
+        onError("Esta compilación no incluye Firebase Auth activo.")
+        return
+    }
+    scope.launch {
+        try {
+            val auth = Firebase.auth
+            val cleanEmail = email.trim()
+            val result = auth.signInWithEmailAndPassword(cleanEmail, password).await()
+            val user = result.user ?: run {
+                onError("No se pudo iniciar sesión.")
+                return@launch
+            }
+            user.reload().await()
+            if (user.isEmailVerified) {
+                onVerifiedSignIn(user.uid, user.email ?: cleanEmail, user.displayName.orEmpty())
+            } else {
+                auth.setLanguageCode(lang.code)
+                runCatching { user.sendEmailVerification().await() }
+                onNeedsEmailVerification(
+                    "Tu correo ($cleanEmail) aún no ha sido confirmado. Te reenviamos el enlace de verificación: revísalo en tu bandeja de entrada o spam y luego pulsa «Ya confirmé mi correo · Entrar»."
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.localizedMessage.orEmpty()
+            when {
+                msg.contains("USER_NOT_FOUND", ignoreCase = true) ||
+                    msg.contains("no user record", ignoreCase = true) ->
+                    onNotRegistered("No encontramos una cuenta con ese correo. Cambia a «Registrarse» para crear tu cuenta y confirmar tu correo.")
+                msg.contains("WRONG_PASSWORD", ignoreCase = true) ||
+                    msg.contains("INVALID_CREDENTIAL", ignoreCase = true) ->
+                    onError("Correo o contraseña incorrectos. Si es tu primera vez, selecciona «Registrarse».")
+                else -> onError(msg.ifBlank { "No se pudo iniciar sesión con este correo." })
+            }
+        }
+    }
+}
+
+/**
+ * Legacy helper kept for source compatibility — delegates to explicit register/sign-in flow.
  */
 fun registerOrSendEmailVerificationLink(
     context: Context,
@@ -191,83 +308,29 @@ fun registerOrSendEmailVerificationLink(
     onError: (String) -> Unit,
     scope: CoroutineScope
 ) {
-    val lang = com.example.domain.AppLanguage.fromCode(languageCode)
-    if (!isFirebaseConfigured(context)) {
-        onError(
-            when (lang) {
-                com.example.domain.AppLanguage.EN -> "This build does not have active Firebase Auth for automated verification emails."
-                com.example.domain.AppLanguage.PT -> "Esta compilação não inclui Firebase Auth ativo para envio automático de verificação."
-                com.example.domain.AppLanguage.FR -> "Cette version ne dispose pas de Firebase Auth actif pour l'envoi automatique de vérification."
-                com.example.domain.AppLanguage.ES -> "Esta compilación no incluye Firebase Auth activo para envío automático de correo de verificación."
-            }
-        )
-        return
-    }
-    scope.launch {
-        try {
-            val auth = Firebase.auth
-            val cleanEmail = email.trim()
-            val result = try {
-                auth.createUserWithEmailAndPassword(cleanEmail, password).await()
-            } catch (_: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
-                auth.signInWithEmailAndPassword(cleanEmail, password).await()
-            }
-            val user = result.user ?: run {
-                onError(
-                    when (lang) {
-                        com.example.domain.AppLanguage.EN -> "Could not create or recover your email account."
-                        com.example.domain.AppLanguage.PT -> "Não foi possível criar ou recuperar sua conta de e-mail."
-                        com.example.domain.AppLanguage.FR -> "Impossible de créer ou récupérer votre compte e-mail."
-                        com.example.domain.AppLanguage.ES -> "No se pudo crear o recuperar tu cuenta de correo."
-                    }
-                )
-                return@launch
-            }
-            if (displayName.isNotBlank() && user.displayName.isNullOrBlank()) {
-                runCatching {
-                    val req = com.google.firebase.auth.UserProfileChangeRequest.Builder()
-                        .setDisplayName(displayName.trim())
-                        .build()
-                    user.updateProfile(req).await()
-                }
-            }
-            user.reload().await()
-            if (user.isEmailVerified) {
-                onAlreadyVerified(user.uid, user.email ?: cleanEmail, user.displayName ?: displayName)
-            } else {
-                auth.setLanguageCode(lang.code)
-                user.sendEmailVerification().await()
-                onVerificationEmailSent(
-                    when (lang) {
-                        com.example.domain.AppLanguage.EN ->
-                            "We sent an automated verification link in English to $cleanEmail. Open your email, tap the approval link, then tap «I approved the link»."
-                        com.example.domain.AppLanguage.PT ->
-                            "Enviamos um link automático de verificação em português para $cleanEmail. Abra seu e-mail, toque no link de aprovação e depois pressione «Já aprovei o link»."
-                        com.example.domain.AppLanguage.FR ->
-                            "Nous avons envoyé un lien de vérification automatique en français à $cleanEmail. Ouvrez votre e-mail, appuyez sur le lien d'approbation puis sur «J'ai validé le lien»."
-                        com.example.domain.AppLanguage.ES ->
-                            "Enviamos un enlace de verificación automático en español a $cleanEmail. Abre tu correo, toca el enlace de aprobación y luego presiona «Ya aprobé el enlace»."
-                    }
-                )
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val msg = e.localizedMessage.orEmpty()
-            val friendly = when {
-                msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ||
-                    msg.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ->
-                    "El proveedor Correo/Contraseña aún no está activado en Firebase Console. Usa «Continuar con cuenta de Google» (verificación inmediata) o activa Email/Password en Firebase Authentication."
-                msg.contains("WRONG_PASSWORD", ignoreCase = true) ||
-                    msg.contains("INVALID_CREDENTIAL", ignoreCase = true) ->
-                    "La contraseña no coincide con la cuenta registrada para este correo."
-                msg.contains("WEAK_PASSWORD", ignoreCase = true) ->
-                    "La contraseña debe tener al menos 6 caracteres."
-                else -> msg.ifBlank { "No se pudo enviar el correo de verificación." }
-            }
-            onError(friendly)
-        }
-    }
+    registerNewAccountAndSendVerification(
+        context = context,
+        email = email,
+        password = password,
+        displayName = displayName,
+        languageCode = languageCode,
+        onVerificationEmailSent = onVerificationEmailSent,
+        onAlreadyExists = {
+            signInExistingEmailAccount(
+                context = context,
+                email = email,
+                password = password,
+                languageCode = languageCode,
+                onVerifiedSignIn = onAlreadyVerified,
+                onNeedsEmailVerification = onVerificationEmailSent,
+                onNotRegistered = onError,
+                onError = onError,
+                scope = scope
+            )
+        },
+        onError = onError,
+        scope = scope
+    )
 }
 
 /**

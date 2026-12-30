@@ -241,7 +241,7 @@ object ManualPdfExporter {
         c.drawText("7. Advertencias honestas de riesgo y fuentes", 40f, y, headingPaint)
         y += 18f
         listOf(
-            "• Esta aplicación es estrictamente informativa y de auditoría. Nunca ejecuta ni gestiona órdenes en XTB.",
+            "• Esta aplicación es estrictamente informativa y de auditoría. Nunca ejecuta ni gestiona órdenes en tu bróker.",
             "• Coinbase Spot, Kraken Spot y Yahoo FX son precios indicativos; no incluyen spread, comisión ni margen CFD.",
             "• Sostener pérdidas sin Stop Loss en una cuenta real expone el capital a pérdidas mayores o liquidación.",
             "• Ningún puntaje o patrón garantiza ganancias futuras. Evalúa siempre con tu propio criterio y gestión."

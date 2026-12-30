@@ -322,6 +322,115 @@ object FormationAcademyEngine {
             ),
             realWorldExample = "A las 8:45 AM COT, NVIDIA (NVDA) muestra +1.1% sobre apertura con volumen fuerte y EMA 9 > EMA 20 > EMA 50, mientras EUR/GBP está dormido con ADX = 12. Elegir el instrumento con energía real marca toda la diferencia.",
             keyTakeaway = "Opera el instrumento correcto en su horario correcto: la liquidez y el carácter propio de cada activo son la mitad del éxito en scalping."
+        ),
+        MasterclassLesson(
+            id = "clase_07_horarios_bolsas_cot_volatilidad",
+            numberLabel = "CLASE 7",
+            perspectiveTag = "Guía Maestra de Horarios (Hora Colombia COT)",
+            title = "Horarios de Bolsas, Aperturas, Cierres y Picos de Volatilidad (COT)",
+            subtitle = "Por qué la misma estrategia gana a las 8:30 AM y se queda quieta a las 4:30 PM",
+            diagramType = FormationDiagramType.OPENING_LADDER,
+            coreExplanation = "El mercado mundial funciona como una carrera de relevos de 24 horas entre cuatro grandes centros financieros. Saber exactamente a qué hora (en hora Colombia COT) abre y cierra cada bolsa te permite operar justo cuando entra el volumen real y evitar horas muertas:\n\n" +
+                "• SESIÓN SÍDNEY / ASIA (4:00 PM – 1:00 AM COT): volumen moderado al iniciar; mueve pares con AUD y NZD.\n" +
+                "• APERTURA BOLSA DE TOKIO (6:00 PM – 3:00 AM COT): fuerte liquidez en Yen Japonés (USD/JPY, EUR/JPY, GBP/JPY), Oro y Criptomonedas.\n" +
+                "• APERTURA BOLSA DE LONDRES (2:00 AM – 11:00 AM COT): el mayor centro de divisas del mundo. Aquí nacen los primeros rompimientos fuertes del día en EUR/USD y GBP/USD.\n" +
+                "• TRASLAPE LONDRES + NUEVA YORK (7:00 AM – 11:00 AM COT — PICO MÁXIMO DEL DÍA): Europa y EE. UU. operan al mismo tiempo. Spreads más bajos, tendencias más limpias y mayor volatilidad aprovechable.\n" +
+                "• APERTURA WALL STREET / ACCIONES EE. UU. (8:30 AM – 3:00 PM COT en verano / 9:30 AM – 4:00 PM en invierno): explosión de volumen en NVDA, TSLA, AAPL, MSFT, AMD, META y en el índice NASDAQ/S&P 500.\n" +
+                "• CIERRE EUROPEO (11:00 AM COT) Y CIERRE WALL STREET (3:00 PM COT): frecuentes tomas de ganancia y giros rápidos.\n" +
+                "• CORTE DIARIO FOREX / ROLLOVER (4:00 PM – 5:00 PM COT): los bancos liquidan el día, se cobra o paga el swap nocturno y el spread se ensancha temporalmente. Evita abrir scalping rápido en ese corte.\n" +
+                "• CIERRE DE VIERNES Y CRIPTO 24/7: Divisas y Acciones cierran viernes en la tarde y reabren domingo 4:00–5:00 PM COT (riesgo de gap). Bitcoin y Cripto nunca cierran.",
+            formulasAndRules = listOf(
+                "Regla de los Primeros 90 Minutos: Los movimientos más direccionales en Acciones y Divisas ocurren en los primeros 60–90 min tras la apertura de Londres (2:00 AM COT) y Nueva York (8:30 AM COT).",
+                "Picos de Noticias EE. UU.: Casi todos los datos críticos (IPC, NFP, PIB) salen a las 7:30 AM COT (8:30 AM EST); decisiones de tasas de la FED salen a la 1:00 PM COT (2:00 PM EST).",
+                "Horas a Evitar para Scalping Rápido: 4:00 PM – 5:30 PM COT (corte bancario con spreads anchos) y tardes de viernes después de las 2:00 PM COT."
+            ),
+            practicalChecklist = listOf(
+                "Revisa el reloj COT arriba en la app antes de operar: ¿estás en apertura, traslape o cierre?",
+                "Activa alertas 🚨 de apertura y cierre de sesión para prepararte justo antes del pico de volatilidad.",
+                "Si operas viernes en la tarde, evalúa cerrar posiciones cortas antes del fin de semana para evitar huecos (gaps) el domingo."
+            ),
+            realWorldExample = "A las 8:30 AM COT abre Wall Street mientras Londres sigue abierto: en solo 20 minutos, EUR/USD y NVDA recorren más pips que en las 6 horas nocturnas previas, dando entradas rápidas limpias con spread mínimo.",
+            keyTakeaway = "El horario es un indicador invisible: operar en el traslape Londres–NY y las aperturas reales multiplica la calidad de tus señales."
+        ),
+        MasterclassLesson(
+            id = "clase_08_leer_grafica_desde_cero",
+            numberLabel = "CLASE 8",
+            perspectiveTag = "Guía Visual para Principiantes 101",
+            title = "Cómo Leer una Gráfica Desde Cero (Velas, Soportes, Zona Verde y Zoom)",
+            subtitle = "Paso a paso sin tecnicismos: qué significa cada color, línea y caja en la pantalla",
+            diagramType = FormationDiagramType.EMA_CROSSOVER,
+            coreExplanation = "Si nunca antes leíste una gráfica financiera, piensa en ella como un electrocardiograma del precio a lo largo del tiempo:\n\n" +
+                "1. EJE HORIZONTAL (X) = TIEMPO (hora Colombia COT de izquierda a derecha).\n" +
+                "2. EJE VERTICAL (Y) = PRECIO del activo (arriba más caro, abajo más barato).\n" +
+                "3. VELAS JAPONESAS: cada vela resume una porción de tiempo (ej. 5 minutos en M5). El rectángulo grueso es el CUERPO (donde abrió y cerró). Si es VERDE, el precio subió; si es ROJA, bajó. Las rayitas finas arriba y abajo son MECHAS: muestran hasta dónde intentó llegar el precio antes de devolverse.\n" +
+                "4. SOPORTES (PISOS) Y RESISTENCIAS (TECHOS): zonas donde el precio rebota repetidamente como un balón entre el suelo y el techo.\n" +
+                "5. MULTI-TEMPORALIDAD (M1, M5, M15, H1, D1): D1 y H1 te dicen hacia dónde va la corriente grande (el río); M5 y M1 te muestran el momento exacto para subirte al bote.\n" +
+                "6. CÓMO LEER NUESTRA GRÁFICA DE AVISO: el marcador 'Punto de Aviso' señala la vela exacta de la alerta; la CAJA VERDE semitransparente muestra visualmente el recorrido ganador hasta el objetivo; la línea roja marca tu Quiebra (Stop Loss).",
+            formulasAndRules = listOf(
+                "Mecha larga arriba = rechazo vendedor (compradores empujaron y los vendedores los devolvieron). Mecha larga abajo = rechazo comprador (martillo / defensa de piso).",
+                "Vela con cuerpo grande y poca mecha = convicción fuerte del mercado (vela de impulso).",
+                "Usa el zoom en pantalla completa (0.25x hasta 5x): aleja la vista (0.25x) para ver el contexto completo de horas anteriores, y acércala (2x–5x) para inspeccionar el punto exacto de entrada."
+            ),
+            practicalChecklist = listOf(
+                "Mira siempre primero de lejos (zoom alejado o H1): ¿la escalera sube, baja o está plana?",
+                "Identifica el piso más cercano (soporte) y el techo más cercano (resistencia).",
+                "Comprueba el Punto de Aviso y la distancia a tu Quiebra (Stop Loss) antes de decidir."
+            ),
+            realWorldExample = "Abres la gráfica de SOL/USD en pantalla completa, alejas el zoom a 0.5x y ves 3 pisos crecientes claros; al acercar a 1.5x ves una vela verde cerrando sobre EMA 20 justo en el Punto de Aviso, con la caja verde de objetivo despejada sin techos encima.",
+            keyTakeaway = "Leer una gráfica es leer la psicología de compradores y vendedores: mira primero la tendencia grande, luego los pisos/techos y finalmente la vela cerrada."
+        ),
+        MasterclassLesson(
+            id = "clase_09_noticias_tasas_macroeconomia",
+            numberLabel = "CLASE 9",
+            perspectiveTag = "Economista Macro y Analista de Noticias",
+            title = "Noticias, Tasas de Interés, FED/BanRep e Inflación: Cómo Mueven el Mercado",
+            subtitle = "Entiende por qué una sola rueda de prensa mueve Dólar, Oro, Acciones y Cripto en segundos",
+            diagramType = FormationDiagramType.REGRESSION_R2,
+            coreExplanation = "Las noticias macroeconómicas son el motor fundamental que despierta la volatilidad real. Cuando ves una alerta 🚨 de noticia o un pico repentino en Volatilidad, casi siempre responde a uno de estos 5 eventos:\n\n" +
+                "1. TASAS DE INTERÉS (FED en EE. UU., BCE en Europa, BanRep en Colombia): es el 'precio del dinero'. Si la FED SUBE tasas (o dice que las mantendrá altas), el Dólar (USD) suele fortalecerse y las Acciones tech/Cripto/Oro suelen sentir presión bajista. Si BAJA tasas, entra dinero barato y suelen subir Acciones, Oro y Bitcoin.\n" +
+                "2. INFLACIÓN (IPC / CPI / PCE): si sale MÁS ALTA de lo esperado, el mercado teme tasas altas por más tiempo (sube el Dólar, caen Acciones/Cripto). Si sale MÁS BAJA, el mercado celebra.\n" +
+                "3. EMPLEO EE. UU. (Nóminas No Agrícolas — NFP, primer viernes de cada mes a las 7:30 AM COT): genera picos violentos de volatilidad en EUR/USD, Oro y Wall Street.\n" +
+                "4. PIB Y REPORTES DE EMPRESAS (Earnings): cuando NVIDIA, Apple o Tesla reportan ganancias trimestrales superiores a lo esperado, pueden abrir con saltos de +5% a +12%.\n" +
+                "5. GEOPOLÍTICA, ARANCELES Y PETRÓLEO: aumentan el apetito por refugio (sube el Oro y el Dólar) y afectan directamente al Peso Colombiano (USD/COP) por su vínculo con el petróleo Brent.",
+            formulasAndRules = listOf(
+                "Regla de la Sorpresa: Al mercado NO le importa solo si el dato es bueno o malo, sino si fue MEJOR o PEOR que lo que ya esperaba el consenso.",
+                "Regla de los 15 Minutos: Durante el minuto exacto de una decisión de tasas o NFP, los spreads saltan y hay mechas en ambos sentidos. Espera 10–15 min a que cierre la vela y se defina la dirección verdadera.",
+                "Usa la pestaña 'Noticias' y el banner de Volatilidad para ver qué noticia de HOY o MAÑANA está afectando exactamente a cada activo."
+            ),
+            practicalChecklist = listOf(
+                "Al iniciar tu jornada, abre 'Noticias' y revisa si hoy hay decisión de tasas, IPC o discurso de la FED/BanRep.",
+                "Si ves alerta 🚨 PÁNICO o NOTICIA ALTO IMPACTO, reduce tamaño de lote y exige confirmación de vela cerrada.",
+                "Relaciona siempre la noticia con su activo hermano (ej. Dólar fuerte -> presión bajista en EUR/USD y Oro)."
+            ),
+            realWorldExample = "Hoy la Reserva Federal mantiene tasas altas con discurso restrictivo: en minutos, el índice del Dólar sube, EUR/USD cae, Oro retrocede y las acciones tecnológicas aumentan su volatilidad. Nuestra app conecta esa noticia directamente en la tarjeta de Volatilidad.",
+            keyTakeaway = "Las gráficas muestran el 'cuándo' y el 'dónde'; las noticias y tasas de interés explican el 'por qué' de cada gran movimiento."
+        ),
+        MasterclassLesson(
+            id = "clase_10_psicologia_riesgo_30m_16h",
+            numberLabel = "CLASE 10",
+            perspectiveTag = "Psicología del Trading y Gestión de Cuenta",
+            title = "Psicología del Trader, Control del FOMO, Swap Nocturno y Regla 30m vs 16h",
+            subtitle = "Domina tu mente y tu riesgo: por qué la paciencia vence a la impulsividad",
+            diagramType = FormationDiagramType.ATR_VOLATILITY,
+            coreExplanation = "Incluso con la mejor estrategia matemática del mundo, las emociones humanas sabotean al trader que no tiene reglas escritas:\n\n" +
+                "• FOMO (Miedo a Quedarse Fuera): entrar tarde cuando la vela ya subió demasiado solo por ansiedad. Casi siempre terminas comprando el techo exacto.\n" +
+                "• TRADING DE REVANCHA: duplicar el tamaño de lote tras una pérdida para 'recuperar rápido'. Es la causa #1 de quemar cuentas.\n" +
+                "• SOBREOPERAR (Overtrading): abrir 15 operaciones en mercado plano por aburrimiento.\n" +
+                "• REGLA CLAVE DE ESTA APP (30 MIN VS 16 HORAS): cuando una señal rápida no alcanza su meta en los primeros 30 minutos, se marca 'Perdida Rápida' SOLO para medir velocidad, pero NO se cuenta como pérdida definitiva ni doble; pasa a seguimiento de 16 horas porque muchas operaciones simplemente necesitan respirar más tiempo antes de dar el objetivo.\n" +
+                "• COSTO DE SWAP NOCTURNO: si mantienes un CFD abierto pasando la medianoche/corte diario, el bróker aplica un interés nocturno (swap). Nuestro verificador ya descuenta ese costo estimado para darte resultados netos honestos.",
+            formulasAndRules = listOf(
+                "Regla del 1%–2% de Riesgo Máximo: Nunca arriesgues más del 2% de tu capital total en una sola operación.",
+                "Regla de Pausa Obligatoria: Si sumas 2 o 3 pérdidas seguidas en el mismo día, cierra el bróker por hoy y revisa tu bitácora con calma mañana.",
+                "Regla de Cero Doble Conteo: Un mismo aviso solo tiene UN veredicto final definitivo (al ganar o al expirar el seguimiento de 16h)."
+            ),
+            practicalChecklist = listOf(
+                "Define tu pérdida máxima diaria en dólares antes de empezar la sesión.",
+                "No muevas tu Stop Loss más lejos para 'rezar' que el precio se devuelva.",
+                "Registra cada operación en Control Financiero y celebra seguir tu plan, no solo el resultado de una vela aislada."
+            ),
+            realWorldExample = "Una señal rápida en GBP/USD retrocede brevemente durante los primeros 30 min (Perdida Rápida), pero mantiene su estructura intacta y 3 horas después alcanza su objetivo en el seguimiento de 16h: gracias a respetar el plan y no entrar en pánico, termina como operación ganadora sin sobreoperar.",
+            keyTakeaway = "El trading rentable es 20% técnica, 30% gestión de riesgo y 50% disciplina emocional constante."
         )
     )
 }
+

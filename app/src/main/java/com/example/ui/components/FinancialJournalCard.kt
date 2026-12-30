@@ -76,6 +76,7 @@ fun FinancialJournalSection(
     onDeleteEntry: (Long) -> Unit,
     hasFinancialConsent: Boolean = true,
     onAcceptFinancialConsent: () -> Unit = {},
+    brokerName: String = "tu bróker",
     modifier: Modifier = Modifier
 ) {
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.SEMANAL) }
@@ -205,7 +206,7 @@ fun FinancialJournalSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Control Financiero y Reportes XTB",
+                    text = "Control Financiero y Reportes ($brokerName)",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -217,7 +218,7 @@ fun FinancialJournalSection(
                 )
             }
             Text(
-                text = "Registra tus entradas individuales, informes XTB (Diario, Semanal, Mensual), CSV y planes de inversión. Separa Real, Demo, Simulación, Depósitos y Retiros.",
+                text = "Registra tus entradas individuales, informes de $brokerName (Diario, Semanal, Mensual), CSV y planes de inversión. Separa Real, Demo, Simulación, Depósitos y Retiros.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -376,7 +377,7 @@ fun FinancialJournalSection(
                     modifier = Modifier.testTag("btn_toggle_xtb_report_form")
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null)
-                    Text(if (showXtbReportForm) "Cerrar informe XTB" else "Cargar Informe XTB")
+                    Text(if (showXtbReportForm) "Cerrar informe" else "Cargar Informe ($brokerName)")
                 }
                 OutlinedButton(
                     onClick = {
@@ -409,7 +410,7 @@ fun FinancialJournalSection(
                     },
                     modifier = Modifier.testTag("btn_toggle_csv_importer")
                 ) {
-                    Text(if (showCsvImporter) "Cerrar CSV" else "Importar CSV XTB")
+                    Text(if (showCsvImporter) "Cerrar CSV" else "Importar CSV")
                 }
             }
 
@@ -425,12 +426,12 @@ fun FinancialJournalSection(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Cargar Informe de Rendimiento XTB",
+                            text = "Cargar Informe de Rendimiento ($brokerName)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Ingresa el resumen de tu informe XTB (Diario, Semanal o Mensual) para actualizar tu curva de capital y métricas locales (sin contraseñas).",
+                            text = "Ingresa el resumen de tu informe de $brokerName (Diario, Semanal o Mensual) para actualizar tu curva de capital y métricas locales (sin contraseñas).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -439,7 +440,7 @@ fun FinancialJournalSection(
                                 FilterChip(
                                     selected = xtbPeriod == p,
                                     onClick = { xtbPeriod = p },
-                                    label = { Text("XTB ${p.label}", style = MaterialTheme.typography.labelSmall) }
+                                    label = { Text("${p.label}", style = MaterialTheme.typography.labelSmall) }
                                 )
                             }
                         }
@@ -479,7 +480,7 @@ fun FinancialJournalSection(
                             OutlinedTextField(
                                 value = xtbEndingBalance,
                                 onValueChange = { xtbEndingBalance = it },
-                                label = { Text("Saldo final XTB (USD)") },
+                                label = { Text("Saldo final ($brokerName USD)") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -487,7 +488,7 @@ fun FinancialJournalSection(
                         OutlinedTextField(
                             value = xtbNotes,
                             onValueChange = { xtbNotes = it },
-                            label = { Text("Observaciones del informe XTB") },
+                            label = { Text("Observaciones del informe ($brokerName)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -497,14 +498,15 @@ fun FinancialJournalSection(
                                 val fees = kotlin.math.abs(xtbFeesInput.replace(",", ".").toDoubleOrNull() ?: 0.0)
                                 val tradesPart = xtbTradesCount.takeIf { it.isNotBlank() }?.let { "$it op." }
                                 val balPart = xtbEndingBalance.replace(",", ".").toDoubleOrNull()
-                                    ?.let { "Saldo XTB: $${"%.2f".format(Locale.US, it)}" }
+                                    ?.let { "Saldo $brokerName: $${"%.2f".format(Locale.US, it)}" }
                                 val noteSummary = listOfNotNull(tradesPart, balPart, xtbNotes.trim().takeIf { it.isNotBlank() })
                                     .joinToString(" · ")
+                                val brokerTag = brokerName.uppercase().replace(" ", "_").take(10)
                                 val entry = JournalEntryEntity(
                                     accountType = xtbAccount.name,
-                                    symbol = "XTB_${xtbPeriod.name}",
+                                    symbol = "${brokerTag}_${xtbPeriod.name}",
                                     direction = if (gross >= 0.0) "LONG" else "SHORT",
-                                    strategyTag = "Informe XTB ${xtbPeriod.label}",
+                                    strategyTag = "Informe $brokerName ${xtbPeriod.label}",
                                     sessionTag = SessionCalendar.formatCotDisplay(System.currentTimeMillis()),
                                     entryPrice = null,
                                     exitPrice = null,
@@ -514,7 +516,7 @@ fun FinancialJournalSection(
                                     radarAdvised = true,
                                     priceHitTarget = gross > 0.0,
                                     riskRespected = true,
-                                    notes = noteSummary.ifBlank { "Extracto ${xtbPeriod.label} XTB" },
+                                    notes = noteSummary.ifBlank { "Extracto ${xtbPeriod.label} ($brokerName)" },
                                     timestampUtc = SessionCalendar.formatUtcIso(System.currentTimeMillis())
                                 )
                                 onAddEntry(entry)
@@ -526,12 +528,12 @@ fun FinancialJournalSection(
                                 xtbEndingBalance = ""
                                 xtbNotes = ""
                                 showXtbReportForm = false
-                                xtbSavedFeedback = "Informe XTB ${xtbPeriod.label} guardado en tu Control Financiero."
+                                xtbSavedFeedback = "Informe $brokerName (${xtbPeriod.label}) guardado en tu Control Financiero."
                             },
                             enabled = xtbGrossInput.replace(",", ".").toDoubleOrNull() != null,
                             modifier = Modifier.fillMaxWidth().testTag("btn_save_xtb_report")
                         ) {
-                            Text("Guardar Informe XTB ${xtbPeriod.label}")
+                            Text("Guardar Informe ${xtbPeriod.label}")
                         }
                     }
                 }
@@ -562,7 +564,7 @@ fun FinancialJournalSection(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Formato: timestamp_utc,account_type,symbol,direction,gross_usd,fees_usd,currency,strategy,notes. No sube datos a terceros ni pide contraseñas XTB.",
+                            text = "Formato: timestamp_utc,account_type,symbol,direction,gross_usd,fees_usd,currency,strategy,notes. No sube datos a terceros ni pide contraseñas de $brokerName.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -620,7 +622,7 @@ fun FinancialJournalSection(
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
-                                        text = "FIXTURE SINTÉTICO DE PRUEBA: estos registros no provienen de una exportación real de XTB.",
+                                        text = "FIXTURE SINTÉTICO DE PRUEBA: estos registros no provienen de una exportación real de tu bróker.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = AmberOnContainer,
                                         modifier = Modifier.padding(8.dp)
@@ -789,7 +791,7 @@ fun FinancialJournalSection(
                     OutlinedTextField(
                         value = formNotes,
                         onValueChange = { formNotes = it },
-                        label = { Text("Notas / extracto XTB") },
+                        label = { Text("Notas / extracto de $brokerName") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

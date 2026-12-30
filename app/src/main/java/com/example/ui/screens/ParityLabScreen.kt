@@ -508,7 +508,7 @@ private fun GuideCard() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Frontera estricta: herramienta científica e informativa. Nunca ejecuta órdenes en XTB ni promete rentabilidad.",
+                text = "Frontera estricta: herramienta científica e informativa. Nunca ejecuta órdenes en tu bróker ni promete rentabilidad.",
                 style = MaterialTheme.typography.labelSmall,
                 color = AmberOnContainer
             )

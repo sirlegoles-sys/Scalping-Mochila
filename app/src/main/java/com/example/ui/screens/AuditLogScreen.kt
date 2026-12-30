@@ -43,6 +43,7 @@ import com.example.data.local.FxReferenceRateEntity
 import com.example.data.local.JournalEntryEntity
 import com.example.data.local.OutboxEntity
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.BrokerSelectorCard
 import com.example.ui.components.FinancialJournalSection
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
@@ -66,6 +67,7 @@ fun AuditLogScreen(
     onAddJournalEntry: (JournalEntryEntity) -> Unit,
     onDeleteJournalEntry: (Long) -> Unit,
     onAcceptFinancialConsent: () -> Unit = {},
+    onSelectBroker: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -87,26 +89,34 @@ fun AuditLogScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Control Financiero y Bitácora XTB",
+                    text = "Control Financiero y Bitácora",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${state.journalEntries.size} registros financieros/XTB · ${state.totalStoredBars} velas cerradas archivadas · ${state.outboxEntries.size} acuses.",
+                    text = "Bróker activo: ${state.selectedBroker} · ${state.journalEntries.size} registros financieros · ${state.totalStoredBars} velas cerradas archivadas · ${state.outboxEntries.size} acuses.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Pillar 4 — Financial Journal & XTB Periodic Reports FIRST (Daily / Weekly / Monthly / Annual)
+        item {
+            BrokerSelectorCard(
+                selectedBroker = state.selectedBroker,
+                onSelectBroker = onSelectBroker
+            )
+        }
+
+        // Pillar 4 — Financial Journal & Periodic Reports (Daily / Weekly / Monthly / Annual)
         item {
             FinancialJournalSection(
                 entries = state.journalEntries,
                 onAddEntry = onAddJournalEntry,
                 onDeleteEntry = onDeleteJournalEntry,
                 hasFinancialConsent = state.financialControlConsentAccepted,
-                onAcceptFinancialConsent = onAcceptFinancialConsent
+                onAcceptFinancialConsent = onAcceptFinancialConsent,
+                brokerName = state.selectedBroker
             )
         }
 
@@ -259,7 +269,7 @@ private fun FxReferenceCard(rates: List<FxReferenceRateEntity>) {
                 )
             }
             Text(
-                text = "Fecha BCE: ${rates.first().referenceDate} (indicativo Frankfurter; no reemplaza spreads XTB).",
+                text = "Fecha BCE: ${rates.first().referenceDate} (indicativo Frankfurter; no reemplaza los spreads de tu bróker CFD).",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

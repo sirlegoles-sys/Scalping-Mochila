@@ -378,7 +378,7 @@ fun RadarScreen(
         item {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Base fija de riesgo: USD 8. Meta aspiracional: USD 5 (no es promesa ni rendimiento comprobado). Solo las señales VIABLE notifican en Android. Coinbase Spot es indicativo; Forex BCE es referencia diaria (no CFD XTB).",
+                text = "Base fija de riesgo: USD 8. Meta aspiracional: USD 5 (no es promesa ni rendimiento comprobado). Solo las señales VIABLE notifican en Android. Coinbase Spot es indicativo; Forex BCE es referencia diaria (no CFD de bróker).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)

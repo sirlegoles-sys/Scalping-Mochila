@@ -38,7 +38,10 @@ import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +49,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -162,37 +167,129 @@ object TradingViewSymbolMapper {
         "GLD" to "AMEX:GLD"
     )
 
-    fun toTradingViewSymbol(symbol: String): String {
-        val clean = symbol.trim().uppercase()
-        explicitMap[clean]?.let { return it }
-        if (clean.contains("/")) {
-            val base = clean.substringBefore("/")
-            val quote = clean.substringAfter("/")
-            return if (base in setOf("BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE", "AVAX", "LINK", "DOT", "LTC", "NEAR", "UNI", "ZEC")) {
-                "BINANCE:${base}USDT"
-            } else {
-                "FX:$base$quote"
-            }
+    private fun resolveBrokerExchange(symbol: String, defaultExchange: String, brokerName: String?): String {
+        val b = brokerName?.trim()?.uppercase(Locale.US).orEmpty()
+        if (b.isBlank()) return defaultExchange
+        val isCrypto = defaultExchange in setOf("BINANCE", "COINBASE", "KRAKEN")
+        val isFxOrMetal = defaultExchange in setOf("FX", "FX_IDC", "OANDA")
+        return when {
+            isCrypto && b.contains("COINBASE") -> "COINBASE"
+            isCrypto && b.contains("KRAKEN") -> "KRAKEN"
+            isCrypto && b.contains("BINANCE") -> "BINANCE"
+            isFxOrMetal && b.contains("PEPPERSTONE") -> "PEPPERSTONE"
+            isFxOrMetal && b.contains("IC MARKETS") -> "ICMARKETS"
+            isFxOrMetal && b.contains("OANDA") -> "OANDA"
+            isFxOrMetal && b.contains("CAPITAL") -> "CAPITALCOM"
+            isFxOrMetal && b.contains("FXCM") -> "FXCM"
+            isFxOrMetal && b.contains("XTB") -> "XTB"
+            else -> defaultExchange
         }
-        return "NASDAQ:$clean"
     }
 
-    fun externalChartUrl(symbol: String): String {
-        val tvSym = toTradingViewSymbol(symbol)
-        return "https://es.tradingview.com/chart/?symbol=${Uri.encode(tvSym)}"
+    fun toTradingViewSymbol(symbol: String, brokerName: String? = null): String {
+        val clean = symbol.trim().uppercase(Locale.US)
+        val baseMapped = explicitMap[clean] ?: run {
+            if (clean.contains("/")) {
+                val base = clean.substringBefore("/")
+                val quote = clean.substringAfter("/")
+                if (base in setOf("BTC", "ETH", "SOL", "XRP", "BNB", "ADA", "DOGE", "AVAX", "LINK", "DOT", "LTC", "NEAR", "UNI", "ZEC")) {
+                    "BINANCE:${base}USDT"
+                } else {
+                    "FX:$base$quote"
+                }
+            } else {
+                "NASDAQ:$clean"
+            }
+        }
+        val exch = baseMapped.substringBefore(":")
+        val rawTicker = baseMapped.substringAfter(":")
+        val resolvedExch = resolveBrokerExchange(clean, exch, brokerName)
+        val ticker = if (resolvedExch in setOf("COINBASE", "KRAKEN") && rawTicker.endsWith("USDT")) {
+            rawTicker.removeSuffix("T")
+        } else {
+            rawTicker
+        }
+        return "$resolvedExch:$ticker"
     }
 
     /**
-     * Direct 1-tap launch to TradingView (opens installed TradingView app via App Link or browser immediately
-     * directly on the exact instrument associated with the alert/chart, with zero intermediate modal).
+     * Direct canonical TradingView symbol page (`/symbols/EXCHANGE-TICKER/`).
+     * Unlike `/chart/?symbol=`, which mobile TradingView often redirects to the last cached chart on 1st tap,
+     * `/symbols/EXCHANGE-TICKER/` ALWAYS opens the exact instrument on the very 1st tap!
      */
-    fun openDirectly(context: Context, symbol: String) {
-        val url = externalChartUrl(symbol)
+    fun externalChartUrl(symbol: String, brokerName: String? = null): String {
+        val tvSym = toTradingViewSymbol(symbol, brokerName)
+        val exch = java.net.URLEncoder.encode(tvSym.substringBefore(":"), "UTF-8")
+        val ticker = java.net.URLEncoder.encode(tvSym.substringAfter(":"), "UTF-8")
+        return "https://es.tradingview.com/symbols/$exch-$ticker/"
+    }
+
+    /**
+     * Direct 1-tap launch to TradingView directly on the exact instrument (broker-aligned when supported).
+     */
+    fun openDirectly(context: Context, symbol: String, brokerName: String? = null) {
+        val url = externalChartUrl(symbol, brokerName)
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+        }
+    }
+}
+
+/**
+ * High-Contrast Reusable Chart Action Pills ("Ampliar gráfica" in bold Crimson + "TradingView" in bold Cerulean)
+ * so chart controls are immediately visible across every screen.
+ */
+@Composable
+fun HighContrastChartActionsRow(
+    onExpand: (() -> Unit)? = null,
+    onOpenTradingView: (() -> Unit)? = null,
+    brokerLabel: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onExpand != null) {
+            Button(
+                onClick = onExpand,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFC62828),
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_high_contrast_expand_chart")
+            ) {
+                Icon(Icons.Rounded.OpenInFull, contentDescription = "Ampliar gráfica", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Ampliar gráfica", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (onOpenTradingView != null) {
+            val tvLabel = if (!brokerLabel.isNullOrBlank()) "TradingView ($brokerLabel)" else "TradingView"
+            Button(
+                onClick = onOpenTradingView,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF1565C0),
+                    contentColor = Color.White
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_high_contrast_open_tv")
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Abrir en TradingView", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tvLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -394,7 +491,9 @@ fun TradingViewChartDialog(
 }
 
 /**
- * Reusable Full-Screen Modal Dialog for enlarging ANY graph/chart/calendar in the entire app.
+ * Reusable Interactive Full-Screen Modal Dialog for enlarging ANY graph/chart/calendar in the entire app.
+ * Includes built-in interactive zoom (0.25x .. 5.0x), pinch-to-zoom, drag-to-pan, and Reset controls so
+ * EVERY expanded graphic is genuinely interactive (never a static screenshot).
  */
 @Composable
 fun ExpandableVisualDialog(
@@ -404,6 +503,10 @@ fun ExpandableVisualDialog(
     onOpenTradingView: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -418,9 +521,8 @@ fun ExpandableVisualDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -435,18 +537,22 @@ fun ExpandableVisualDialog(
                         Icon(
                             imageVector = Icons.Rounded.OpenInFull,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = Color(0xFFC62828)
                         )
                         Column {
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -457,17 +563,95 @@ fun ExpandableVisualDialog(
                         Icon(Icons.Rounded.Close, contentDescription = "Cerrar vista ampliada")
                     }
                 }
-                if (onOpenTradingView != null) {
-                    Button(
-                        onClick = onOpenTradingView,
-                        modifier = Modifier.fillMaxWidth()
+
+                // Built-in interactive Zoom/Pan toolbar (25% .. 500%)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Abrir directo en TradingView")
+                        OutlinedButton(
+                            onClick = { zoom = (zoom / 1.25f).coerceIn(0.25f, 5.0f) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Alejar", modifier = Modifier.size(16.dp))
+                        }
+                        Text(
+                            text = "${(zoom * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                        OutlinedButton(
+                            onClick = { zoom = (zoom * 1.25f).coerceIn(0.25f, 5.0f) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Acercar", modifier = Modifier.size(16.dp))
+                        }
+                        OutlinedButton(
+                            onClick = { zoom = 1f; offsetX = 0f; offsetY = 0f },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Restablecer zoom", modifier = Modifier.size(16.dp))
+                        }
+                    }
+
+                    if (onOpenTradingView != null) {
+                        Button(
+                            onClick = onOpenTradingView,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF1565C0),
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("TradingView", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
-                content()
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, gestureZoom, _ ->
+                                zoom = (zoom * gestureZoom).coerceIn(0.25f, 5.0f)
+                                if (zoom > 1.02f) {
+                                    offsetX = (offsetX + pan.x).coerceIn(-600f * zoom, 600f * zoom)
+                                    offsetY = (offsetY + pan.y).coerceIn(-400f * zoom, 400f * zoom)
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .graphicsLayer(
+                                scaleX = zoom,
+                                scaleY = zoom,
+                                translationX = offsetX,
+                                translationY = offsetY
+                            )
+                    ) {
+                        content()
+                    }
+                }
             }
         }
     }
@@ -669,18 +853,18 @@ fun ExpandableNativeChartDialog(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         IconButton(
-                            onClick = { zoomScale = (zoomScale / 1.35f).coerceIn(1f, 4.5f) },
+                            onClick = { zoomScale = (zoomScale / 1.35f).coerceIn(0.25f, 5.0f) },
                             modifier = Modifier.testTag("btn_zoom_out_chart")
                         ) {
                             Icon(Icons.Rounded.Remove, contentDescription = "Alejar zoom", tint = MaterialTheme.colorScheme.onBackground)
                         }
                         Text(
-                            text = String.format(Locale.US, "%.1fx", zoomScale),
+                            text = "${(zoomScale * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = CyanLab
                         )
                         IconButton(
-                            onClick = { zoomScale = (zoomScale * 1.35f).coerceIn(1f, 4.5f) },
+                            onClick = { zoomScale = (zoomScale * 1.35f).coerceIn(0.25f, 5.0f) },
                             modifier = Modifier.testTag("btn_zoom_in_chart")
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = "Acercar zoom", tint = MaterialTheme.colorScheme.onBackground)
@@ -728,7 +912,7 @@ fun ExpandableNativeChartDialog(
                                     .pointerInput(totalBars) {
                                         detectTransformGestures { _, pan, zoom, _ ->
                                             if (zoom != 1f) {
-                                                zoomScale = (zoomScale * zoom).coerceIn(1f, 4.5f)
+                                                zoomScale = (zoomScale * zoom).coerceIn(0.25f, 5.0f)
                                             }
                                             if (zoomScale > 1.01f && size.width > 0) {
                                                 val deltaNorm = (-pan.x / size.width.toFloat()) * 1.4f
@@ -812,8 +996,21 @@ fun ExpandableNativeChartDialog(
                                     drawLine(AmberWarning.copy(alpha = 0.9f), Offset(leftPad, yEn), Offset(leftPad + plotW, yEn), strokeWidth = 2f, pathEffect = dash)
                                 }
 
+                                // Green Profit-Zone Box between Entry and Take Profit
+                                if (entryPrice > 0.0 && takeProfitPrice != null && takeProfitPrice > 0.0) {
+                                    val yEnBox = yFor(entryPrice)
+                                    val yTpBox = yFor(takeProfitPrice)
+                                    val topBox = min(yEnBox, yTpBox)
+                                    val heightBox = abs(yEnBox - yTpBox).coerceAtLeast(2f)
+                                    drawRect(
+                                        color = EmeraldPrimary.copy(alpha = 0.14f),
+                                        topLeft = Offset(leftPad, topBox),
+                                        size = Size(plotW, heightBox)
+                                    )
+                                }
+
                                 if (viewMode == 0) {
-                                    // Mode 0: Continuous Curve + Gradient Fill + Forecast Cone
+                                    // Mode 0: Smooth Cubic Bezier Curve + Gradient Fill + Forecast Cone
                                     val curvePath = Path()
                                     val fillPath = Path()
                                     visibleBars.forEachIndexed { idx, bar ->
@@ -824,8 +1021,11 @@ fun ExpandableNativeChartDialog(
                                             fillPath.moveTo(px, topPad + plotH)
                                             fillPath.lineTo(px, py)
                                         } else {
-                                            curvePath.lineTo(px, py)
-                                            fillPath.lineTo(px, py)
+                                            val prevX = xFor(idx - 1)
+                                            val prevY = yFor(visibleBars[idx - 1].close)
+                                            val midX = (prevX + px) / 2f
+                                            curvePath.cubicTo(midX, prevY, midX, py, px, py)
+                                            fillPath.cubicTo(midX, prevY, midX, py, px, py)
                                         }
                                     }
                                     val lastX = xFor(visibleBars.lastIndex)
@@ -846,14 +1046,21 @@ fun ExpandableNativeChartDialog(
                                         style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                                     )
 
-                                    // Post-alert segment highlighted in emerald/crimson
+                                    // Post-alert segment highlighted smoothly in emerald/crimson
                                     val alertLocalIdx = alertIndexInAll - startIdx
                                     if (alertLocalIdx in 0 until visibleBars.lastIndex) {
                                         val postPath = Path()
                                         for (i in alertLocalIdx..visibleBars.lastIndex) {
                                             val px = xFor(i)
                                             val py = yFor(visibleBars[i].close)
-                                            if (i == alertLocalIdx) postPath.moveTo(px, py) else postPath.lineTo(px, py)
+                                            if (i == alertLocalIdx) {
+                                                postPath.moveTo(px, py)
+                                            } else {
+                                                val prevX = xFor(i - 1)
+                                                val prevY = yFor(visibleBars[i - 1].close)
+                                                val midX = (prevX + px) / 2f
+                                                postPath.cubicTo(midX, prevY, midX, py, px, py)
+                                            }
                                         }
                                         val favorable = when (direction) {
                                             SignalDirection.LONG -> visibleBars.last().close >= entryPrice

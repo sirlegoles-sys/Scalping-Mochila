@@ -50,6 +50,7 @@ fun SignalDetailCard(
     assetEffectiveness: AssetEffectivenessRow? = null,
     strategyEffectiveness: StrategyEffectivenessRow? = null,
     nowMillis: Long = System.currentTimeMillis(),
+    brokerName: String? = null,
     modifier: Modifier = Modifier
 ) {
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
@@ -73,7 +74,7 @@ fun SignalDetailCard(
             engineId = folio.engineId,
             onOpenTradingView = {
                 showExpandedChart = false
-                TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol)
+                TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol, brokerName)
             },
             onDismiss = { showExpandedChart = false },
             direction = folio.direction,
@@ -204,8 +205,9 @@ fun SignalDetailCard(
                 annotation = folio.annotation,
                 takeProfitPrice = takeProfitRef,
                 engineId = folio.engineId,
+                brokerLabel = brokerName,
                 onRequestExpand = { showExpandedChart = true },
-                onRequestTradingView = { TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol) }
+                onRequestTradingView = { TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol, brokerName) }
             )
 
             if (showInlineProjection) {
@@ -217,8 +219,9 @@ fun SignalDetailCard(
                     takeProfitPrice = takeProfitRef,
                     invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
                     alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc,
+                    brokerLabel = brokerName,
                     onExpandChart = { showExpandedChart = true },
-                    onOpenTradingView = { TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol) }
+                    onOpenTradingView = { TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol, brokerName) }
                 )
             }
 

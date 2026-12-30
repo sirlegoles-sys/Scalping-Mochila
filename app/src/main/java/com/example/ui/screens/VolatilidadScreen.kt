@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -38,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -70,6 +72,8 @@ import com.example.data.VolatilityPerformanceBucket
 import com.example.domain.AssetClass
 import com.example.domain.DailyVolatilityItem
 import com.example.domain.DedicatedInstrumentNewsItem
+import com.example.domain.InstrumentCatalog
+import com.example.domain.InvestmentPortfolioEngine
 import com.example.domain.MacroRiskSnapshot
 import com.example.domain.MarketNewsTrendEngine
 import com.example.domain.SessionCalendar
@@ -127,6 +131,7 @@ fun VolatilidadScreen(
 ) {
     var mainTab by remember { mutableIntStateOf(0) } // 0 = Top 5 y Radar, 1 = Resultados y Gráficas
     var assetFilter by remember { mutableStateOf(VolAssetFilter.TODOS) }
+    var volSearchQuery by remember { mutableStateOf("") }
     var showAllInstruments by remember { mutableStateOf(false) }
     var reportPeriod by remember { mutableStateOf(VolReportPeriod.MES) }
     var expandEffChart by remember { mutableStateOf(false) }
@@ -265,6 +270,55 @@ fun VolatilidadScreen(
                             label = { Text("${af.label} ($count)", style = MaterialTheme.typography.labelSmall) },
                             modifier = Modifier.testTag("chip_vol_filter_$idx")
                         )
+                    }
+                }
+            }
+
+            // Universal Open-Catalog Search Bar (100% open database)
+            item {
+                val volOpenMatches = remember(volSearchQuery) {
+                    val q = volSearchQuery.trim().uppercase()
+                    if (q.isBlank()) {
+                        emptyList()
+                    } else {
+                        val merged = linkedMapOf<String, String>()
+                        InstrumentCatalog.allInstruments().forEach { merged[it.symbol.uppercase()] = it.fullName }
+                        InvestmentPortfolioEngine.allOpenCatalogAssets().forEach {
+                            merged.putIfAbsent(it.ticker.uppercase(), it.name)
+                        }
+                        merged.entries
+                            .filter { (sym, name) -> sym.contains(q) || name.uppercase().contains(q) }
+                            .take(6)
+                            .map { it.key to it.value }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = volSearchQuery,
+                        onValueChange = { volSearchQuery = it },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        label = { Text("Buscar cualquier instrumento (ej. NVDA, BTC, USD/COP, ORO)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_vol_open_search")
+                    )
+                    if (volOpenMatches.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            volOpenMatches.forEach { (sym, name) ->
+                                AssistChip(
+                                    onClick = {
+                                        volSearchQuery = ""
+                                        onOpenAsset(sym)
+                                    },
+                                    label = { Text("$name ($sym)", style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("chip_vol_open_$sym")
+                                )
+                            }
+                        }
                     }
                 }
             }
