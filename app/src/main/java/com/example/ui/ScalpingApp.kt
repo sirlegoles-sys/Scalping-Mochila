@@ -112,11 +112,17 @@ import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.network.LocalNotifier
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.CeruleanContainer
 import com.example.ui.theme.CeruleanPrimary
+import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.CommandNavyBorder
+import com.example.ui.theme.CommandNavyDark
+import com.example.ui.theme.CommandNavySurface
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
@@ -128,6 +134,14 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
+
+data class NotificationDeepLink(
+    val signalId: String? = null,
+    val targetScreen: String? = null,
+    val targetSymbol: String? = null,
+    val newsTitle: String? = null,
+    val eventId: Long = 0L
+)
 
 private data class NavDestination(
     val tab: AppTab,
@@ -145,8 +159,8 @@ private val destinations = listOf(
 
 @Composable
 fun ScalpingApp(
-    initialSignalIdFromNotification: String? = null,
-    onNotificationSignalConsumed: () -> Unit = {}
+    initialDeepLinkFromNotification: NotificationDeepLink? = null,
+    onNotificationDeepLinkConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
@@ -292,8 +306,8 @@ fun ScalpingApp(
                 localAccount = accountStore.signOut()
                 biometricUnlocked = false
             },
-            initialSignalIdFromNotification = initialSignalIdFromNotification,
-            onNotificationSignalConsumed = onNotificationSignalConsumed
+            initialDeepLinkFromNotification = initialDeepLinkFromNotification,
+            onNotificationDeepLinkConsumed = onNotificationDeepLinkConsumed
         )
     }
 }
@@ -303,19 +317,55 @@ private fun AuthenticatedScalpingShell(
     viewModel: ScalpingViewModel,
     firebaseAvailable: Boolean,
     onLocalSignOut: () -> Unit,
-    initialSignalIdFromNotification: String? = null,
-    onNotificationSignalConsumed: () -> Unit = {}
+    initialDeepLinkFromNotification: NotificationDeepLink? = null,
+    onNotificationDeepLinkConsumed: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    LaunchedEffect(initialSignalIdFromNotification, state.folios.size) {
-        val sigId = initialSignalIdFromNotification ?: return@LaunchedEffect
-        if (state.folios.any { it.signalId == sigId }) {
-            viewModel.openFolioScreen(sigId)
-            onNotificationSignalConsumed()
+    LaunchedEffect(initialDeepLinkFromNotification?.eventId, state.folios.size) {
+        val deepLink = initialDeepLinkFromNotification ?: return@LaunchedEffect
+        val sigId = deepLink.signalId
+        if (!sigId.isNullOrBlank()) {
+            if (state.folios.any { it.signalId == sigId }) {
+                viewModel.openFolioScreen(sigId)
+                onNotificationDeepLinkConsumed()
+            } else {
+                viewModel.selectTab(AppTab.AVISOS)
+                onNotificationDeepLinkConsumed()
+            }
+            return@LaunchedEffect
+        }
+        when (deepLink.targetScreen) {
+            LocalNotifier.TARGET_NOTICIAS -> {
+                viewModel.navigateTo(AppScreen.NOTICIAS)
+                viewModel.refreshMacroNewsNow()
+                onNotificationDeepLinkConsumed()
+            }
+            LocalNotifier.TARGET_VOLATILIDAD -> {
+                viewModel.selectTab(AppTab.VOLATILIDAD)
+                if (!deepLink.targetSymbol.isNullOrBlank()) {
+                    viewModel.openAssetSheet(deepLink.targetSymbol)
+                }
+                onNotificationDeepLinkConsumed()
+            }
+            LocalNotifier.TARGET_COMPARADOR -> {
+                viewModel.navigateTo(AppScreen.COMPARADOR)
+                onNotificationDeepLinkConsumed()
+            }
+            LocalNotifier.TARGET_AVISOS -> {
+                viewModel.selectTab(AppTab.AVISOS)
+                onNotificationDeepLinkConsumed()
+            }
+            else -> {
+                if (!deepLink.newsTitle.isNullOrBlank()) {
+                    viewModel.navigateTo(AppScreen.NOTICIAS)
+                    viewModel.refreshMacroNewsNow()
+                }
+                onNotificationDeepLinkConsumed()
+            }
         }
     }
 
@@ -622,6 +672,7 @@ private fun AuthenticatedScalpingShell(
                                     }
                                 },
                                 onSelectBroker = viewModel::setSelectedBroker,
+                                onSetBrokerClockOffset = viewModel::setBrokerClockOffsetSec,
                                 modifier = contentModifier
                             )
                             AppScreen.BITACORA -> AuditLogScreen(
@@ -834,8 +885,8 @@ private fun GlobalShieldHeaderBar(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("global_shield_header"),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp
+        color = CommandNavyDark,
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier
@@ -845,91 +896,85 @@ private fun GlobalShieldHeaderBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    AsyncImage(
-                        model = R.drawable.ic_lion_shield_logo,
-                        contentDescription = "Escudo León Mochilero Scalping Mochila",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Column {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CommandNavySurface,
+                        border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.72f))
+                    ) {
+                        AsyncImage(
+                            model = R.drawable.img_fierce_lion_shield_v2_1798657537687,
+                            contentDescription = "Escudo León Mochilero Scalping Mochila",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Scalping Mochila",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Swing & Scalping",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1
+                            text = "SWING & SCALPING · ${SessionCalendar.formatCotTimeOnly12h(nowMs)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CommandGoldAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Motor Activo status pill (tappable, clean zero-overlap contrast)
+                Surface(
+                    onClick = { onToggleAutoScan(!autoScanEnabled) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (autoScanEnabled) EmeraldPrimary.copy(alpha = 0.24f) else CommandNavySurface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (autoScanEnabled) EmeraldPrimary else CommandNavyBorder
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("global_header_motor_pill")
                 ) {
-                    // Live Colombia COT clock pill
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = SessionCalendar.formatCotTimeOnly12h(nowMs),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (autoScanEnabled) EmeraldPrimary else CommandGoldAccent)
                         )
-                    }
-
-                    // Motor Activo status pill (tappable, 48dp accessible height via min padding)
-                    Surface(
-                        onClick = { onToggleAutoScan(!autoScanEnabled) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (autoScanEnabled) EmeraldContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(
-                            1.dp,
-                            if (autoScanEnabled) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier.testTag("global_header_motor_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (autoScanEnabled) EmeraldPrimary else MaterialTheme.colorScheme.outline)
-                            )
-                            Text(
-                                text = when {
-                                    isScanning -> "Leyendo..."
-                                    autoScanEnabled -> "Motor Activo"
-                                    else -> "En pausa"
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (autoScanEnabled) EmeraldOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = when {
+                                isScanning -> "En vivo"
+                                autoScanEnabled -> "Activo"
+                                else -> "Pausa"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            maxLines = 1
+                        )
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(thickness = 1.5.dp, color = CommandGoldAccent.copy(alpha = 0.45f))
         }
     }
 }

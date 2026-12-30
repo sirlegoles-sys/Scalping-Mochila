@@ -43,6 +43,8 @@ import com.example.ui.theme.CyanOnContainer
 fun BrokerSelectorCard(
     selectedBroker: String,
     onSelectBroker: (String) -> Unit,
+    brokerClockOffsetSec: Int = 0,
+    onSetBrokerClockOffset: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var customBrokerInput by remember { mutableStateOf("") }
@@ -131,6 +133,40 @@ fun BrokerSelectorCard(
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text("Usar")
+                    }
+                }
+            }
+
+            if (onSetBrokerClockOffset != null) {
+                val offsets = listOf(-30, -15, -5, 0, 5, 15, 30)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Sincronización de reloj / curva con tu bróker (${if (brokerClockOffsetSec >= 0) "+${brokerClockOffsetSec}s" else "${brokerClockOffsetSec}s"})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Si notas adelanto o retraso entre la vela cerrada de la app y tu bróker, calibra aquí el desfase de reloj:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        offsets.forEach { sec ->
+                            val lbl = when {
+                                sec == 0 -> "0s (COT)"
+                                sec > 0 -> "+${sec}s"
+                                else -> "${sec}s"
+                            }
+                            FilterChip(
+                                selected = brokerClockOffsetSec == sec,
+                                onClick = { onSetBrokerClockOffset(sec) },
+                                label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("broker_offset_$sec")
+                            )
+                        }
                     }
                 }
             }

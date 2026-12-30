@@ -17,7 +17,7 @@ data class DedicatedInstrumentNewsItem(
     val title: String,
     val source: String,
     val publishedCot: String,
-    val marketGroup: String, // "Macro / Tasas", "Cripto", "Divisas", "Acciones CFD", "Colombia / LatAm", "Macro Global"
+    val marketGroup: String, // "Macro / Tasas", "Materias Primas", "Índices", "Cripto", "Divisas", "Acciones CFD", "Colombia / LatAm", "Macro Global"
     val impactedSymbol: String?, // primary symbol e.g. "BTC/USD", "EUR/USD", "USD/COP", "NVDA"
     val impactedInstrumentName: String,
     val expectedBias: NewsImpactBias,
@@ -25,7 +25,10 @@ data class DedicatedInstrumentNewsItem(
     val horizonTag: String = "ESTA SEMANA", // "HOY" | "MAÑANA / AGENDA" | "ESTA SEMANA"
     val whatItMeansEs: String = "",
     val affectedSymbols: List<String> = emptyList(),
-    val volatilityImpactEs: String = ""
+    val volatilityImpactEs: String = "",
+    val publishedEpochMs: Long = 0L,
+    val timeShortCot: String = "", // e.g. "11:00"
+    val dayBucketLabel: String = "Hoy" // "Hoy" | "Ayer" | "Esta semana"
 )
 
 data class LiveAssetEventBulletin(
@@ -127,7 +130,7 @@ object MarketNewsTrendEngine {
 
         val cryptoSummary = summarizeBasket(bulletins.filter { it.marketGroup == "Cripto" }, "Cripto 10")
         val fxSummary = summarizeBasket(bulletins.filter { it.marketGroup == "Divisas" }, "Divisas 10")
-        val stocksSummary = summarizeBasket(bulletins.filter { it.marketGroup == "Acciones CFD" }, "Acciones CFD 10 (XTB)")
+        val stocksSummary = summarizeBasket(bulletins.filter { it.marketGroup == "Acciones CFD" }, "Acciones CFD 10")
         val colSummary = summarizeBasket(bulletins.filter { it.marketGroup == "Colombia / LatAm" }, "Colombia / LatAm")
 
         return WeeklyMarketOutlookReport(
@@ -225,6 +228,11 @@ object MarketNewsTrendEngine {
             u.contains("GOOGLE") || u.contains("ALPHABET") -> Triple("GOOGL", "Google (GOOGL.US)", "Acciones CFD")
             u.contains("NETFLIX") || u.contains("NFLX") -> Triple("NFLX", "Netflix (NFLX.US)", "Acciones CFD")
             u.contains("PALANTIR") || u.contains("PLTR") -> Triple("PLTR", "Palantir (PLTR.US)", "Acciones CFD")
+            u.contains("PETRÓLEO") || u.contains("PETROLEO") || u.contains("BRENT") || u.contains("CACAO") || u.contains("CAFÉ") || u.contains("CAFE") || u.contains("COBRE") || u.contains("GAS NATURAL") || h.categoryTag == "Materias Primas" ->
+                Triple("XAU/USD", "Materias Primas (Oro / Petróleo)", "Materias Primas")
+            u.contains("ORO") -> Triple("XAU/USD", "Oro Spot (XAU/USD)", "Materias Primas")
+            u.contains("S&P 500") || u.contains("DOW JONES") || u.contains("DAX") || u.contains("IBEX") || h.categoryTag == "Índices" ->
+                Triple("NVDA", "Índices Globales (S&P · Nasdaq · DAX)", "Índices")
             u.contains("NASDAQ") || u.contains("WALL STREET") || u.contains("ACCIONES") ->
                 Triple("NVDA", "Acciones CFD Wall Street", "Acciones CFD")
             u.contains("BITCOIN") || u.contains("BTC") -> Triple("BTC/USD", "Bitcoin (BTC/USD)", "Cripto")
@@ -241,7 +249,6 @@ object MarketNewsTrendEngine {
                 Triple("GBP/USD", "Libra / Dólar (GBP/USD)", "Divisas")
             u.contains("EURO") || u.contains("BCE") || u.contains("EUROPA") ->
                 Triple("EUR/USD", "Euro / Dólar (EUR/USD)", "Divisas")
-            u.contains("ORO") -> Triple("XAU/USD", "Oro Spot (XAU/USD)", "Divisas")
             u.contains("FED") || u.contains("DÓLAR") || u.contains("INFLACIÓN") || u.contains("IPC") ->
                 Triple("EUR/USD", "Dólar Global / Macro", "Macro Global")
             else -> Triple(h.affectedSymbols.firstOrNull(), "Mercado General (${h.categoryTag})", "Macro Global")
@@ -279,6 +286,8 @@ object MarketNewsTrendEngine {
             h.affectedSymbols.forEach { s -> if (none { it.equals(s, ignoreCase = true) }) add(s) }
         }.take(10)
 
+        val (timeShortCot, dayBucketLabel) = formatCotTimelineStamp(h.publishedEpochMs)
+
         return DedicatedInstrumentNewsItem(
             id = "news_${idx}_${h.title.hashCode()}",
             title = h.title,
@@ -292,8 +301,30 @@ object MarketNewsTrendEngine {
             horizonTag = h.horizonTag,
             whatItMeansEs = h.whatItMeansEs,
             affectedSymbols = finalSymbols,
-            volatilityImpactEs = h.volatilityDriverNoteEs
+            volatilityImpactEs = h.volatilityDriverNoteEs,
+            publishedEpochMs = h.publishedEpochMs,
+            timeShortCot = timeShortCot,
+            dayBucketLabel = dayBucketLabel
         )
+    }
+
+    private fun formatCotTimelineStamp(epochMs: Long): Pair<String, String> {
+        val tz = java.util.TimeZone.getTimeZone("America/Bogota")
+        val targetMs = if (epochMs > 0L) epochMs else System.currentTimeMillis()
+        val nowCal = java.util.Calendar.getInstance(tz)
+        val itemCal = java.util.Calendar.getInstance(tz).apply { timeInMillis = targetMs }
+        val timeFmt = java.text.SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tz }
+        val dateFmt = java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US).apply { timeZone = tz }
+        val hhmm = timeFmt.format(java.util.Date(targetMs))
+
+        val sameYear = nowCal.get(java.util.Calendar.YEAR) == itemCal.get(java.util.Calendar.YEAR)
+        val dayDiff = nowCal.get(java.util.Calendar.DAY_OF_YEAR) - itemCal.get(java.util.Calendar.DAY_OF_YEAR)
+        val dayBucket = when {
+            sameYear && dayDiff == 0 -> "Hoy · ${dateFmt.format(java.util.Date(targetMs))}"
+            sameYear && dayDiff == 1 -> "Ayer · ${dateFmt.format(java.util.Date(targetMs))}"
+            else -> "Esta semana · ${dateFmt.format(java.util.Date(targetMs))}"
+        }
+        return hhmm to dayBucket
     }
 
     private fun buildLiveAssetBulletins(

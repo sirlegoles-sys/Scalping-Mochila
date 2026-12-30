@@ -243,7 +243,14 @@ fun MultiAssetRichOverlayCanvas(
                     pts.forEachIndexed { idx, v ->
                         val x = idx * stepX
                         val y = yFor(v)
-                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        if (idx == 0) {
+                            path.moveTo(x, y)
+                        } else {
+                            val px = (idx - 1) * stepX
+                            val py = yFor(pts[idx - 1])
+                            val cx = (px + x) / 2f
+                            path.cubicTo(cx, py, cx, y, x, y)
+                        }
                     }
                     drawPath(
                         path = path,
@@ -258,7 +265,14 @@ fun MultiAssetRichOverlayCanvas(
                         ema9.forEachIndexed { idx, v ->
                             val x = idx * stepX
                             val y = yFor(v)
-                            if (idx == 0) emaPath.moveTo(x, y) else emaPath.lineTo(x, y)
+                            if (idx == 0) {
+                                emaPath.moveTo(x, y)
+                            } else {
+                                val px = (idx - 1) * stepX
+                                val py = yFor(ema9[idx - 1])
+                                val cx = (px + x) / 2f
+                                emaPath.cubicTo(cx, py, cx, y, x, y)
+                            }
                         }
                         drawPath(
                             path = emaPath,

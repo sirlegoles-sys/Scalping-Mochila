@@ -81,9 +81,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import android.content.Intent
+import android.net.Uri
 import com.example.R
 import com.example.data.LocalUserAccountState
 import com.example.data.UserAccountStore
+import com.example.data.firebase.UserCloudRepository
 import com.example.domain.CountryProjectEngine
 import com.example.ui.auth.BiometricLockHelper
 import com.example.ui.auth.attemptAutoSignIn
@@ -91,8 +94,12 @@ import com.example.ui.auth.checkEmailVerificationConfirmed
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.registerNewAccountAndSendVerification
 import com.example.ui.auth.signInExistingEmailAccount
+import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.CommandNavyDark
+import com.example.ui.theme.CommandNavySurface
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -229,38 +236,48 @@ fun WelcomeAuthScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Iconic Brand Header with memorable Lion Backpack Shield
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            // Bold Obsidian Navy Command Brand Header with Fierce Lion Backpack Shield
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = CommandNavyDark,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.65f))
             ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White,
-                    shadowElevation = 3.dp,
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    modifier = Modifier.size(64.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    AsyncImage(
-                        model = R.drawable.ic_lion_shield_logo,
-                        contentDescription = "Escudo León Mochilero Scalping Mochila",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(5.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = "Scalping Mochila",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color(0xFF263A4D)
-                    )
-                    Text(
-                        text = "Swing & Scalping · Acceso seguro y huella",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color(0xFF4A90B8)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = CommandNavySurface,
+                        border = BorderStroke(1.2.dp, CommandGoldAccent),
+                        modifier = Modifier.size(68.dp)
+                    ) {
+                        AsyncImage(
+                            model = R.drawable.img_fierce_lion_shield_v2_1798657537687,
+                            contentDescription = "Escudo León Mochilero Scalping Mochila",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Scalping Mochila",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "SWING & SCALPING · ACCESO VERIFICADO",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = CommandGoldAccent
+                        )
+                    }
                 }
             }
 
@@ -629,14 +646,14 @@ fun WelcomeAuthScreen(
                 }
             }
 
-            // Mandatory Legal Shield #1: Financial Responsibility & Non-Advisory
+            // Mandatory Legal Shield #1: Financial Responsibility & Educational Guide Terms
             ConsentCheckCard(
                 checked = disclaimerAccepted,
                 onCheckedChange = { disclaimerAccepted = it; errorMessage = null },
                 icon = Icons.Rounded.Shield,
-                iconTint = Color(0xFFE5A93C),
-                title = "1. Responsabilidad financiera y uso educativo (obligatorio)",
-                body = "Declaro que esta app es una herramienta de análisis técnico y formación. No ofrece asesoría financiera personalizada, no garantiza ganancias ni ejecuta órdenes. Toda decisión u operación en brókeres es bajo mi exclusiva responsabilidad.",
+                iconTint = Color(0xFFD99216),
+                title = "1. Guía educativa y aceptación total de condiciones (obligatorio)",
+                body = "Declaro que Scalping Mochila es únicamente una guía educativa y herramienta de análisis técnico. Acepto todas las condiciones de uso: no ofrece asesoría financiera, no garantiza resultados ni ejecuta órdenes. Toda decisión en brókeres es bajo mi exclusiva responsabilidad y mi confirmación queda registrada con mi correo verificado.",
                 cardTag = "auth_disclaimer_card",
                 checkTag = "auth_disclaimer_checkbox"
             )
@@ -720,6 +737,28 @@ fun WelcomeAuthScreen(
                                     photoUrl = fbUser?.photoUrl?.toString(),
                                     enableBiometric = enableBiometric
                                 )
+                                if (fbUser != null) {
+                                    scope.launch {
+                                        runCatching {
+                                            UserCloudRepository(context).ensureUserProfile(
+                                                displayName = synced.displayName,
+                                                email = synced.email,
+                                                themeStyle = "CLARIDAD",
+                                                riskBaseUsd = 20.0,
+                                                alertsPaused = false,
+                                                viableOnlyNotifications = true,
+                                                scanIntervalSeconds = 180,
+                                                aiServiceEnabled = true,
+                                                disclaimerAccepted = true,
+                                                enabledWindows = listOf("EUROPE", "NEW_YORK", "CRYPTO"),
+                                                favoriteSymbols = emptyList(),
+                                                countryCode = selectedCountry,
+                                                languageCode = selectedLanguage,
+                                                timezoneId = java.util.TimeZone.getDefault().id
+                                            )
+                                        }
+                                    }
+                                }
                                 onAuthSuccess(synced)
                             },
                             onAuthError = { msg ->
@@ -836,7 +875,7 @@ fun WelcomeAuthScreen(
                             email = cleanEmail,
                             password = passwordInput,
                             languageCode = selectedLanguage,
-                            onVerifiedSignIn = { _, verifiedEmail, verifiedName ->
+                            onVerifiedSignIn = { uid, verifiedEmail, verifiedName ->
                                 isLoading = false
                                 onSelectCountry(selectedCountry)
                                 onSelectLanguage(selectedLanguage)
@@ -846,6 +885,28 @@ fun WelcomeAuthScreen(
                                     avatarLocalPath = avatarLocalPath,
                                     enableBiometric = enableBiometric
                                 )
+                                if (uid.isNotBlank()) {
+                                    scope.launch {
+                                        runCatching {
+                                            UserCloudRepository(context).ensureUserProfile(
+                                                displayName = saved.displayName,
+                                                email = saved.email,
+                                                themeStyle = "CLARIDAD",
+                                                riskBaseUsd = 20.0,
+                                                alertsPaused = false,
+                                                viableOnlyNotifications = true,
+                                                scanIntervalSeconds = 180,
+                                                aiServiceEnabled = true,
+                                                disclaimerAccepted = true,
+                                                enabledWindows = listOf("EUROPE", "NEW_YORK", "CRYPTO"),
+                                                favoriteSymbols = emptyList(),
+                                                countryCode = selectedCountry,
+                                                languageCode = selectedLanguage,
+                                                timezoneId = java.util.TimeZone.getDefault().id
+                                            )
+                                        }
+                                    }
+                                }
                                 onAuthSuccess(saved)
                             },
                             onNeedsEmailVerification = { msg ->
@@ -925,7 +986,7 @@ fun WelcomeAuthScreen(
                             errorMessage = null
                             checkEmailVerificationConfirmed(
                                 languageCode = selectedLanguage,
-                                onVerified = { _, verifiedEmail, verifiedName ->
+                                onVerified = { uid, verifiedEmail, verifiedName ->
                                     isLoading = false
                                     onSelectCountry(selectedCountry)
                                     onSelectLanguage(selectedLanguage)
@@ -935,6 +996,28 @@ fun WelcomeAuthScreen(
                                         avatarLocalPath = avatarLocalPath,
                                         enableBiometric = enableBiometric
                                     )
+                                    if (uid.isNotBlank()) {
+                                        scope.launch {
+                                            runCatching {
+                                                UserCloudRepository(context).ensureUserProfile(
+                                                    displayName = saved.displayName,
+                                                    email = saved.email,
+                                                    themeStyle = "CLARIDAD",
+                                                    riskBaseUsd = 20.0,
+                                                    alertsPaused = false,
+                                                    viableOnlyNotifications = true,
+                                                    scanIntervalSeconds = 180,
+                                                    aiServiceEnabled = true,
+                                                    disclaimerAccepted = true,
+                                                    enabledWindows = listOf("EUROPE", "NEW_YORK", "CRYPTO"),
+                                                    favoriteSymbols = emptyList(),
+                                                    countryCode = selectedCountry,
+                                                    languageCode = selectedLanguage,
+                                                    timezoneId = java.util.TimeZone.getDefault().id
+                                                )
+                                            }
+                                        }
+                                    }
                                     onAuthSuccess(saved)
                                 },
                                 onStillPending = { msg ->
@@ -951,7 +1034,7 @@ fun WelcomeAuthScreen(
                             .testTag("btn_check_email_verified"),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF3FA37C),
+                            containerColor = Color(0xFF0F8A5F),
                             contentColor = Color.White
                         )
                     ) {
@@ -960,6 +1043,34 @@ fun WelcomeAuthScreen(
                         Text(
                             text = "Ya confirmé mi correo · Entrar",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val cleanEmail = emailInput.trim()
+                            val receiptSubject = Uri.encode("Confirmación de registro y condiciones · Scalping Mochila")
+                            val receiptBody = Uri.encode(
+                                "Hola ${displayName.trim().ifBlank { "Trader" }},\n\n" +
+                                    "Confirmo que me registré en Scalping Mochila con el correo $cleanEmail " +
+                                    "y acepto que la aplicación es una guía educativa y de análisis técnico bajo mi exclusiva responsabilidad."
+                            )
+                            val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = Uri.parse("mailto:$cleanEmail?subject=$receiptSubject&body=$receiptBody")
+                            }
+                            runCatching { context.startActivity(mailIntent) }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_send_legal_receipt_email"),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Guardar copia de aceptación en mi correo",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
                 }
@@ -1085,10 +1196,12 @@ fun BiometricUnlockGateScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             AsyncImage(
-                model = R.drawable.ic_lion_shield_logo,
+                model = R.drawable.img_fierce_lion_shield_v2_1798657537687,
                 contentDescription = "Escudo Scalping Mochila",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(72.dp)
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(18.dp))
             )
             Box(
                 modifier = Modifier

@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,7 @@ import com.example.data.SignalDirection
 import com.example.domain.AssetEffectivenessRow
 import com.example.domain.CategoryEffectivenessSummary
 import com.example.domain.EffectivenessVerdict
+import com.example.domain.EffectivenessVerifierEngine
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
@@ -73,11 +76,20 @@ private enum class EffectivenessFilter(val label: String) {
     CRIPTO("Cripto")
 }
 
+private enum class EffectivenessRollingWindow(val label: String, val limit: Int?) {
+    TODAS("Todas", null),
+    ULT_10("Últimas 10", 10),
+    ULT_15("Últimas 15", 15),
+    ULT_20("Últimas 20", 20),
+    ULT_50("Últimas 50", 50)
+}
+
 /**
  * Dedicated Real-Time Effectiveness Verifier Radar ("Verificador de Efectividad"):
  * Continuously grades every recorded viability (30-45m rapid & 8-12h long-term) against >= $5 USD
  * estimated utility across Global Total, Divisas, Cripto, and Per-Instrument expandable detail!
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EffectivenessScreen(
     state: ScalpingUiState,
@@ -87,7 +99,21 @@ fun EffectivenessScreen(
     onVerifyNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val board = state.effectivenessBoard
+    var rollingWindow by remember { mutableStateOf(EffectivenessRollingWindow.TODAS) }
+    val board = remember(state.effectivenessBoard, state.folios, state.liveFolioIds, state.liveM5BySymbol, rollingWindow) {
+        val lim = rollingWindow.limit
+        if (lim == null) {
+            state.effectivenessBoard
+        } else {
+            val livePool = state.folios.filter { state.liveFolioIds.contains(it.signalId) }.ifEmpty { state.folios }
+            val sliced = livePool.take(lim)
+            EffectivenessVerifierEngine.evaluateBoard(
+                folios = sliced,
+                liveFolioIds = sliced.map { it.signalId }.toSet(),
+                barsBySymbol = state.liveM5BySymbol
+            )
+        }
+    }
     var filter by remember { mutableStateOf(EffectivenessFilter.TODOS) }
     var expandedSymbol by remember { mutableStateOf<String?>(null) }
 
@@ -130,6 +156,23 @@ fun EffectivenessScreen(
                 }
                 IconButton(onClick = onVerifyNow, modifier = Modifier.testTag("btn_reverify_effectiveness")) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Recalcular efectividad", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        // Rolling Window Selector: Todas / Últimas 10 / 15 / 20 / 50
+        item {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                EffectivenessRollingWindow.entries.forEach { rw ->
+                    FilterChip(
+                        selected = rollingWindow == rw,
+                        onClick = { rollingWindow = rw },
+                        label = { Text(rw.label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("eff_window_${rw.name.lowercase()}")
+                    )
                 }
             }
         }

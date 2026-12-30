@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -44,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.CountryProjectEngine
 import com.example.domain.DedicatedInstrumentNewsItem
@@ -55,29 +61,38 @@ import com.example.ui.ScalpingUiState
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.CommandNavyBorder
+import com.example.ui.theme.CommandNavyDark
+import com.example.ui.theme.CommandNavySurface
+import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import com.example.ui.theme.EmeraldPrimary
 
 private enum class NewsMarketFilter(val label: String) {
-    TODOS("Todos"),
+    TODOS("Todas"),
     HOY("Hoy"),
-    MANANA("Mañana / Agenda"),
-    TASAS("Tasas y Macro"),
-    PAIS("Mi País"),
-    ACCIONES("Acciones CFD"),
+    MANANA("Mañana"),
+    MATERIAS("Materias Primas"),
+    INDICES("Índices"),
+    TASAS("Tasas / Macro"),
     CRIPTO("Cripto"),
-    DIVISAS("Divisas")
+    DIVISAS("Divisas"),
+    ACCIONES("Acciones"),
+    PAIS("Mi País")
 }
 
 /**
- * Real-Time Macro & Financial News Impact Screen (100% Spanish):
- * - Separates WHAT HAPPENED TODAY vs WHAT COMES TOMORROW (Agenda Económica).
- * - Explains in plain Spanish WHAT each event means (interest rates, FED, BanRep, CPI, Wall Street, Crypto),
- *   WHY it drives volatility, and shows clickable chips for EVERY affected stock, currency, gold, or crypto.
+ * Live Hourly Financial News Timeline & Impact Engine (100% Spanish):
+ * - Bold Obsidian Navy live accumulating "Resumen del Día" updating with real timestamped events (zero filler).
+ * - Grouped chronologically under "Hoy / Ayer / Esta semana" with crisp left-column exact COT hour (HH:mm) + date.
+ * - Includes Materias Primas, Índices, Tasas/Macro, Cripto, Divisas, Acciones, and Mi País filters.
+ * - Explains WHAT each headline means, WHAT is expected, WHY it drives volatility, and provides clickable asset chips.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,7 +104,7 @@ fun NoticiasTendenciasScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf(NewsMarketFilter.TODOS) }
-    var viewTab by remember { mutableStateOf(0) } // 0 = Motor de noticias HOY/MAÑANA, 1 = Qué hizo cada activo
+    var viewTab by remember { mutableStateOf(0) } // 0 = Línea de tiempo en vivo, 1 = Pulso por activo
     val countryProfile = remember(state.countryCode) { CountryProjectEngine.profileFor(state.countryCode) }
 
     val report = remember(state.macroSnapshot, state.liveM5BySymbol) {
@@ -113,32 +128,29 @@ fun NoticiasTendenciasScreen(
         return kwMatch || symMatch || (countryProfile.code == "CO" && item.marketGroup == "Colombia / LatAm")
     }
 
-    val prioritizedNews = remember(report.dedicatedNews, countryProfile.code) {
-        report.dedicatedNews.sortedWith(
-            compareBy<DedicatedInstrumentNewsItem> {
-                when (it.horizonTag) {
-                    "HOY" -> 0
-                    "MAÑANA / AGENDA" -> 1
-                    else -> 2
-                }
-            }.thenByDescending { it.marketGroup == "Macro / Tasas" }
-                .thenByDescending { matchesSelectedCountry(it) }
-        )
+    val chronologicalNews = remember(report.dedicatedNews) {
+        report.dedicatedNews.sortedByDescending { it.publishedEpochMs }
     }
 
-    val filteredNews = remember(prioritizedNews, selectedFilter, countryProfile.code) {
+    val filteredNews = remember(chronologicalNews, selectedFilter, countryProfile.code) {
         when (selectedFilter) {
-            NewsMarketFilter.TODOS -> prioritizedNews
-            NewsMarketFilter.HOY -> prioritizedNews.filter { it.horizonTag == "HOY" }
-            NewsMarketFilter.MANANA -> prioritizedNews.filter { it.horizonTag == "MAÑANA / AGENDA" }
-            NewsMarketFilter.TASAS -> prioritizedNews.filter {
+            NewsMarketFilter.TODOS -> chronologicalNews
+            NewsMarketFilter.HOY -> chronologicalNews.filter { it.horizonTag == "HOY" || it.dayBucketLabel.startsWith("Hoy") }
+            NewsMarketFilter.MANANA -> chronologicalNews.filter { it.horizonTag == "MAÑANA / AGENDA" }
+            NewsMarketFilter.MATERIAS -> chronologicalNews.filter { it.marketGroup == "Materias Primas" }
+            NewsMarketFilter.INDICES -> chronologicalNews.filter { it.marketGroup == "Índices" }
+            NewsMarketFilter.TASAS -> chronologicalNews.filter {
                 it.marketGroup == "Macro / Tasas" || it.marketGroup == "Macro Global"
             }
-            NewsMarketFilter.PAIS -> prioritizedNews.filter(::matchesSelectedCountry)
-            NewsMarketFilter.ACCIONES -> prioritizedNews.filter { it.marketGroup == "Acciones CFD" }
-            NewsMarketFilter.CRIPTO -> prioritizedNews.filter { it.marketGroup == "Cripto" }
-            NewsMarketFilter.DIVISAS -> prioritizedNews.filter { it.marketGroup == "Divisas" }
+            NewsMarketFilter.PAIS -> chronologicalNews.filter(::matchesSelectedCountry)
+            NewsMarketFilter.ACCIONES -> chronologicalNews.filter { it.marketGroup == "Acciones CFD" }
+            NewsMarketFilter.CRIPTO -> chronologicalNews.filter { it.marketGroup == "Cripto" }
+            NewsMarketFilter.DIVISAS -> chronologicalNews.filter { it.marketGroup == "Divisas" }
         }
+    }
+
+    val groupedByDay = remember(filteredNews) {
+        filteredNews.groupBy { it.dayBucketLabel }
     }
 
     val filteredBulletins = remember(report.liveAssetBulletins, selectedFilter, countryProfile.code) {
@@ -147,7 +159,8 @@ fun NoticiasTendenciasScreen(
                 b.symbol.equals(countryProfile.fxPair, ignoreCase = true)
         }
         when (selectedFilter) {
-            NewsMarketFilter.TODOS, NewsMarketFilter.HOY, NewsMarketFilter.MANANA, NewsMarketFilter.TASAS -> prioritized
+            NewsMarketFilter.TODOS, NewsMarketFilter.HOY, NewsMarketFilter.MANANA,
+            NewsMarketFilter.TASAS, NewsMarketFilter.MATERIAS, NewsMarketFilter.INDICES -> prioritized
             NewsMarketFilter.PAIS -> prioritized.filter { b ->
                 countryProfile.trackedSymbols.any { it.equals(b.symbol, ignoreCase = true) } ||
                     b.symbol.equals(countryProfile.fxPair, ignoreCase = true) ||
@@ -168,72 +181,86 @@ fun NoticiasTendenciasScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("noticias_tendencias_lazy_column"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header
+        // Bold Command Header
         item {
-            Row(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                color = CommandNavyDark,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.45f))
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier.testTag("btn_back_noticias")
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver")
-                    }
-                    Column {
-                        Text(
-                            text = "Motor de Noticias en Vivo",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text(
-                            text = "Qué pasó HOY · Qué viene MAÑANA · Qué activos toca",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onRefreshNews,
-                    enabled = !state.isRefreshingMacro,
-                    modifier = Modifier.testTag("btn_refresh_noticias")
-                ) {
-                    if (state.isRefreshingMacro) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Actualizar noticias en vivo",
-                            tint = MaterialTheme.colorScheme.primary
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Volver",
+                            tint = Color.White
                         )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Noticias en Vivo",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Resumen acumulado del día · Hora exacta (COT)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CommandGoldAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefreshNews,
+                        enabled = !state.isRefreshingMacro,
+                        modifier = Modifier.testTag("btn_refresh_noticias")
+                    ) {
+                        if (state.isRefreshingMacro) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = CommandGoldAccent
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Actualizar noticias en vivo",
+                                tint = CommandGoldAccent
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // HOY & MAÑANA Macro Briefing Hero Card
+        // Dynamic Accumulating "Resumen del Día" Card (updates with actual breaking items, never stale filler)
         item {
             val (bg, fg) = biasColors(report.overallBias)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("weekly_outlook_card"),
-                color = bg.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(22.dp),
-                border = BorderStroke(1.dp, fg.copy(alpha = 0.35f))
+                color = CommandNavySurface,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, CommandNavyBorder)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -243,19 +270,21 @@ fun NoticiasTendenciasScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Public,
                                 contentDescription = null,
-                                tint = fg,
-                                modifier = Modifier.size(22.dp)
+                                tint = CommandGoldAccent,
+                                modifier = Modifier.size(19.dp)
                             )
                             Text(
-                                text = "Resumen HOY y Agenda de MAÑANA",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = fg
+                                text = "RESUMEN DEL DÍA EN VIVO",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                color = CommandGoldAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         SemanticPill(
@@ -265,88 +294,61 @@ fun NoticiasTendenciasScreen(
                         )
                     }
 
-                    Text(
-                        text = report.overallHeadline,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    // Dynamic accumulating bullets built directly from today's real breaking headlines
+                    val liveSummaryHeadlines = (todayItems + chronologicalNews).distinctBy { it.id }.take(4)
+                    if (liveSummaryHeadlines.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            liveSummaryHeadlines.forEach { h ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { h.impactedSymbol?.let(onOpenAsset) },
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = h.timeShortCot.ifBlank { "HOY" },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                        color = CommandGoldAccent,
+                                        modifier = Modifier.width(42.dp)
+                                    )
+                                    Text(
+                                        text = h.title,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = Color.White,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Pulsa el ícono de actualizar arriba para descargar los titulares más recientes de hoy (tasas, materias primas, índices, cripto y divisas).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
 
-                    Text(
-                        text = report.nextWeekExpectationSpanish,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    // Today vs Tomorrow quick briefing chips
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         SemanticPill(
-                            text = "HOY: ${todayItems.size} catalizadores",
-                            containerColor = CrimsonContainer.copy(alpha = 0.85f),
-                            contentColor = CrimsonOnContainer
+                            text = "Hoy: ${todayItems.size}",
+                            containerColor = EmeraldPrimary.copy(alpha = 0.25f),
+                            contentColor = Color.White
                         )
                         SemanticPill(
-                            text = "MAÑANA / AGENDA: ${tomorrowItems.size} eventos",
-                            containerColor = CyanContainer.copy(alpha = 0.85f),
-                            contentColor = CyanOnContainer
+                            text = "Mañana / Agenda: ${tomorrowItems.size}",
+                            containerColor = CommandGoldAccent.copy(alpha = 0.22f),
+                            contentColor = CommandGoldAccent
                         )
                         SemanticPill(
-                            text = "Total activos: ${report.dedicatedNews.size}",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    val topToday = todayItems.firstOrNull() ?: report.dedicatedNews.firstOrNull()
-                    if (topToday != null && topToday.whatItMeansEs.isNotBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, fg.copy(alpha = 0.28f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = "Foco principal (${topToday.horizonTag}): ${topToday.title}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Qué implica: ${topToday.whatItMeansEs}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = fg.copy(alpha = 0.2f))
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "• ${report.stocksSummary}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "• ${report.cryptoSummary}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "• ${report.fxSummary}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "• ${countryProfile.flag} Proyecto País (${countryProfile.nameEs}): ${countryProfile.fxPair} y ETF ${countryProfile.primaryEtf} · ${report.colombiaSummary}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = "Guardadas: ${chronologicalNews.size}",
+                            containerColor = CommandNavyDark,
+                            contentColor = Color.White
                         )
                     }
 
@@ -357,20 +359,22 @@ fun NoticiasTendenciasScreen(
                         Icon(
                             imageVector = Icons.Rounded.Schedule,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Prioridad país: ${countryProfile.flag} ${countryProfile.nameEs} · Lectura en vivo: $lastUpdatedCot",
+                            text = "${countryProfile.flag} ${countryProfile.nameEs} · Corte: $lastUpdatedCot",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        // View Switcher (Motor de Noticias vs Qué hizo cada activo)
+        // View Switcher (Línea de Tiempo vs Pulso por Activo)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -379,7 +383,13 @@ fun NoticiasTendenciasScreen(
                 FilterChip(
                     selected = viewTab == 0,
                     onClick = { viewTab = 0 },
-                    label = { Text("Noticias e impacto (${report.dedicatedNews.size})") },
+                    label = {
+                        Text(
+                            text = "Noticias (${chronologicalNews.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("tab_noticias_feed")
@@ -387,7 +397,13 @@ fun NoticiasTendenciasScreen(
                 FilterChip(
                     selected = viewTab == 1,
                     onClick = { viewTab = 1 },
-                    label = { Text("Pulso por activo (${report.liveAssetBulletins.size})") },
+                    label = {
+                        Text(
+                            text = "Pulso activos (${report.liveAssetBulletins.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("tab_noticias_activos")
@@ -395,7 +411,7 @@ fun NoticiasTendenciasScreen(
             }
         }
 
-        // Market / Time Horizon filter row
+        // Sector & Horizon Filter Strip (Materias Primas, Índices, Tasas, Cripto, Divisas, Acciones, Mi País)
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(NewsMarketFilter.entries) { filter ->
@@ -408,7 +424,7 @@ fun NoticiasTendenciasScreen(
                     FilterChip(
                         selected = selectedFilter == filter,
                         onClick = { selectedFilter = filter },
-                        label = { Text(chipText) },
+                        label = { Text(chipText, maxLines = 1) },
                         modifier = Modifier.testTag("news_filter_${filter.name.lowercase()}")
                     )
                 }
@@ -420,20 +436,21 @@ fun NoticiasTendenciasScreen(
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(18.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Sin noticias en este filtro en este corte",
+                                text = "Sin titulares en este filtro en este corte",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
                                 text = state.macroSnapshot?.note?.takeIf { it.isNotBlank() }
-                                    ?: "Pulsa el botón de actualizar arriba para consultar los feeds de hoy (tasas de interés, FED, BanRep, IPC, acciones y cripto).",
+                                    ?: "Pulsa el botón de actualizar arriba para consultar los feeds en tiempo real.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -441,11 +458,34 @@ fun NoticiasTendenciasScreen(
                     }
                 }
             } else {
-                items(filteredNews, key = { it.id }) { news ->
-                    DedicatedNewsCard(
-                        item = news,
-                        onOpenAsset = onOpenAsset
-                    )
+                groupedByDay.forEach { (dayHeader, dayNewsList) ->
+                    item(key = "header_$dayHeader") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = dayHeader,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "${dayNewsList.size} noticias",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    items(dayNewsList, key = { it.id }) { news ->
+                        TimelineNewsCard(
+                            item = news,
+                            onOpenAsset = onOpenAsset
+                        )
+                    }
                 }
             }
         } else {
@@ -453,8 +493,9 @@ fun NoticiasTendenciasScreen(
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(18.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Text(
                             text = "Esperando el próximo corte en vivo del Radar para resumir qué subió, qué cayó y qué tocó piso o techo en cada instrumento.",
@@ -476,199 +517,218 @@ fun NoticiasTendenciasScreen(
     }
 }
 
+/**
+ * Clean Hourly Timeline News Row/Card modeled after institutional live news feeds:
+ * - Left column: Exact COT Hour (e.g. 11:00) + directional indicator bar
+ * - Right column: Bold headline + market/bias badges + expandable "Qué significa / Volatilidad / Activos"
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DedicatedNewsCard(
+private fun TimelineNewsCard(
     item: DedicatedInstrumentNewsItem,
     onOpenAsset: (String) -> Unit
 ) {
+    var expanded by remember(item.id) { mutableStateOf(false) }
     val (bg, fg) = biasColors(item.expectedBias)
-    val (horizonBg, horizonFg) = when (item.horizonTag) {
-        "HOY" -> CrimsonContainer to CrimsonOnContainer
-        "MAÑANA / AGENDA" -> CyanContainer to CyanOnContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+    val accentBarColor = when (item.expectedBias) {
+        NewsImpactBias.ALZA -> EmeraldPrimary
+        NewsImpactBias.BAJA -> CrimsonBlocked
+        NewsImpactBias.VOLATILIDAD -> CommandGoldAccent
+        NewsImpactBias.TRANQUILO -> MaterialTheme.colorScheme.primary
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .then(
-                if (item.impactedSymbol != null) {
-                    Modifier.clickable { onOpenAsset(item.impactedSymbol) }
-                } else Modifier
-            ),
+            .clickable { expanded = !expanded },
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SemanticPill(
-                    text = item.horizonTag,
-                    containerColor = horizonBg,
-                    contentColor = horizonFg
-                )
-                SemanticPill(
-                    text = item.expectedBias.label,
-                    containerColor = bg,
-                    contentColor = fg
-                )
-                SemanticPill(
-                    text = item.marketGroup,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-
             Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Newspaper,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(18.dp)
-                )
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // Plain-Spanish explanation of WHAT IT MEANS
-            if (item.whatItMeansEs.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
+                // Crisp Left Hour Column (matches Screenshot 2 hourly feed readability)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.width(50.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "¿Qué significa esta noticia?",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = item.whatItMeansEs,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-
-            // Explicit Volatility Impact Box
-            if (item.volatilityImpactEs.isNotBlank()) {
-                Surface(
-                    color = AmberContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = null,
-                            tint = AmberOnContainer,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(15.dp)
-                        )
-                        Text(
-                            text = item.volatilityImpactEs,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = AmberOnContainer
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = item.plainImpactNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            // Exact list of affected instruments (clickable chips -> jump to live curve)
-            if (item.affectedSymbols.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Activos e instrumentos que toca (toca para abrir curva):",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = item.timeShortCot.ifBlank { "--:--" },
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
                     )
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .heightIn(min = 3.dp)
+                            .background(accentBarColor, RoundedCornerShape(2.dp))
+                    )
+                    Text(
+                        text = if (item.horizonTag == "MAÑANA / AGENDA") "AGENDA" else "COT",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+
+                // Right Headline + Badges Column
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        item.affectedSymbols.forEach { sym ->
-                            AssistChip(
-                                onClick = { onOpenAsset(sym) },
-                                label = {
-                                    Text(
-                                        text = sym,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ShowChart,
-                                        contentDescription = "Ver curva de $sym",
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
+                        SemanticPill(
+                            text = item.expectedBias.label,
+                            containerColor = bg,
+                            contentColor = fg
+                        )
+                        SemanticPill(
+                            text = item.marketGroup,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = item.publishedCot,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (expanded) "Ocultar impacto" else "Ver impacto",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (expanded) "Ocultar detalle" else "Ver detalle",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${item.source} · ${item.publishedCot}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (item.impactedSymbol != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ShowChart,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Ver curva",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary
+            // Always show impacted symbols strip for 1-tap access
+            if (item.affectedSymbols.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    item.affectedSymbols.take(if (expanded) 10 else 4).forEach { sym ->
+                        AssistChip(
+                            onClick = { onOpenAsset(sym) },
+                            label = {
+                                Text(
+                                    text = sym,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ShowChart,
+                                    contentDescription = "Ver curva de $sym",
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         )
                     }
                 }
+            }
+
+            if (expanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                if (item.whatItMeansEs.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "¿Qué significa esta noticia?",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = item.whatItMeansEs,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                if (item.volatilityImpactEs.isNotBlank()) {
+                    Surface(
+                        color = AmberContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = null,
+                                tint = AmberOnContainer,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(15.dp)
+                            )
+                            Text(
+                                text = item.volatilityImpactEs,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = AmberOnContainer
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Fuente: ${item.source} · ${item.plainImpactNote}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -686,9 +746,9 @@ private fun AssetEventBulletinCard(
             .heightIn(min = 64.dp)
             .clickable(onClick = onOpenAsset),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.25f))
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.28f))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -702,7 +762,10 @@ private fun AssetEventBulletinCard(
                 Text(
                     text = bulletin.instrumentName,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 SemanticPill(
                     text = bulletin.badge,
@@ -735,7 +798,7 @@ private fun AssetEventBulletinCard(
                 }
             }
             Text(
-                text = "${bulletin.marketGroup} · Toca para abrir gráfica con EMA/VWAP en vivo →",
+                text = "${bulletin.marketGroup} · Toca para abrir gráfica en vivo →",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary
             )

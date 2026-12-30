@@ -59,11 +59,37 @@ fun SignalDetailCard(
     }
     val cardContext = androidx.compose.ui.platform.LocalContext.current
     var showExpandedChart by remember { mutableStateOf(false) }
+    var showExpandedOutcomeCurve by remember { mutableStateOf(false) }
 
     val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
     val takeProfitRef = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
     val lifecycle = remember(folio.signalId, folio.outcomeLight, folio.isActive, verifiedRecord?.verdict, nowMillis / 10_000L) {
         SignalLifecycleEvaluator.evaluate(folio, verifiedRecord, nowMillis)
+    }
+    val isClosedOutcome = lifecycle.stage == SignalLifecycleStage.CERRADA_GANADORA ||
+        lifecycle.stage == SignalLifecycleStage.CERRADA_PERDEDORA
+    val isClosedWinner = lifecycle.stage == SignalLifecycleStage.CERRADA_GANADORA
+
+    if (showExpandedOutcomeCurve && isClosedOutcome) {
+        ExpandableVisualDialog(
+            title = "${if (isClosedWinner) "Ganadora" else "Perdedora"} · $displayTitle",
+            subtitle = "Recorrido desde el punto de aviso hasta el cierre (${folio.cotDisplayTime})",
+            onDismiss = { showExpandedOutcomeCurve = false },
+            onOpenTradingView = {
+                showExpandedOutcomeCurve = false
+                TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol, brokerName)
+            },
+            enableInternalZoom = false
+        ) {
+            ClosedSignalOutcomeCurveCard(
+                folio = folio,
+                bars = chartBars,
+                isWinner = isClosedWinner,
+                outcomeSummary = folio.outcomeDetail.ifBlank { lifecycle.statusExplanation },
+                onExpand = null,
+                chartHeightDp = 330
+            )
+        }
     }
 
     if (showExpandedChart) {
@@ -254,6 +280,19 @@ fun SignalDetailCard(
                 folio.lateRecoveryNote?.let {
                     DetailRow("Nota de trazabilidad", it)
                 }
+            }
+
+            // Bottom Conclusion Outcome Curve with highlighted GREEN (won) or RED (lost) box for closed alerts
+            if (isClosedOutcome && chartBars.size >= 2) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ClosedSignalOutcomeCurveCard(
+                    folio = folio,
+                    bars = chartBars,
+                    isWinner = isClosedWinner,
+                    outcomeSummary = folio.outcomeDetail.ifBlank { lifecycle.statusExplanation },
+                    onExpand = { showExpandedOutcomeCurve = true },
+                    chartHeightDp = 195
+                )
             }
         }
     }

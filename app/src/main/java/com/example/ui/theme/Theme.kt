@@ -10,11 +10,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Temas visuales globales de Scalping Mochila basados en el Escudo del León Mochilero:
- * - Default ("Escudo Claro"): Blanco hielo (#F8FAFC), tarjetas blanco puro (#FFFFFF),
- *   azul cerúleo (#4A90B8), verde jade (#3FA37C), ámbar dorado (#E5A93C) y azul pizarra (#263A4D).
- * - Cero colores neón, cero fluorescentes, cero tonos café claros.
- * - Mantiene los IDs existentes para compatibilidad 100% con Firestore y preferencias guardadas.
+ * Temas visuales globales de Scalping Mochila (Escudo León Fuerza):
+ * - Default ("Escudo Fuerza"): Combina encabezados oscuros en Obsidiana Naval (#0A192C)
+ *   con tarjetas claras de máximo contraste (#FFFFFF sobre #F2F6FA), azul cobalto (#1B5E9E),
+ *   esmeralda firme (#0F8A5F) y oro metálico (#D99216).
+ * - Mantiene los IDs existentes para 100% compatibilidad con Firestore y preferencias guardadas.
  */
 enum class AppThemeStyle(
     val id: String,
@@ -28,52 +28,52 @@ enum class AppThemeStyle(
 ) {
     OBSIDIANA_PRO(
         id = "OBSIDIANA_PRO",
-        label = "Escudo Claro",
-        subtitle = "Blanco hielo, azul cerúleo, verde jade y ámbar dorado",
-        previewPrimary = Color(0xFF4A90B8),
-        previewBg = Color(0xFFF8FAFC),
-        heroGradientStart = Color(0xFFFFFFFF),
-        heroGradientEnd = Color(0xFFF1F6FA),
+        label = "Escudo Fuerza (Claro + Oscuro)",
+        subtitle = "Obsidiana naval en comandos, tarjetas blancas nítidas, oro y esmeralda",
+        previewPrimary = Color(0xFF0A192C),
+        previewBg = Color(0xFFF2F6FA),
+        heroGradientStart = Color(0xFF0A192C),
+        heroGradientEnd = Color(0xFF1A3554),
         isDark = false
     ),
     BOSQUE_MENTA(
         id = "BOSQUE_MENTA",
-        label = "Jade Limpio",
-        subtitle = "Claro minimalista con acento verde jade",
-        previewPrimary = Color(0xFF3FA37C),
-        previewBg = Color(0xFFF6FAF8),
-        heroGradientStart = Color(0xFFFFFFFF),
-        heroGradientEnd = Color(0xFFEAF5F0),
+        label = "Esmeralda Acero",
+        subtitle = "Alto contraste con acento esmeralda y pizarra oscura",
+        previewPrimary = Color(0xFF0F8A5F),
+        previewBg = Color(0xFFF1F8F5),
+        heroGradientStart = Color(0xFF0D2820),
+        heroGradientEnd = Color(0xFF134535),
         isDark = false
     ),
     PASTEL_DIA(
         id = "PASTEL_DIA",
-        label = "Brisa Cerúlea",
-        subtitle = "Azul pizarra suave y blanco puro",
-        previewPrimary = Color(0xFF3B7DA6),
-        previewBg = Color(0xFFF4F8FC),
-        heroGradientStart = Color(0xFFFFFFFF),
-        heroGradientEnd = Color(0xFFE7F2F8),
+        label = "Cobalto Ejecutivo",
+        subtitle = "Azul cobalto intenso y blanco nítido de precisión",
+        previewPrimary = Color(0xFF1B5E9E),
+        previewBg = Color(0xFFF0F5FB),
+        heroGradientStart = Color(0xFF0D2542),
+        heroGradientEnd = Color(0xFF1B4B80),
         isDark = false
     ),
     ARENA_CALIDA(
         id = "ARENA_CALIDA",
-        label = "Ámbar Perla",
-        subtitle = "Blanco hielo con acento ámbar dorado",
-        previewPrimary = Color(0xFFD6982E),
-        previewBg = Color(0xFFFAFBFD),
-        heroGradientStart = Color(0xFFFFFFFF),
-        heroGradientEnd = Color(0xFFFDF5E4),
+        label = "Oro Obsidiana",
+        subtitle = "Contraste claro con acentos de oro metálico del león",
+        previewPrimary = Color(0xFFD99216),
+        previewBg = Color(0xFFF7F8FA),
+        heroGradientStart = Color(0xFF1A2230),
+        heroGradientEnd = Color(0xFF2D3A4F),
         isDark = false
     ),
     NOCHE_SUAVE(
         id = "NOCHE_SUAVE",
-        label = "Pizarra Nocturna",
-        subtitle = "Oscuro suave sin neón para lectura nocturna",
-        previewPrimary = Color(0xFF5CA5CC),
-        previewBg = Color(0xFF16222E),
-        heroGradientStart = Color(0xFF1F2E3D),
-        heroGradientEnd = Color(0xFF263A4D),
+        label = "Obsidiana Nocturna",
+        subtitle = "Modo oscuro profundo de alto impacto con oro y esmeralda",
+        previewPrimary = Color(0xFF38BDF8),
+        previewBg = Color(0xFF0A1624),
+        heroGradientStart = Color(0xFF0D1E32),
+        heroGradientEnd = Color(0xFF1A3350),
         isDark = true
     );
 
@@ -83,175 +83,171 @@ enum class AppThemeStyle(
     }
 }
 
-/**
- * Paleta Maestra del Escudo del León Mochilero:
- * Fondo #F8FAFC · Tarjetas #FFFFFF · Primario #4A90B8 · Alcista #3FA37C · Ámbar #E5A93C · Texto #263A4D · Bajista #D96B6B
- */
-private val EscudoClaroColorScheme = lightColorScheme(
-    primary = Color(0xFF4A90B8),             // Azul cerúleo
+private val EscudoFuerzaColorScheme = lightColorScheme(
+    primary = Color(0xFF1B5E9E),             // Azul cobalto firme
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE7F2F8),    // Cerúleo muy suave
-    onPrimaryContainer = Color(0xFF23526E),
-    secondary = Color(0xFF3FA37C),           // Verde jade alcista
+    primaryContainer = Color(0xFFDCECF9),
+    onPrimaryContainer = Color(0xFF0D3559),
+    secondary = Color(0xFF0F8A5F),           // Verde esmeralda alcista
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2F4EC),
-    onSecondaryContainer = Color(0xFF1D6247),
-    tertiary = Color(0xFFE5A93C),            // Ámbar dorado
-    onTertiary = Color(0xFF263A4D),
-    tertiaryContainer = Color(0xFFFDF3DC),
-    onTertiaryContainer = Color(0xFF8C600C),
-    error = Color(0xFFD96B6B),               // Coral suave apagado
+    secondaryContainer = Color(0xFFD8F3E8),
+    onSecondaryContainer = Color(0xFF094E35),
+    tertiary = Color(0xFFD99216),            // Oro metálico del león
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFEF0CF),
+    onTertiaryContainer = Color(0xFF704804),
+    error = Color(0xFFC83232),               // Rojo señal firme
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFCECEC),
-    onErrorContainer = Color(0xFF913333),
-    background = Color(0xFFF8FAFC),          // Blanco hielo suave
-    onBackground = Color(0xFF263A4D),        // Azul pizarra profundo
+    errorContainer = Color(0xFFFCE2E2),
+    onErrorContainer = Color(0xFF7D1616),
+    background = Color(0xFFF2F6FA),          // Lienzo hielo fresco
+    onBackground = Color(0xFF0F1E2E),        // Tinta naval profunda
     surface = Color(0xFFFFFFFF),             // Tarjetas blanco puro
-    onSurface = Color(0xFF263A4D),
-    surfaceVariant = Color(0xFFF1F5F9),
-    onSurfaceVariant = Color(0xFF53697D),
+    onSurface = Color(0xFF0F1E2E),
+    surfaceVariant = Color(0xFFE8EFF6),
+    onSurfaceVariant = Color(0xFF3E546B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF8FAFC),
+    surfaceContainerLow = Color(0xFFF6F9FC),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFF1F5F9),
-    surfaceContainerHighest = Color(0xFFE6EEF5),
-    outline = Color(0xFFCBD8E4),
-    outlineVariant = Color(0xFFE2E8F0)
+    surfaceContainerHigh = Color(0xFFE8EFF6),
+    surfaceContainerHighest = Color(0xFFDCE6F1),
+    outline = Color(0xFFB5C7D9),
+    outlineVariant = Color(0xFFCFDCE8)
 )
 
-private val JadeLimpioColorScheme = lightColorScheme(
-    primary = Color(0xFF3FA37C),
+private val EsmeraldaAceroColorScheme = lightColorScheme(
+    primary = Color(0xFF0F8A5F),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE2F4EC),
-    onPrimaryContainer = Color(0xFF1D6247),
-    secondary = Color(0xFF4A90B8),
+    primaryContainer = Color(0xFFD8F3E8),
+    onPrimaryContainer = Color(0xFF094E35),
+    secondary = Color(0xFF1B5E9E),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE7F2F8),
-    onSecondaryContainer = Color(0xFF23526E),
-    tertiary = Color(0xFFE5A93C),
-    onTertiary = Color(0xFF263A4D),
-    tertiaryContainer = Color(0xFFFDF3DC),
-    onTertiaryContainer = Color(0xFF8C600C),
-    error = Color(0xFFD96B6B),
+    secondaryContainer = Color(0xFFDCECF9),
+    onSecondaryContainer = Color(0xFF0D3559),
+    tertiary = Color(0xFFD99216),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFEF0CF),
+    onTertiaryContainer = Color(0xFF704804),
+    error = Color(0xFFC83232),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFCECEC),
-    onErrorContainer = Color(0xFF913333),
-    background = Color(0xFFF6FAF8),
-    onBackground = Color(0xFF263A4D),
+    errorContainer = Color(0xFFFCE2E2),
+    onErrorContainer = Color(0xFF7D1616),
+    background = Color(0xFFF1F8F5),
+    onBackground = Color(0xFF0F1E2E),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF263A4D),
-    surfaceVariant = Color(0xFFEDF5F1),
-    onSurfaceVariant = Color(0xFF506962),
+    onSurface = Color(0xFF0F1E2E),
+    surfaceVariant = Color(0xFFE5F2EC),
+    onSurfaceVariant = Color(0xFF3A554C),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF6FAF8),
+    surfaceContainerLow = Color(0xFFF5FAF8),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFEDF5F1),
-    surfaceContainerHighest = Color(0xFFE0EFE8),
-    outline = Color(0xFFC8DDD4),
-    outlineVariant = Color(0xFFDFECE6)
+    surfaceContainerHigh = Color(0xFFE5F2EC),
+    surfaceContainerHighest = Color(0xFFD6EAE1),
+    outline = Color(0xFFB2CFC2),
+    outlineVariant = Color(0xFFCCE2D8)
 )
 
-private val BrisaCeruleaColorScheme = lightColorScheme(
-    primary = Color(0xFF3B7DA6),
+private val CobaltoEjecutivoColorScheme = lightColorScheme(
+    primary = Color(0xFF164E8A),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFE2EFF7),
-    onPrimaryContainer = Color(0xFF1E4963),
-    secondary = Color(0xFF3FA37C),
+    primaryContainer = Color(0xFFD6E7FA),
+    onPrimaryContainer = Color(0xFF0A2A4D),
+    secondary = Color(0xFF0F8A5F),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2F4EC),
-    onSecondaryContainer = Color(0xFF1D6247),
-    tertiary = Color(0xFFE5A93C),
-    onTertiary = Color(0xFF263A4D),
-    tertiaryContainer = Color(0xFFFDF3DC),
-    onTertiaryContainer = Color(0xFF8C600C),
-    error = Color(0xFFD96B6B),
+    secondaryContainer = Color(0xFFD8F3E8),
+    onSecondaryContainer = Color(0xFF094E35),
+    tertiary = Color(0xFFD99216),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFEF0CF),
+    onTertiaryContainer = Color(0xFF704804),
+    error = Color(0xFFC83232),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFCECEC),
-    onErrorContainer = Color(0xFF913333),
-    background = Color(0xFFF4F8FC),
-    onBackground = Color(0xFF263A4D),
+    errorContainer = Color(0xFFFCE2E2),
+    onErrorContainer = Color(0xFF7D1616),
+    background = Color(0xFFF0F5FB),
+    onBackground = Color(0xFF0F1E2E),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF263A4D),
-    surfaceVariant = Color(0xFFEBF2F8),
-    onSurfaceVariant = Color(0xFF53697D),
+    onSurface = Color(0xFF0F1E2E),
+    surfaceVariant = Color(0xFFE4EEF8),
+    onSurfaceVariant = Color(0xFF3D526B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F8FC),
+    surfaceContainerLow = Color(0xFFF5F9FD),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFEBF2F8),
-    surfaceContainerHighest = Color(0xFFDFEAF3),
-    outline = Color(0xFFC6D6E4),
-    outlineVariant = Color(0xFFDCE7F1)
+    surfaceContainerHigh = Color(0xFFE4EEF8),
+    surfaceContainerHighest = Color(0xFFD5E4F4),
+    outline = Color(0xFFB4C8DE),
+    outlineVariant = Color(0xFFCDDCEC)
 )
 
-private val AmbarPerlaColorScheme = lightColorScheme(
-    primary = Color(0xFF4A90B8),
+private val OroObsidianaColorScheme = lightColorScheme(
+    primary = Color(0xFF0F2B47),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFDF3DC),
-    onPrimaryContainer = Color(0xFF8C600C),
-    secondary = Color(0xFF3FA37C),
+    primaryContainer = Color(0xFFFEF0CF),
+    onPrimaryContainer = Color(0xFF704804),
+    secondary = Color(0xFF0F8A5F),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE2F4EC),
-    onSecondaryContainer = Color(0xFF1D6247),
-    tertiary = Color(0xFFE5A93C),
-    onTertiary = Color(0xFF263A4D),
-    tertiaryContainer = Color(0xFFFDF3DC),
-    onTertiaryContainer = Color(0xFF8C600C),
-    error = Color(0xFFD96B6B),
+    secondaryContainer = Color(0xFFD8F3E8),
+    onSecondaryContainer = Color(0xFF094E35),
+    tertiary = Color(0xFFD99216),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFEF0CF),
+    onTertiaryContainer = Color(0xFF704804),
+    error = Color(0xFFC83232),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFCECEC),
-    onErrorContainer = Color(0xFF913333),
-    background = Color(0xFFFAFBFD),
-    onBackground = Color(0xFF263A4D),
+    errorContainer = Color(0xFFFCE2E2),
+    onErrorContainer = Color(0xFF7D1616),
+    background = Color(0xFFF5F7FA),
+    onBackground = Color(0xFF0F1E2E),
     surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF263A4D),
-    surfaceVariant = Color(0xFFF3F6F9),
-    onSurfaceVariant = Color(0xFF53697D),
+    onSurface = Color(0xFF0F1E2E),
+    surfaceVariant = Color(0xFFECEFF4),
+    onSurfaceVariant = Color(0xFF425466),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFBFD),
+    surfaceContainerLow = Color(0xFFF8F9FB),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFF3F6F9),
-    surfaceContainerHighest = Color(0xFFE9EEF3),
-    outline = Color(0xFFD3DCE5),
-    outlineVariant = Color(0xFFE5ECF2)
+    surfaceContainerHigh = Color(0xFFECEFF4),
+    surfaceContainerHighest = Color(0xFFDFE5EE),
+    outline = Color(0xFFBEC8D6),
+    outlineVariant = Color(0xFFD4DCE7)
 )
 
-private val PizarraNocturnaColorScheme = darkColorScheme(
-    primary = Color(0xFF5CA5CC),
-    onPrimary = Color(0xFF0E1B26),
-    primaryContainer = Color(0xFF223E52),
-    onPrimaryContainer = Color(0xFFD5ECF8),
-    secondary = Color(0xFF4AB58B),
-    onSecondary = Color(0xFF0B2118),
-    secondaryContainer = Color(0xFF1D4334),
-    onSecondaryContainer = Color(0xFFCDEEE0),
-    tertiary = Color(0xFFE8B24B),
-    onTertiary = Color(0xFF241904),
-    tertiaryContainer = Color(0xFF4A3712),
-    onTertiaryContainer = Color(0xFFFBE7BD),
-    error = Color(0xFFE07D7D),
-    onError = Color(0xFF2B1010),
-    errorContainer = Color(0xFF4D2323),
-    onErrorContainer = Color(0xFFFBD4D4),
-    background = Color(0xFF16222E),
-    onBackground = Color(0xFFF4F7FA),
-    surface = Color(0xFF1F2E3D),
-    onSurface = Color(0xFFF4F7FA),
-    surfaceVariant = Color(0xFF263A4D),
-    onSurfaceVariant = Color(0xFFB3C4D4),
-    surfaceContainerLowest = Color(0xFF111B24),
-    surfaceContainerLow = Color(0xFF1B2835),
-    surfaceContainer = Color(0xFF1F2E3D),
-    surfaceContainerHigh = Color(0xFF263A4D),
-    surfaceContainerHighest = Color(0xFF2F465C),
-    outline = Color(0xFF3E566E),
-    outlineVariant = Color(0xFF2D4154)
+private val ObsidianaNocturnaColorScheme = darkColorScheme(
+    primary = Color(0xFF4EA8DE),
+    onPrimary = Color(0xFF061524),
+    primaryContainer = Color(0xFF163859),
+    onPrimaryContainer = Color(0xFFD6ECFC),
+    secondary = Color(0xFF2CC28C),
+    onSecondary = Color(0xFF052116),
+    secondaryContainer = Color(0xFF0E4532),
+    onSecondaryContainer = Color(0xFFC5F5E2),
+    tertiary = Color(0xFFF0B429),
+    onTertiary = Color(0xFF291B00),
+    tertiaryContainer = Color(0xFF4D3608),
+    onTertiaryContainer = Color(0xFFFDE8B0),
+    error = Color(0xFFEF5A5A),
+    onError = Color(0xFF2E0808),
+    errorContainer = Color(0xFF5C1919),
+    onErrorContainer = Color(0xFFFCD6D6),
+    background = Color(0xFF0A1624),
+    onBackground = Color(0xFFF5F8FC),
+    surface = Color(0xFF122338),
+    onSurface = Color(0xFFF5F8FC),
+    surfaceVariant = Color(0xFF1A314C),
+    onSurfaceVariant = Color(0xFFB4C6D9),
+    surfaceContainerLowest = Color(0xFF07101B),
+    surfaceContainerLow = Color(0xFF0E1C2E),
+    surfaceContainer = Color(0xFF122338),
+    surfaceContainerHigh = Color(0xFF1A314C),
+    surfaceContainerHighest = Color(0xFF234061),
+    outline = Color(0xFF39597D),
+    outlineVariant = Color(0xFF26405E)
 )
 
 val ScalpingShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
@@ -260,11 +256,11 @@ fun ScalpingMochilaTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = when (themeStyle) {
-        AppThemeStyle.OBSIDIANA_PRO -> EscudoClaroColorScheme
-        AppThemeStyle.BOSQUE_MENTA -> JadeLimpioColorScheme
-        AppThemeStyle.PASTEL_DIA -> BrisaCeruleaColorScheme
-        AppThemeStyle.ARENA_CALIDA -> AmbarPerlaColorScheme
-        AppThemeStyle.NOCHE_SUAVE -> PizarraNocturnaColorScheme
+        AppThemeStyle.OBSIDIANA_PRO -> EscudoFuerzaColorScheme
+        AppThemeStyle.BOSQUE_MENTA -> EsmeraldaAceroColorScheme
+        AppThemeStyle.PASTEL_DIA -> CobaltoEjecutivoColorScheme
+        AppThemeStyle.ARENA_CALIDA -> OroObsidianaColorScheme
+        AppThemeStyle.NOCHE_SUAVE -> ObsidianaNocturnaColorScheme
     }
 
     MaterialTheme(

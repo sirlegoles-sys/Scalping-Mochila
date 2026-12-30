@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_launcher_lion_shield"
+        android:drawable="@drawable/img_fierce_lion_shield_v2_1798657537687"
         android:gravity="center" />
 </layer-list>

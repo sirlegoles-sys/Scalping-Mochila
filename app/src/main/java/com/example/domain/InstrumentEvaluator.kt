@@ -40,7 +40,7 @@ object InstrumentEvaluator {
         if (policy.basket == BasketBlock.TRAD_10) {
             missing.add("FALTA M5 FX/CFD REAL (solo ref. diaria BCE)")
         }
-        missing.add("FALTA SPREAD/COMISIÓN/MARGEN XTB")
+        missing.add("FALTA SPREAD/COMISIÓN/MARGEN DEL BRÓKER")
 
         if (policy.circuitBreakerOpen) {
             return InstrumentEvalReport(

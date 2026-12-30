@@ -81,7 +81,9 @@ import com.example.domain.VolatilityAnalyzer
 import com.example.domain.VolatilityPatternType
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.ExpandableVisualDialog
+import com.example.ui.components.InteractiveSmoothCurveChart
 import com.example.ui.components.SemanticPill
+import com.example.ui.components.SmoothCurveSeries
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberWarning
@@ -110,6 +112,14 @@ private enum class VolReportPeriod(val label: String, val days: Int) {
     MES("Mes", 30)
 }
 
+private enum class VolRollingWindow(val label: String, val limit: Int?) {
+    TODAS("Todas", null),
+    ULT_10("Últimas 10", 10),
+    ULT_15("Últimas 15", 15),
+    ULT_20("Últimas 20", 20),
+    ULT_50("Últimas 50", 50)
+}
+
 /**
  * Overhauled "Volatilidad del día" screen:
  * - Strict separation: Todos | Divisas | Acciones | Cripto (never mixing silently).
@@ -129,11 +139,11 @@ fun VolatilidadScreen(
     onOpenNews: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var mainTab by remember { mutableIntStateOf(0) } // 0 = Top 5 y Radar, 1 = Resultados y Gráficas
+    var mainTab by remember { mutableIntStateOf(0) } // 0 = Top 5, 1 = Todas, 2 = Resultados
     var assetFilter by remember { mutableStateOf(VolAssetFilter.TODOS) }
     var volSearchQuery by remember { mutableStateOf("") }
-    var showAllInstruments by remember { mutableStateOf(false) }
     var reportPeriod by remember { mutableStateOf(VolReportPeriod.MES) }
+    var rollingWindow by remember { mutableStateOf(VolRollingWindow.TODAS) }
     var expandEffChart by remember { mutableStateOf(false) }
     var expandMonthlyTopChart by remember { mutableStateOf(false) }
 
@@ -144,12 +154,15 @@ fun VolatilidadScreen(
     val top5 = remember(items, assetFilter) {
         VolatilityAnalyzer.selectTop5Viable(items, assetFilter.assetClass)
     }
-    val restOfList = remember(filteredAll, top5) {
-        val topSet = top5.map { it.symbol }.toSet()
-        filteredAll.filter { it.symbol !in topSet }
+    val rolledAllInstruments = remember(filteredAll, rollingWindow) {
+        val lim = rollingWindow.limit
+        if (lim == null) filteredAll else filteredAll.take(lim)
     }
 
-    val auditRecords = state.volatilityAudits
+    val auditRecords = remember(state.volatilityAudits, rollingWindow) {
+        val lim = rollingWindow.limit
+        if (lim == null) state.volatilityAudits else state.volatilityAudits.takeLast(lim)
+    }
     val effBuckets = remember(auditRecords, reportPeriod, assetFilter) {
         VolatilityAuditStore.buildBuckets(auditRecords, reportPeriod.days, assetFilter.assetClass)
     }
@@ -159,31 +172,27 @@ fun VolatilidadScreen(
 
     if (expandEffChart) {
         ExpandableVisualDialog(
-            title = "Efectividad de Volatilidad (${reportPeriod.label})",
-            subtitle = "Evaluación ciclo 7:00 PM → 5:30 PM siguiente · Filtro: ${assetFilter.label}",
+            title = "Efectividad de Volatilidad (${reportPeriod.label} · ${rollingWindow.label})",
+            subtitle = "Solo gráfica interactiva · Zoom y arrastre sobre las curvas · ${assetFilter.label}",
+            enableInternalZoom = false,
             onDismiss = { expandEffChart = false }
         ) {
-            VolatilityEffectivenessChartCard(
+            VolatilityEffectivenessCurveOnly(
                 buckets = effBuckets,
-                periodLabel = reportPeriod.label,
-                chartHeightDp = 260,
-                onExpand = null
+                chartHeightDp = 320
             )
         }
     }
     if (expandMonthlyTopChart) {
         ExpandableVisualDialog(
-            title = "Activos Más Volátiles del Mes",
-            subtitle = "Rango promedio diario · Filtro: ${assetFilter.label}",
+            title = "Activos Más Volátiles (${rollingWindow.label})",
+            subtitle = "Solo gráfica interactiva · Rango % vs % Acierto · ${assetFilter.label}",
+            enableInternalZoom = false,
             onDismiss = { expandMonthlyTopChart = false }
         ) {
-            MostVolatileMonthCard(
+            MostVolatileCurveOnly(
                 rows = mostVolatileMonth,
-                onExpand = null,
-                onOpenAsset = { sym ->
-                    expandMonthlyTopChart = false
-                    onOpenAsset(sym)
-                }
+                chartHeightDp = 320
             )
         }
     }
@@ -204,12 +213,16 @@ fun VolatilidadScreen(
                 Text(
                     text = "Volatilidad",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Bandas de oscilación · Top 5 viables · Auditoría 7PM→5:30PM",
+                    text = "Top 5 · Todas · Resultados auditados 7PM→5:30PM",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Button(
@@ -238,13 +251,19 @@ fun VolatilidadScreen(
             Tab(
                 selected = mainTab == 0,
                 onClick = { mainTab = 0 },
-                text = { Text("Top 5 y Patrones", maxLines = 1, fontWeight = if (mainTab == 0) FontWeight.Bold else FontWeight.Medium) },
+                text = { Text("Top 5", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (mainTab == 0) FontWeight.Bold else FontWeight.Medium) },
                 modifier = Modifier.testTag("tab_vol_radar")
             )
             Tab(
                 selected = mainTab == 1,
                 onClick = { mainTab = 1 },
-                text = { Text("Resultados y Gráficas", maxLines = 1, fontWeight = if (mainTab == 1) FontWeight.Bold else FontWeight.Medium) },
+                text = { Text("Todas (${filteredAll.size})", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (mainTab == 1) FontWeight.Bold else FontWeight.Medium) },
+                modifier = Modifier.testTag("tab_vol_all")
+            )
+            Tab(
+                selected = mainTab == 2,
+                onClick = { mainTab = 2 },
+                text = { Text("Resultados", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (mainTab == 2) FontWeight.Bold else FontWeight.Medium) },
                 modifier = Modifier.testTag("tab_vol_results")
             )
         }
@@ -405,49 +424,91 @@ fun VolatilidadScreen(
                     }
                 }
 
-                // Collapsible "Ver todos" toggle to prevent visual clutter
-                if (restOfList.isNotEmpty()) {
+                // Quick jump to "Todas" tab right below Top 5
+                if (filteredAll.size > top5.size) {
                     item {
                         OutlinedButton(
-                            onClick = { showAllInstruments = !showAllInstruments },
+                            onClick = { mainTab = 1 },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_toggle_all_volatility")
                         ) {
+                            Text("Ver todas las volatilidades (${filteredAll.size} instrumentos) →")
+                        }
+                    }
+                }
+            } else if (mainTab == 1) {
+                // =============================================================
+                // TAB 2: TODAS LAS VOLATILIDADES (con filtro Últimas 10/15/20/50/Todas)
+                // =============================================================
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = if (showAllInstruments) {
-                                    "Ocultar listado completo (${restOfList.size} adicionales)"
-                                } else {
-                                    "Ver todos los instrumentos (${restOfList.size} adicionales)"
-                                }
+                                text = "Todas las volatilidades (${rolledAllInstruments.size} de ${filteredAll.size})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                imageVector = if (showAllInstruments) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                contentDescription = null
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                VolRollingWindow.entries.forEach { rw ->
+                                    FilterChip(
+                                        selected = rollingWindow == rw,
+                                        onClick = { rollingWindow = rw },
+                                        label = { Text(rw.label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.testTag("vol_all_window_${rw.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (rolledAllInstruments.isEmpty()) {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = "Sin lecturas en ${assetFilter.label} aún. Pulsa actualizar arriba para escanear velas en vivo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
                             )
                         }
                     }
-
-                    if (showAllInstruments) {
-                        items(restOfList, key = { "all_${it.symbol}" }) { item ->
-                            val newsDrivers = remember(item.symbol, state.macroSnapshot) {
-                                MarketNewsTrendEngine.volatilityDriversForSymbol(item.symbol, state.macroSnapshot)
-                            }
-                            val liveBars = state.liveM5BySymbol[item.symbol].orEmpty()
-                            VolatilityInstrumentCard(
-                                item = item,
-                                rankBadge = null,
-                                bars = liveBars,
-                                newsDrivers = newsDrivers,
-                                onClick = { onOpenAsset(item.symbol) }
-                            )
+                } else {
+                    items(rolledAllInstruments, key = { "all_tab_${it.symbol}" }) { item ->
+                        val newsDrivers = remember(item.symbol, state.macroSnapshot) {
+                            MarketNewsTrendEngine.volatilityDriversForSymbol(item.symbol, state.macroSnapshot)
                         }
+                        val liveBars = state.liveM5BySymbol[item.symbol].orEmpty()
+                        val rankIdx = filteredAll.indexOf(item) + 1
+                        VolatilityInstrumentCard(
+                            item = item,
+                            rankBadge = "#$rankIdx",
+                            bars = liveBars,
+                            newsDrivers = newsDrivers,
+                            onClick = { onOpenAsset(item.symbol) }
+                        )
                     }
                 }
             } else {
                 // =============================================================
-                // TAB 2: RESULTADOS Y GRÁFICAS DE VOLATILIDAD (7PM -> 5:30PM)
+                // TAB 3: RESULTADOS Y GRÁFICAS DE VOLATILIDAD (7PM -> 5:30PM)
                 // =============================================================
                 item {
                     Surface(
@@ -470,13 +531,29 @@ fun VolatilidadScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 VolReportPeriod.entries.forEach { p ->
                                     FilterChip(
                                         selected = reportPeriod == p,
                                         onClick = { reportPeriod = p },
                                         label = { Text(p.label, style = MaterialTheme.typography.labelSmall) },
                                         modifier = Modifier.testTag("vol_period_${p.name.lowercase()}")
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                VolRollingWindow.entries.forEach { rw ->
+                                    FilterChip(
+                                        selected = rollingWindow == rw,
+                                        onClick = { rollingWindow = rw },
+                                        label = { Text(rw.label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.testTag("vol_res_window_${rw.name.lowercase()}")
                                     )
                                 }
                             }
@@ -487,8 +564,8 @@ fun VolatilidadScreen(
                 item {
                     VolatilityEffectivenessChartCard(
                         buckets = effBuckets,
-                        periodLabel = reportPeriod.label,
-                        chartHeightDp = 160,
+                        periodLabel = "${reportPeriod.label} · ${rollingWindow.label}",
+                        chartHeightDp = 190,
                         onExpand = { expandEffChart = true }
                     )
                 }
@@ -591,72 +668,81 @@ private fun VolatilityEffectivenessChartCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                val gridC = MaterialTheme.colorScheme.outlineVariant
-                val maxCount = buckets.maxOf { maxOf(it.fulfilledCount, it.missedCount) }.coerceAtLeast(1).toDouble()
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(chartHeightDp.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val padY = 14f
-                    val usableH = h - padY * 2f
-                    fun mapPctY(pct: Double) = padY + (1f - (pct.toFloat().coerceIn(0f, 100f) / 100f)) * usableH
-                    fun mapCntY(c: Int) = padY + (1f - (c.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)) * usableH
-
-                    drawLine(gridC.copy(alpha = 0.6f), Offset(0f, mapPctY(50.0)), Offset(w, mapPctY(50.0)), 1.2f)
-                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, padY), Offset(w, padY), 1f)
-                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
-
-                    val stepX = if (buckets.size > 1) w / (buckets.size - 1) else w / 2f
-                    val pctPath = Path()
-                    val winPath = Path()
-                    val lossPath = Path()
-                    val fillPath = Path()
-                    buckets.forEachIndexed { idx, b ->
-                        val x = if (buckets.size == 1) w / 2f else idx * stepX
-                        val yPct = mapPctY(b.hitRatePct)
-                        val yWin = mapCntY(b.fulfilledCount)
-                        val yLoss = mapCntY(b.missedCount)
-                        if (idx == 0) {
-                            pctPath.moveTo(x, yPct)
-                            winPath.moveTo(x, yWin)
-                            lossPath.moveTo(x, yLoss)
-                            fillPath.moveTo(x, h - padY)
-                            fillPath.lineTo(x, yPct)
-                        } else {
-                            pctPath.lineTo(x, yPct)
-                            winPath.lineTo(x, yWin)
-                            lossPath.lineTo(x, yLoss)
-                            fillPath.lineTo(x, yPct)
-                        }
-                    }
-                    if (buckets.size > 1) {
-                        fillPath.lineTo((buckets.size - 1) * stepX, h - padY)
-                        fillPath.close()
-                        drawPath(fillPath, Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.22f), Color.Transparent)))
-                        drawPath(winPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-                        drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 3.0f, cap = StrokeCap.Round))
-                        drawPath(pctPath, CyanLab, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
-                    }
-                    buckets.forEachIndexed { idx, b ->
-                        val x = if (buckets.size == 1) w / 2f else idx * stepX
-                        drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, mapCntY(b.fulfilledCount)))
-                        drawCircle(CrimsonBlocked, radius = 4.5f, center = Offset(x, mapCntY(b.missedCount)))
-                        drawCircle(CyanLab, radius = 5f, center = Offset(x, mapPctY(b.hitRatePct)))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("● Ganadoras  ● Perdidas  ● % Acierto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${buckets.first().label} → ${buckets.last().label}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                VolatilityEffectivenessCurveOnly(
+                    buckets = buckets,
+                    chartHeightDp = chartHeightDp
+                )
             }
         }
     }
+}
+
+@Composable
+private fun VolatilityEffectivenessCurveOnly(
+    buckets: List<VolatilityPerformanceBucket>,
+    chartHeightDp: Int
+) {
+    if (buckets.isEmpty()) return
+    val labels = buckets.map { it.label }
+    val series = listOf(
+        SmoothCurveSeries(
+            name = "Ganadoras",
+            color = EmeraldPrimary,
+            values = buckets.map { it.fulfilledCount.toDouble() },
+            fillGradient = true
+        ),
+        SmoothCurveSeries(
+            name = "Perdidas",
+            color = CrimsonBlocked,
+            values = buckets.map { it.missedCount.toDouble() }
+        ),
+        SmoothCurveSeries(
+            name = "% Acierto (÷10)",
+            color = AmberWarning,
+            values = buckets.map { it.hitRatePct / 10.0 }
+        )
+    )
+    InteractiveSmoothCurveChart(
+        xLabels = labels,
+        seriesList = series,
+        yAxisTitle = "Cantidad / Acierto",
+        xAxisTitle = "Tiempo",
+        chartHeightDp = chartHeightDp,
+        valueFormatter = { v -> "%.1f".format(Locale.US, v) }
+    )
+}
+
+@Composable
+private fun MostVolatileCurveOnly(
+    rows: List<MonthlyMostVolatileRow>,
+    chartHeightDp: Int
+) {
+    if (rows.isEmpty()) return
+    val labels = rows.map { it.symbol.substringBefore("/") }
+    val series = listOf(
+        SmoothCurveSeries(
+            name = "Rango %",
+            color = CyanLab,
+            values = rows.map { it.avgRangePct },
+            fillGradient = true
+        ),
+        SmoothCurveSeries(
+            name = "% Acierto (÷10)",
+            color = EmeraldPrimary,
+            values = rows.map { row ->
+                val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
+                hitPct / 10.0
+            }
+        )
+    )
+    InteractiveSmoothCurveChart(
+        xLabels = labels,
+        seriesList = series,
+        yAxisTitle = "Rango % / Acierto",
+        xAxisTitle = "Instrumentos más volátiles",
+        chartHeightDp = chartHeightDp,
+        valueFormatter = { v -> "%.2f".format(Locale.US, v) }
+    )
 }
 
 @Composable
@@ -711,58 +797,10 @@ private fun MostVolatileMonthCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                // Comparative Dual-Curve Canvas (Volatility Range % vs Fulfillment Hit Rate %) — NO horizontal bars!
-                val maxR = rows.maxOf { it.avgRangePct }.coerceAtLeast(0.5)
-                val gridC = MaterialTheme.colorScheme.outlineVariant
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val padY = 14f
-                    val usableH = (h - padY * 2f).coerceAtLeast(1f)
-                    fun yRange(r: Double) = padY + (1f - (r / maxR).toFloat().coerceIn(0f, 1f)) * usableH
-                    fun yHit(pct: Double) = padY + (1f - (pct / 100.0).toFloat().coerceIn(0f, 1f)) * usableH
-
-                    drawLine(gridC.copy(alpha = 0.45f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.1f)
-                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
-
-                    val stepX = if (rows.size > 1) w / (rows.size - 1) else w / 2f
-                    val rangePath = Path()
-                    val hitPath = Path()
-                    val rangeFill = Path()
-                    rows.forEachIndexed { idx, row ->
-                        val x = if (rows.size == 1) w / 2f else idx * stepX
-                        val yr = yRange(row.avgRangePct)
-                        val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
-                        val yh = yHit(hitPct)
-                        if (idx == 0) {
-                            rangePath.moveTo(x, yr)
-                            hitPath.moveTo(x, yh)
-                            rangeFill.moveTo(x, h - padY)
-                            rangeFill.lineTo(x, yr)
-                        } else {
-                            rangePath.lineTo(x, yr)
-                            hitPath.lineTo(x, yh)
-                            rangeFill.lineTo(x, yr)
-                        }
-                    }
-                    if (rows.size > 1) {
-                        rangeFill.lineTo((rows.size - 1) * stepX, h - padY)
-                        rangeFill.close()
-                        drawPath(rangeFill, Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.22f), Color.Transparent)))
-                        drawPath(rangePath, CyanLab, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-                        drawPath(hitPath, EmeraldPrimary, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
-                    }
-                    rows.forEachIndexed { idx, row ->
-                        val x = if (rows.size == 1) w / 2f else idx * stepX
-                        val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
-                        drawCircle(CyanLab, radius = 5f, center = Offset(x, yRange(row.avgRangePct)))
-                        drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, yHit(hitPct)))
-                    }
-                }
+                MostVolatileCurveOnly(
+                    rows = rows,
+                    chartHeightDp = 175
+                )
 
                 // Clean structured comparison table (Activo | Rango % | Gan. | Perd. | %)
                 Surface(

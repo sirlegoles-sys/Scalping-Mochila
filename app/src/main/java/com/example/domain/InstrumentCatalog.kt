@@ -53,9 +53,9 @@ object InstrumentCatalog {
 
     /** Concise Spanish research summary on top XTB Stock CFDs & FX CFDs for scalping. */
     val xtbCfdScalpingResearchNotes: List<Pair<String, String>> = listOf(
-        "Top Divisas CFD en XTB para Scalping" to
+        "Top Divisas CFD para Scalping" to
             "1) EUR/USD (spread más bajo del mercado, ideal en solape Londres-NY) · 2) USD/JPY (tendencias limpias en Tokio y NY) · 3) GBP/USD (mayor recorrido/ATR que EUR/USD) · Cautela con GBP/JPY fuera de horario por spread más amplio.",
-        "Top 10 Acciones CFD en XTB para Scalping" to
+        "Top 10 Acciones CFD para Scalping" to
             "Seleccionadas por liquidez institucional, spread ajustado y rango intradía (ATR) en sesión NY (8:30 a. m. – 3:00 p. m. COT): NVDA, TSLA, AMD, META, AAPL, MSFT, AMZN, GOOGL, NFLX y PLTR. Mayor velocidad: NVDA, TSLA, AMD y PLTR; recorridos más ordenados: AAPL, MSFT y GOOGL."
     )
 
@@ -73,7 +73,7 @@ object InstrumentCatalog {
         InstrumentMeta("ZEC/USD", "ZCASH", "Zcash", BasketBlock.CRYPTO_10, 2.0, 8.0, 20.0),
 
         // Forex 10 (target budget $2-$10, ideal $5-$8)
-        InstrumentMeta("EUR/USD", "EURUSD", "Euro / Dólar", BasketBlock.TRAD_10, 2.0, 6.0, 10.0, scalpingNote = "Spread más bajo en XTB · líder en solape Londres-NY"),
+        InstrumentMeta("EUR/USD", "EURUSD", "Euro / Dólar", BasketBlock.TRAD_10, 2.0, 6.0, 10.0, scalpingNote = "Spread institucional más bajo · líder en solape Londres-NY"),
         InstrumentMeta("GBP/USD", "GBPUSD", "Libra / Dólar", BasketBlock.TRAD_10, 2.0, 6.0, 10.0, scalpingNote = "Alta velocidad intradía · gran relación ATR/spread"),
         InstrumentMeta("USD/JPY", "USDJPY", "Dólar / Yen Japonés", BasketBlock.TRAD_10, 2.0, 6.0, 10.0, scalpingNote = "Tendencias limpias en Tokio y NY · spread bajo"),
         InstrumentMeta("EUR/JPY", "EURJPY", "Euro / Yen Japonés", BasketBlock.TRAD_10, 2.0, 8.0, 10.0, scalpingNote = "Buen impulso en apertura europea y americana"),

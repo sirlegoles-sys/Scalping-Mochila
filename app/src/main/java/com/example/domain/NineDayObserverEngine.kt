@@ -36,7 +36,7 @@ data class NineDayDiagnostics(
 object NineDayObserverEngine {
 
     const val PROTOCOL_DAYS_1_3 = "Días 1–3 Investigación: estructura, S/R, máx/mín, cuerpos/mechas, volumen/liquidez, EMA 9/21/50/200, ATR 14, Bollinger(20,2), RSI 14, Z-Score 20, percentiles y retornos log."
-    const val PROTOCOL_DAYS_4_6 = "Días 4–6 Verificación: 3 revisiones diarias, 6–12 simulaciones/día por mercado, descontando spread, comisiones y deslizamiento (NO VERIFICADO sin datos XTB)."
+    const val PROTOCOL_DAYS_4_6 = "Días 4–6 Verificación: 3 revisiones diarias, 6–12 simulaciones/día por mercado, descontando spread, comisiones y deslizamiento (NO VERIFICADO sin costos del bróker)."
     const val PROTOCOL_DAYS_7_9 = "Días 7–9 Consolidación: >50 simulaciones por ciclo cuando los datos lo permitan e informe de conclusión (Viable / No viable / Muestra insuficiente)."
 
     fun analyze(symbol: String, closedBars: List<MarketBar>): NineDayDiagnostics {
@@ -87,8 +87,8 @@ object NineDayObserverEngine {
         val lo20 = prev20.minOf { it.low }
         val last = bars.last()
         val breakoutSummary = when {
-            last.close > hi20 -> "Ruptura ALCISTA sobre máx. 20 velas (${"%.4f".format(java.util.Locale.US, hi20)}). Costos CFD XTB: NO VERIFICADO."
-            last.close < lo20 -> "Ruptura BAJISTA bajo mín. 20 velas (${"%.4f".format(java.util.Locale.US, lo20)}). Costos CFD XTB: NO VERIFICADO."
+            last.close > hi20 -> "Ruptura ALCISTA sobre máx. 20 velas (${"%.4f".format(java.util.Locale.US, hi20)}). Costos CFD del bróker: NO VERIFICADO."
+            last.close < lo20 -> "Ruptura BAJISTA bajo mín. 20 velas (${"%.4f".format(java.util.Locale.US, lo20)}). Costos CFD del bróker: NO VERIFICADO."
             else -> "Dentro del rango 20 velas [${"%.4f".format(java.util.Locale.US, lo20)} – ${"%.4f".format(java.util.Locale.US, hi20)}]."
         }
 
@@ -116,7 +116,7 @@ object NineDayObserverEngine {
             protocolNote = if (bars.size < 50) {
                 "MUESTRA INSUFICIENTE para consolidación (${bars.size}/50 velas): se requieren datos completos y costos reales."
             } else {
-                "Diagnóstico base listo (${bars.size} velas). Simulación neta pendiente de spreads/comisiones XTB verificados."
+                "Diagnóstico base listo (${bars.size} velas). Simulación neta pendiente de spreads/comisiones de tu bróker."
             }
         )
     }

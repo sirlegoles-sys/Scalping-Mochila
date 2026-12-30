@@ -541,7 +541,7 @@ class MarketFeedClient(
                     bars = trimmed,
                     closedCount = trimmed.size,
                     reasonCode = if (trimmed.isNotEmpty()) "OK_FX_M5_CLOSED" else "FX_MERCADO_CERRADO",
-                    detail = "FX M5 ($yahooTicker): ${trimmed.size} velas cerradas (${latencyMs} ms · indicativo, no spread XTB)."
+                    detail = "FX M5 ($yahooTicker): ${trimmed.size} velas cerradas (${latencyMs} ms · indicativo, sin spread de bróker)."
                 )
             }
         } catch (e: Exception) {
@@ -658,7 +658,7 @@ class MarketFeedClient(
                     bars = trimmed,
                     closedCount = trimmed.size,
                     reasonCode = if (trimmed.isNotEmpty()) "OK_STOCK_M5_CLOSED" else "STOCK_MERCADO_CERRADO",
-                    detail = "Acción CFD M5 ($yahooTicker): ${trimmed.size} velas cerradas (${latencyMs} ms · ref. XTB)."
+                    detail = "Acción CFD M5 ($yahooTicker): ${trimmed.size} velas cerradas (${latencyMs} ms · referencia global)."
                 )
             }
         } catch (e: Exception) {

@@ -427,12 +427,13 @@ fun AvisosScreen(
         )
     }
 
-    // Fullscreen dialog showing ONLY the chart (Cantidad de aciertos vs Tiempo: Ganadora, Perdedora, Ponderado)
+    // Fullscreen dialog showing ONLY the interactive curve (Cantidad de aciertos vs Tiempo: Ganadora, Perdedora, Ponderado)
     if (expandEvolutionDialog) {
         ExpandableVisualDialog(
             title = "Cantidad de aciertos vs Tiempo",
-            subtitle = "Solo gráfica · Ganadora (verde), Perdedora (rojo) y Ponderado (ámbar) · ${resultsPeriod.label}",
-            onDismiss = { expandEvolutionDialog = false }
+            subtitle = "Solo gráfica interactiva · Ganadora (verde), Perdedora (rojo) y Ponderado (ámbar) · ${resultsPeriod.label}",
+            onDismiss = { expandEvolutionDialog = false },
+            enableInternalZoom = false
         ) {
             EvolutionCurveChartCanvasOnly(
                 series = evolutionSeries,
@@ -821,60 +822,41 @@ fun AvisosScreen(
                                     }
                                 }
 
-                                // Asset class filter (Todos | Divisas | Acciones | Cripto) + Quantity dropdown (20..2000 / Todos)
-                                Row(
+                                // Asset class filter (Todos | Divisas | Acciones | Cripto)
+                                LazyRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    LazyRow(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        items(ResultsAssetFilter.entries) { af ->
-                                            FilterChip(
-                                                selected = resultsAssetFilter == af,
-                                                onClick = { resultsAssetFilter = af },
-                                                label = { Text(af.label, style = MaterialTheme.typography.labelSmall) },
-                                                modifier = Modifier.testTag("results_asset_${af.name.lowercase()}")
-                                            )
-                                        }
+                                    items(ResultsAssetFilter.entries) { af ->
+                                        FilterChip(
+                                            selected = resultsAssetFilter == af,
+                                            onClick = { resultsAssetFilter = af },
+                                            label = { Text(af.label, style = MaterialTheme.typography.labelSmall) },
+                                            modifier = Modifier.testTag("results_asset_${af.name.lowercase()}")
+                                        )
                                     }
-                                    Spacer(Modifier.width(6.dp))
-                                    Box {
-                                        OutlinedButton(
-                                            onClick = { resultsQtyMenuExpanded = true },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                            modifier = Modifier.testTag("btn_results_qty_dropdown")
-                                        ) {
-                                            Text(
-                                                text = if (resultsQtyLimit == Int.MAX_VALUE) "Todos" else "1–$resultsQtyLimit",
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Rango de cantidad")
-                                        }
-                                        DropdownMenu(
-                                            expanded = resultsQtyMenuExpanded,
-                                            onDismissRequest = { resultsQtyMenuExpanded = false }
-                                        ) {
-                                            listOf(
-                                                20 to "1 a 20",
-                                                50 to "1 a 50",
-                                                150 to "1 a 150",
-                                                500 to "1 a 500",
-                                                1000 to "1 a 1000",
-                                                2000 to "1 a 2000",
-                                                Int.MAX_VALUE to "Todos"
-                                            ).forEach { (qty, label) ->
-                                                DropdownMenuItem(
-                                                    text = { Text(label) },
-                                                    onClick = {
-                                                        resultsQtyLimit = qty
-                                                        resultsQtyMenuExpanded = false
-                                                    }
-                                                )
-                                            }
-                                        }
+                                }
+
+                                // Rolling-Window Quantity Selector ("Últimas 10 / 15 / 20 / 50 / Todas")
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val qtyOptions = listOf(
+                                        Int.MAX_VALUE to "Todas",
+                                        10 to "Últimas 10",
+                                        15 to "Últimas 15",
+                                        20 to "Últimas 20",
+                                        50 to "Últimas 50",
+                                        150 to "Últimas 150"
+                                    )
+                                    items(qtyOptions) { (qty, label) ->
+                                        FilterChip(
+                                            selected = resultsQtyLimit == qty,
+                                            onClick = { resultsQtyLimit = qty },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                            modifier = Modifier.testTag("results_qty_${if (qty == Int.MAX_VALUE) "all" else qty}")
+                                        )
                                     }
                                 }
 
@@ -1092,9 +1074,9 @@ fun AvisosScreen(
                                     expanded = historyMenuExpanded,
                                     onDismissRequest = { historyMenuExpanded = false }
                                 ) {
-                                    listOf(15, 20, 30, 50, 150).forEach { count ->
+                                    listOf(10, 15, 20, 50, 150).forEach { count ->
                                         DropdownMenuItem(
-                                            text = { Text("Mostrar últimos $count") },
+                                            text = { Text("Mostrar últimas $count") },
                                             onClick = {
                                                 historyLimit = count
                                                 historyMenuExpanded = false
@@ -1225,7 +1207,7 @@ private fun EvolutionCurveChartCanvasOnly(
         return
     }
 
-    // Weighted ("Ponderado") curve per time bucket: smooth running weighted mean of hits (pulls toward true hit volume)
+    // Cumulative / weighted curves so every time bucket builds a continuous readable progression
     val weightedValues = remember(series) {
         var accW = 0.0
         var accL = 0.0
@@ -1237,134 +1219,58 @@ private fun EvolutionCurveChartCanvasOnly(
             cumulativeRate * totalBucket
         }
     }
-    val maxCnt = maxOf(
-        1.0,
-        series.maxOf { maxOf(it.wins.toDouble(), it.losses.toDouble()) },
-        weightedValues.maxOrNull() ?: 1.0
-    )
-    val gridC = MaterialTheme.colorScheme.outlineVariant
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "Eje Y: Cantidad de aciertos / avisos (0 a ${maxCnt.toInt().coerceAtLeast(1)})",
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Explicit Y-axis numeric ticks column
-            Column(
-                modifier = Modifier
-                    .height(chartHeightDp.dp)
-                    .padding(end = 6.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End
-            ) {
-                Text("${maxCnt.toInt().coerceAtLeast(1)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${(maxCnt / 2.0).toInt()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("0", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val curveSeries = remember(series, weightedValues, subTab) {
+        buildList {
+            if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
+                add(
+                    com.example.ui.components.SmoothCurveSeries(
+                        name = "Ganadora",
+                        color = EmeraldPrimary,
+                        values = series.map { it.wins.toDouble() },
+                        fillGradient = true,
+                        strokeWidthPx = 4.6f
+                    )
+                )
             }
-            Canvas(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(chartHeightDp.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val padY = 12f
-                val usableH = (h - padY * 2f).coerceAtLeast(1f)
-                fun yVal(v: Double) = padY + (1f - (v / maxCnt).toFloat().coerceIn(0f, 1f)) * usableH
-
-                // Horizontal reference gridlines
-                drawLine(gridC.copy(alpha = 0.45f), Offset(0f, padY), Offset(w, padY), 1f)
-                drawLine(gridC.copy(alpha = 0.55f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.1f)
-                drawLine(gridC.copy(alpha = 0.65f), Offset(0f, h - padY), Offset(w, h - padY), 1.4f)
-
-                val stepX = if (series.size > 1) w / (series.size - 1) else w / 2f
-                val winPath = Path()
-                val winFill = Path()
-                val lossPath = Path()
-                val weightedPath = Path()
-
-                var prevX = 0f
-                var prevYw = 0f
-                var prevYl = 0f
-                var prevYp = 0f
-
-                series.forEachIndexed { idx, pt ->
-                    val x = if (series.size == 1) w / 2f else idx * stepX
-                    val yw = yVal(pt.wins.toDouble())
-                    val yl = yVal(pt.losses.toDouble())
-                    val yp = yVal(weightedValues[idx])
-                    if (idx == 0) {
-                        winPath.moveTo(x, yw)
-                        winFill.moveTo(x, h - padY)
-                        winFill.lineTo(x, yw)
-                        lossPath.moveTo(x, yl)
-                        weightedPath.moveTo(x, yp)
-                    } else {
-                        val cx = (prevX + x) / 2f
-                        winPath.cubicTo(cx, prevYw, cx, yw, x, yw)
-                        winFill.cubicTo(cx, prevYw, cx, yw, x, yw)
-                        lossPath.cubicTo(cx, prevYl, cx, yl, x, yl)
-                        weightedPath.cubicTo(cx, prevYp, cx, yp, x, yp)
-                    }
-                    prevX = x
-                    prevYw = yw
-                    prevYl = yl
-                    prevYp = yp
-                }
-
-                if (series.size > 1) {
-                    winFill.lineTo((series.size - 1) * stepX, h - padY)
-                    winFill.close()
-                    if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
-                        drawPath(
-                            path = winFill,
-                            brush = Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.22f), Color.Transparent))
-                        )
-                        drawPath(winPath, EmeraldPrimary, style = Stroke(width = 3.4f, cap = StrokeCap.Round))
-                    }
-                    if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
-                        drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 3.0f, cap = StrokeCap.Round))
-                    }
-                    drawPath(weightedPath, AmberWarning, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-                }
-                series.forEachIndexed { idx, pt ->
-                    val x = if (series.size == 1) w / 2f else idx * stepX
-                    if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
-                        drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, yVal(pt.wins.toDouble())))
-                    }
-                    if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
-                        drawCircle(CrimsonBlocked, radius = 4.5f, center = Offset(x, yVal(pt.losses.toDouble())))
-                    }
-                    drawCircle(AmberWarning, radius = 4.5f, center = Offset(x, yVal(weightedValues[idx])))
-                }
+            if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
+                add(
+                    com.example.ui.components.SmoothCurveSeries(
+                        name = "Perdedora",
+                        color = CrimsonBlocked,
+                        values = series.map { it.losses.toDouble() },
+                        fillGradient = false,
+                        strokeWidthPx = 4.0f
+                    )
+                )
             }
-        }
-        // Explicit X-axis (Tiempo) ticks
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(series.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Eje X: Tiempo (${series[series.size / 2].label})", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(series.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        // Clear color legend
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("● Ganadora", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary)
-            Text("● Perdedora", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CrimsonBlocked)
-            Text("● Ponderado", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AmberWarning)
+            add(
+                com.example.ui.components.SmoothCurveSeries(
+                    name = "Ponderado",
+                    color = AmberWarning,
+                    values = weightedValues,
+                    fillGradient = false,
+                    strokeWidthPx = 4.2f
+                )
+            )
         }
     }
+
+    val maxCnt = maxOf(
+        1,
+        series.maxOf { maxOf(it.wins, it.losses) },
+        weightedValues.maxOrNull()?.toInt() ?: 1
+    )
+
+    com.example.ui.components.InteractiveSmoothCurveChart(
+        xLabels = series.map { it.label },
+        seriesList = curveSeries,
+        yAxisTitle = "Eje Y: Cantidad de aciertos / avisos (0 a $maxCnt)",
+        xAxisTitle = "Eje X: Tiempo",
+        chartHeightDp = chartHeightDp,
+        showZoomControls = true,
+        valueFormatter = { v -> if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(Locale.US, v) }
+    )
 }
 
 @Composable
@@ -1607,21 +1513,58 @@ private fun buildEvolutionSeries(
     if (rows.isEmpty()) return emptyList()
     val tz = TimeZone.getTimeZone("America/Bogota")
     val cal = Calendar.getInstance(tz)
-    val grouped = LinkedHashMap<String, MutableList<ResultsItemRow>>()
-    rows.sortedBy { it.timestampMs }.forEach { r ->
-        cal.timeInMillis = r.timestampMs
-        val key = when (period) {
-            ResultsPeriodFilter.HOY -> "%02d:00".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY))
-            ResultsPeriodFilter.SEMANA, ResultsPeriodFilter.MES ->
-                "%02d/%02d".format(Locale.US, cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1)
-            ResultsPeriodFilter.SEIS_MESES, ResultsPeriodFilter.ANIO, ResultsPeriodFilter.TODO_HISTORIAL ->
-                "S%02d-%02d".format(Locale.US, cal.get(Calendar.WEEK_OF_YEAR), cal.get(Calendar.YEAR) % 100)
+    val sorted = rows.sortedBy { it.timestampMs }
+
+    fun groupByKey(keyFn: (ResultsItemRow) -> String): LinkedHashMap<String, MutableList<ResultsItemRow>> {
+        val map = LinkedHashMap<String, MutableList<ResultsItemRow>>()
+        sorted.forEach { r ->
+            map.getOrPut(keyFn(r)) { mutableListOf() }.add(r)
         }
-        grouped.getOrPut(key) { mutableListOf() }.add(r)
+        return map
     }
+
+    // Adaptive bucketing so a single week/day NEVER collapses all alerts into 1 single dot!
+    val weekGrouped = groupByKey { r ->
+        cal.timeInMillis = r.timestampMs
+        "S%02d-%02d".format(Locale.US, cal.get(Calendar.WEEK_OF_YEAR), cal.get(Calendar.YEAR) % 100)
+    }
+    val dayGrouped = groupByKey { r ->
+        cal.timeInMillis = r.timestampMs
+        "%02d/%02d".format(Locale.US, cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1)
+    }
+    val hourGrouped = groupByKey { r ->
+        cal.timeInMillis = r.timestampMs
+        "%02d/%02d %02d:00".format(Locale.US, cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.HOUR_OF_DAY))
+    }
+
+    val chosenBuckets: List<Pair<String, List<ResultsItemRow>>> = when {
+        period in setOf(ResultsPeriodFilter.SEIS_MESES, ResultsPeriodFilter.ANIO, ResultsPeriodFilter.TODO_HISTORIAL) && weekGrouped.size >= 4 ->
+            weekGrouped.entries.map { it.key to it.value }
+        period != ResultsPeriodFilter.HOY && dayGrouped.size >= 4 ->
+            dayGrouped.entries.map { it.key to it.value }
+        hourGrouped.size >= 4 ->
+            hourGrouped.entries.map { it.key to it.value }
+        sorted.size >= 4 -> {
+            // Subdivide chronologically into 6–8 balanced segments so a smooth multi-point curve ALWAYS renders!
+            val targetBuckets = sorted.size.coerceAtMost(8).coerceAtLeast(4)
+            val chunkSize = ((sorted.size + targetBuckets - 1) / targetBuckets).coerceAtLeast(1)
+            sorted.chunked(chunkSize).mapIndexed { idx, chunk ->
+                cal.timeInMillis = chunk.last().timestampMs
+                val hm = "%02d:%02d".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+                val label = if (sorted.size <= 12) hm else "#${idx + 1} ($hm)"
+                label to chunk
+            }
+        }
+        else -> sorted.mapIndexed { idx, r ->
+            cal.timeInMillis = r.timestampMs
+            val hm = "%02d:%02d".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+            "#${idx + 1} ($hm)" to listOf(r)
+        }
+    }
+
     var runningScore = 0.0
     var runningUsd = 0.0
-    return grouped.entries.map { (label, bucket) ->
+    return chosenBuckets.map { (label, bucket) ->
         val w = bucket.count { it.isWinner }
         val l = bucket.count { it.isLoser }
         val tot = (w + l).coerceAtLeast(1)

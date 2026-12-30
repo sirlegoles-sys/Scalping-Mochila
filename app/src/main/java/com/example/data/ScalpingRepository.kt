@@ -223,16 +223,37 @@ class ScalpingRepository(
     private val cachedStockM5BySymbol = mutableMapOf<String, List<MarketBar>>()
     private val cachedStockTrends = mutableMapOf<String, IntradayTrendSnapshot>()
     private val cachedStockVolatility = mutableMapOf<String, DailyVolatilityItem>()
-    private val alertedVolatilityKeys = mutableSetOf<String>()
-    private val alertedSessionBellKeys = mutableSetOf<String>()
-    private val alertedMacroHeadlineKeys = mutableSetOf<String>()
-
     suspend fun refreshMacroSnapshotNow(): MacroRiskSnapshot = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
-        val snap = MacroEventEngine.fetchLiveMacroSnapshot(nowMillis = nowMs)
-        lastMacroSnapshot = snap
+        val fetched = MacroEventEngine.fetchLiveMacroSnapshot(nowMillis = nowMs)
+        NotificationDedupeStore.saveRecentHeadlines(fetched.headlines, nowMs)
+        val merged = mergePersistedMacroHeadlines(fetched, nowMs)
+        lastMacroSnapshot = merged
         lastMacroFetchMs = nowMs
-        snap
+        merged
+    }
+
+    private fun mergePersistedMacroHeadlines(
+        liveSnap: MacroRiskSnapshot,
+        nowMs: Long
+    ): MacroRiskSnapshot {
+        val persisted = NotificationDedupeStore.loadPersistedHeadlines(nowMs)
+        if (persisted.isEmpty()) return liveSnap
+        val combined = LinkedHashMap<String, com.example.domain.MacroHeadline>()
+        (liveSnap.headlines + persisted)
+            .sortedByDescending { it.publishedEpochMs }
+            .forEach { h ->
+                val key = NotificationDedupeStore.normalizeHeadlineKey(h.title)
+                if (key.isNotBlank() && !combined.containsKey(key)) {
+                    combined[key] = h
+                }
+            }
+        val mergedList = combined.values.take(30).toList()
+        return if (mergedList.size == liveSnap.headlines.size && mergedList.firstOrNull()?.title == liveSnap.headlines.firstOrNull()?.title) {
+            liveSnap
+        } else {
+            liveSnap.copy(headlines = mergedList)
+        }
     }
 
     suspend fun loadAllStoredM5BySymbol(): Map<String, List<MarketBar>> = withContext(Dispatchers.IO) {
@@ -295,7 +316,9 @@ class ScalpingRepository(
         // 0. Refresh Spanish financial & Colombia macro news (#15) every 5 minutes
         val macroNeedsRefresh = lastMacroFetchMs == 0L || (nowMs - lastMacroFetchMs) >= 5 * 60_000L
         if (macroNeedsRefresh) {
-            lastMacroSnapshot = MacroEventEngine.fetchLiveMacroSnapshot(nowMillis = nowMs)
+            val fetched = MacroEventEngine.fetchLiveMacroSnapshot(nowMillis = nowMs)
+            NotificationDedupeStore.saveRecentHeadlines(fetched.headlines, nowMs)
+            lastMacroSnapshot = mergePersistedMacroHeadlines(fetched, nowMs)
             lastMacroFetchMs = nowMs
         }
         val activeMacroLevel = lastMacroSnapshot?.level ?: MacroRiskLevel.SIN_FEED
@@ -513,12 +536,16 @@ class ScalpingRepository(
                                     )
                                 )
 
-                                if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                                if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission() &&
+                                    NotificationDedupeStore.tryAcquireSignalNotification(emitted.symbol, emitted.direction.name, nowMs)
+                                ) {
                                     val receipt = notifier.dispatchAlert(
                                         notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
                                         title = title,
                                         body = body,
-                                        signalId = emitted.signalId
+                                        signalId = emitted.signalId,
+                                        targetScreen = LocalNotifier.TARGET_AVISOS,
+                                        targetSymbol = emitted.symbol
                                     )
                                     if (receipt.acceptedByOs) alertsAccepted++
                                     if (receipt.shownInStatusBar) alertsShown++
@@ -628,12 +655,16 @@ class ScalpingRepository(
                                 createdAtUtc = nowIso
                             )
                         )
-                        if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                        if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission() &&
+                            NotificationDedupeStore.tryAcquireSignalNotification(emitted.symbol, emitted.direction.name, nowMs)
+                        ) {
                             val receipt = notifier.dispatchAlert(
                                 notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
                                 title = title,
                                 body = body,
-                                signalId = emitted.signalId
+                                signalId = emitted.signalId,
+                                targetScreen = LocalNotifier.TARGET_AVISOS,
+                                targetSymbol = emitted.symbol
                             )
                             if (receipt.acceptedByOs) alertsAccepted++
                             if (receipt.shownInStatusBar) alertsShown++
@@ -807,12 +838,16 @@ class ScalpingRepository(
                                             createdAtUtc = nowIso
                                         )
                                     )
-                                    if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                                    if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission() &&
+                                        NotificationDedupeStore.tryAcquireSignalNotification(emitted.symbol, emitted.direction.name, nowMs)
+                                    ) {
                                         val receipt = notifier.dispatchAlert(
                                             notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
                                             title = title,
                                             body = body,
-                                            signalId = emitted.signalId
+                                            signalId = emitted.signalId,
+                                            targetScreen = LocalNotifier.TARGET_AVISOS,
+                                            targetSymbol = emitted.symbol
                                         )
                                         if (receipt.acceptedByOs) alertsAccepted++
                                         if (receipt.shownInStatusBar) alertsShown++
@@ -944,12 +979,16 @@ class ScalpingRepository(
                                 createdAtUtc = nowIso
                             )
                         )
-                        if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                        if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission() &&
+                            NotificationDedupeStore.tryAcquireSignalNotification(emitted.symbol, emitted.direction.name, nowMs)
+                        ) {
                             val receipt = notifier.dispatchAlert(
                                 notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
                                 title = title,
                                 body = body,
-                                signalId = emitted.signalId
+                                signalId = emitted.signalId,
+                                targetScreen = LocalNotifier.TARGET_AVISOS,
+                                targetSymbol = emitted.symbol
                             )
                             if (receipt.acceptedByOs) alertsAccepted++
                             if (receipt.shownInStatusBar) alertsShown++
@@ -1093,12 +1132,16 @@ class ScalpingRepository(
                                             createdAtUtc = nowIso
                                         )
                                     )
-                                    if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                                    if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission() &&
+                                        NotificationDedupeStore.tryAcquireSignalNotification(emitted.symbol, emitted.direction.name, nowMs)
+                                    ) {
                                         val receipt = notifier.dispatchAlert(
                                             notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
                                             title = title,
                                             body = body,
-                                            signalId = emitted.signalId
+                                            signalId = emitted.signalId,
+                                            targetScreen = LocalNotifier.TARGET_AVISOS,
+                                            targetSymbol = emitted.symbol
                                         )
                                         if (receipt.acceptedByOs) alertsAccepted++
                                         if (receipt.shownInStatusBar) alertsShown++
@@ -1200,12 +1243,16 @@ class ScalpingRepository(
                                     createdAtUtc = nowIso
                                 )
                             )
-                            if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+                            if (shouldNotify && !alertsPaused && notifier != null && notifier.hasNotificationPermission() &&
+                                NotificationDedupeStore.tryAcquireSignalNotification(emitted.symbol, emitted.direction.name, nowMs)
+                            ) {
                                 val receipt = notifier.dispatchAlert(
                                     notificationId = "${emitted.symbol}_${emitted.direction.name}".hashCode(),
                                     title = title,
                                     body = body,
-                                    signalId = emitted.signalId
+                                    signalId = emitted.signalId,
+                                    targetScreen = LocalNotifier.TARGET_AVISOS,
+                                    targetSymbol = emitted.symbol
                                 )
                                 if (receipt.acceptedByOs) alertsAccepted++
                                 if (receipt.shownInStatusBar) alertsShown++
@@ -1245,9 +1292,9 @@ class ScalpingRepository(
                         closedCount = stockM5Ok,
                         reasonCode = if (stockM5Ok > 0) "OK_STOCK_M5_LIVE" else "STOCK_M5_SIN_DATOS",
                         detail = if (stockM5Errors == 0) {
-                            "Acciones CFD XTB M5 activas: $stockM5Ok/${stockPolicies.size} (NVDA, TSLA, AMD, META, AAPL, MSFT, AMZN, GOOGL, NFLX, PLTR)."
+                            "Acciones CFD M5 activas: $stockM5Ok/${stockPolicies.size} (NVDA, TSLA, AMD, META, AAPL, MSFT, AMZN, GOOGL, NFLX, PLTR)."
                         } else {
-                            "Acciones CFD XTB M5: $stockM5Ok OK, $stockM5Errors sin vela ($lastStockErrReason)."
+                            "Acciones CFD M5: $stockM5Ok OK, $stockM5Errors sin vela ($lastStockErrReason)."
                         }
                     )
                 )
@@ -1329,17 +1376,14 @@ class ScalpingRepository(
                 .thenByDescending { it.volatilityScore }
         )
 
-        // 5. Priority 🚨 Siren Notifications: New High Volatility, Market Open/Close Bells & Panic/High-Impact News
+        // 5. Controlled Persistent Notifications (4h Volatility cooldown, 1/day Session bells, Fresh <=8h High-Volatility News ONLY)
         if (!alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
-            val todayKey = cotDisplay.take(10)
-
-            // 5a. New high-volatility instrument entering Top 5 / recommended zone
+            // 5a. New high-volatility instrument entering Top 5 / recommended zone (normal notification, NO 🚨 siren, 4h persistent cooldown per symbol)
             sortedVolatility
-                .filter { it.recommendedToStart && it.volatilityScore >= 65 }
+                .filter { it.recommendedToStart && it.volatilityScore >= 68 }
                 .take(2)
                 .forEach { vol ->
-                    val volKey = "${todayKey}_${vol.symbol}"
-                    if (alertedVolatilityKeys.add(volKey)) {
+                    if (NotificationDedupeStore.tryAcquireVolatilityNotification(vol.symbol, nowMs)) {
                         val (vTitle, vBody) = com.example.domain.SirenNotificationFormatter.formatNewHighVolatilityAlert(
                             symbol = vol.symbol,
                             displayName = vol.displayName,
@@ -1347,46 +1391,49 @@ class ScalpingRepository(
                             patternLabel = vol.pattern.labelEs
                         )
                         val r = notifier.dispatchAlert(
-                            notificationId = ("vol_$volKey").hashCode(),
+                            notificationId = ("vol_${vol.symbol}").hashCode(),
                             title = vTitle,
-                            body = vBody
+                            body = vBody,
+                            targetScreen = LocalNotifier.TARGET_VOLATILIDAD,
+                            targetSymbol = vol.symbol
                         )
                         if (r.acceptedByOs) alertsAccepted++
                         if (r.shownInStatusBar) alertsShown++
                     }
                 }
 
-            // 5b. Market session open/close bells (COT)
+            // 5b. Market session open/close bells (COT, persistent 1/day dedupe, normal bell without 🚨)
             com.example.domain.SirenNotificationFormatter.detectActiveSessionBell(nowMs)?.let { bell ->
-                if (alertedSessionBellKeys.add(bell.dedupeKey)) {
+                if (NotificationDedupeStore.tryAcquireSessionBell(bell.dedupeKey, nowMs)) {
                     val (bTitle, bBody) = com.example.domain.SirenNotificationFormatter.formatMarketSessionBell(bell)
                     val r = notifier.dispatchAlert(
                         notificationId = ("bell_${bell.dedupeKey}").hashCode(),
                         title = bTitle,
-                        body = bBody
+                        body = bBody,
+                        targetScreen = LocalNotifier.TARGET_VOLATILIDAD
                     )
                     if (r.acceptedByOs) alertsAccepted++
                     if (r.shownInStatusBar) alertsShown++
                 }
             }
 
-            // 5c. High-impact / panic macro news alert (FED, rates, CPI, panic)
+            // 5c. REAL High-Volatility / Panic macro news alert (🚨 siren ONLY here + <=8h fresh + 7-day dedupe + persisted for Noticias!)
             lastMacroSnapshot?.let { snap ->
                 val urgent = snap.headlines.firstOrNull { headline ->
-                    com.example.domain.SirenNotificationFormatter.isHighImpactOrPanicHeadline(headline, snap.level)
+                    com.example.domain.SirenNotificationFormatter.isHighImpactOrPanicHeadline(headline, snap.level) &&
+                        NotificationDedupeStore.tryAcquireNewsNotification(headline, nowMs)
                 }
                 if (urgent != null) {
-                    val newsKey = "${todayKey}_${urgent.title.take(40).uppercase(java.util.Locale.ROOT)}"
-                    if (alertedMacroHeadlineKeys.add(newsKey)) {
-                        val (nTitle, nBody) = com.example.domain.SirenNotificationFormatter.formatHighImpactNewsAlert(urgent)
-                        val r = notifier.dispatchAlert(
-                            notificationId = ("news_$newsKey").hashCode(),
-                            title = nTitle,
-                            body = nBody
-                        )
-                        if (r.acceptedByOs) alertsAccepted++
-                        if (r.shownInStatusBar) alertsShown++
-                    }
+                    val (nTitle, nBody) = com.example.domain.SirenNotificationFormatter.formatHighImpactNewsAlert(urgent)
+                    val r = notifier.dispatchAlert(
+                        notificationId = ("news_${NotificationDedupeStore.normalizeHeadlineKey(urgent.title)}").hashCode(),
+                        title = nTitle,
+                        body = nBody,
+                        targetScreen = LocalNotifier.TARGET_NOTICIAS,
+                        newsTitle = urgent.title
+                    )
+                    if (r.acceptedByOs) alertsAccepted++
+                    if (r.shownInStatusBar) alertsShown++
                 }
             }
         }
@@ -1618,7 +1665,7 @@ class ScalpingRepository(
         val root = JSONObject()
         root.put("app", "Scalping Mochila v355 (Android Local)")
         root.put("exportedAtUtc", SessionCalendar.formatUtcIso(System.currentTimeMillis()))
-        root.put("disclaimer", "Informativo. No ejecuta órdenes XTB. Exportado localmente desde SQLite Room.")
+        root.put("disclaimer", "Informativo. No ejecuta órdenes en tu bróker. Exportado localmente desde SQLite Room.")
 
         val policies = dao.getAllPolicies()
         val episodes = dao.getAllEpisodes()

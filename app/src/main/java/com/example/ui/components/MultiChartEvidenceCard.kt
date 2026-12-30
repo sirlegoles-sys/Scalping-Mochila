@@ -253,38 +253,41 @@ fun TrendCurveChartCard(
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
                 )
 
-                val pathPrice = Path()
-                pctSeries.forEachIndexed { i, v ->
-                    val pt = Offset(xFor(i), yFor(v))
-                    if (i == 0) pathPrice.moveTo(pt.x, pt.y) else pathPrice.lineTo(pt.x, pt.y)
+                fun buildSmoothPath(vals: List<Double>): Path {
+                    val p = Path()
+                    vals.forEachIndexed { i, v ->
+                        val pt = Offset(xFor(i), yFor(v))
+                        if (i == 0) {
+                            p.moveTo(pt.x, pt.y)
+                        } else {
+                            val prev = Offset(xFor(i - 1), yFor(vals[i - 1]))
+                            val cx = (prev.x + pt.x) / 2f
+                            p.cubicTo(cx, prev.y, cx, pt.y, pt.x, pt.y)
+                        }
+                    }
+                    return p
                 }
+
+                val pathPrice = buildSmoothPath(pctSeries)
                 drawPath(
                     path = pathPrice,
                     color = if (pctSeries.last() >= 0.0) EmeraldPrimary else CrimsonBlocked,
-                    style = Stroke(width = 3.2f)
+                    style = Stroke(width = 3.4f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 )
 
-                val pathM15 = Path()
-                m15Curve.forEachIndexed { i, v ->
-                    val pt = Offset(xFor(i), yFor(v))
-                    if (i == 0) pathM15.moveTo(pt.x, pt.y) else pathM15.lineTo(pt.x, pt.y)
-                }
+                val pathM15 = buildSmoothPath(m15Curve)
                 drawPath(
                     path = pathM15,
                     color = AmberWarning,
-                    style = Stroke(width = 2.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f)))
+                    style = Stroke(width = 2.6f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 5f)))
                 )
 
                 if (vwapPct.size == pctSeries.size) {
-                    val pathVwap = Path()
-                    vwapPct.forEachIndexed { i, v ->
-                        val pt = Offset(xFor(i), yFor(v))
-                        if (i == 0) pathVwap.moveTo(pt.x, pt.y) else pathVwap.lineTo(pt.x, pt.y)
-                    }
+                    val pathVwap = buildSmoothPath(vwapPct)
                     drawPath(
                         path = pathVwap,
                         color = Color(0xFF9333EA),
-                        style = Stroke(width = 2.2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
+                        style = Stroke(width = 2.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
                     )
                 }
 

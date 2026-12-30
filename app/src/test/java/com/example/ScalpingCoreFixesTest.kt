@@ -32,7 +32,7 @@ class ScalpingCoreFixesTest {
             rangePct = 4.35,
             patternLabel = "Expansión"
         )
-        assertTrue(volTitle.startsWith("🚨"))
+        assertFalse("Volatility alerts must NOT use 🚨 siren", volTitle.startsWith("🚨"))
         assertTrue(volBody.contains("4.35%"))
 
         val (bellTitle, _) = SirenNotificationFormatter.formatMarketSessionBell(
@@ -44,7 +44,8 @@ class ScalpingCoreFixesTest {
                 impactNote = "Apertura NY."
             )
         )
-        assertTrue(bellTitle.startsWith("🚨 APERTURA WALL STREET"))
+        assertFalse("Session bells must NOT use 🚨 siren", bellTitle.startsWith("🚨"))
+        assertTrue(bellTitle.startsWith("🔔 Apertura WALL STREET"))
 
         val headline = MacroHeadline(
             source = "Reuters",

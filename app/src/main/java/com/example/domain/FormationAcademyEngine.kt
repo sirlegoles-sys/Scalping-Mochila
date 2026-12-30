@@ -181,7 +181,7 @@ object FormationAcademyEngine {
                 "3. Índices Bursátiles: son el 'termómetro promedio' de un grupo de empresas o monedas. Ejemplos clave: S&P 500 (500 empresas gigantes de EE. UU.), NASDAQ 100 (100 tecnológicas líderes) y DXY (Índice del Dólar frente a 6 divisas). Cuando un noticiero dice 'subió el mercado', casi siempre habla de estos índices.\n" +
                 "4. Materias Primas (Commodities): Oro, Petróleo, Plata. Son sensibles a inflación, guerras y oferta/demanda física.\n" +
                 "5. Criptomonedas: activos digitales (Bitcoin, Ethereum, Solana) que cotizan 24/7 sin cerrar fines de semana.\n\n" +
-                "¿Qué hace un Bróker (como XTB)? Es el puente regulado que te conecta a esos mercados desde tu celular. Con un CFD (Contrato por Diferencia) no necesitas comprar una acción entera ni guardar lingotes de oro: solo operas la diferencia de precio tanto AL ALZA ↑ como A LA BAJA ↓.",
+                "¿Qué hace un Bróker regulado? Es el puente que te conecta a esos mercados desde tu celular. Con un CFD (Contrato por Diferencia) no necesitas comprar una acción entera ni guardar lingotes de oro: solo operas la diferencia de precio tanto AL ALZA ↑ como A LA BAJA ↓.",
             formulasAndRules = listOf(
                 "Regla del Par en Divisas: Si EUR/USD sube, el Euro se fortalece y el Dólar se debilita. Si USD/COP sube, el Dólar se encarece frente al Peso Colombiano.",
                 "Costo del Bróker: Spread = Precio Compra (Ask) − Precio Venta (Bid). Toda operación nace ligeramente negativa por ese spread; por eso evitamos activos con spread enorme.",
@@ -278,14 +278,14 @@ object FormationAcademyEngine {
             numberLabel = "CLASE 5",
             perspectiveTag = "Bróker y Gestor de Riesgo",
             title = "Manual Práctico de Scalping con Capital Controlado ($5–$50 USD)",
-            subtitle = "Cómo proteger tu cuenta, controlar el apalancamiento y ejecutar con disciplina en XTB",
+            subtitle = "Cómo proteger tu cuenta, controlar el apalancamiento y ejecutar con disciplina en tu bróker",
             diagramType = FormationDiagramType.ATR_VOLATILITY,
             coreExplanation = "La mayoría de personas que pierden en scalping no fallan por los indicadores, sino por arriesgar demasiado en una sola operación o por operar en horarios muertos donde el spread se come la ganancia.\n\n" +
                 "Como bróker y gestor de riesgo, la regla fundamental es sobrevivir primero y multiplicar después: si pierdes 50% de tu cuenta, necesitas ganar +100% solo para volver al punto de partida. Si limitas cada pérdida a un porcentaje pequeño y fijo, ninguna racha normal puede sacarte del juego.",
             formulasAndRules = listOf(
                 "Asimetría de Recuperación: Pérdida −10% requiere +11.1% para recuperar · Pérdida −25% requiere +33.3% · Pérdida −50% requiere +100%.",
                 "Regla de Oro del Stop Loss (Quiebra): Defínelo ANTES de dar clic en comprar/vender, usando estructura (debajo del último piso/pivote) y margen ATR (1.2×–1.5× ATR).",
-                "Regla de Costo vs Objetivo: El objetivo de Recoger (Take Profit) debe ser al menos 4 a 6 veces mayor que el spread actual del instrumento en XTB.",
+                "Regla de Costo vs Objetivo: El objetivo de Recoger (Take Profit) debe ser al menos 4 a 6 veces mayor que el spread actual del instrumento en tu bróker.",
                 "Regla de Horarios Oro (Hora Colombia): Londres (2:00–5:00 AM COT), Solapamiento Londres+NY (8:00–11:30 AM COT — mejor liquidez del día), Tokio (7:00–10:00 PM COT para JPY/AUD/Cripto)."
             ),
             practicalChecklist = listOf(
@@ -308,7 +308,7 @@ object FormationAcademyEngine {
                 "• Divisas Mayores (EUR/USD, GBP/USD, USD/JPY): spreads muy bajos, respetan de maravilla Pivotes (INT-09), EMA 20/50 y sesiones Londres/NY.\n" +
                 "• Oro (XAU/USD): muy rentable pero con mechas rápidas; requiere cuerpo limpio (#10) y respeto estricto al ATR.\n" +
                 "• Criptomonedas (BTC, ETH, SOL, BNB): abiertas 24/7, alta volatilidad y excelentes para divergencias en grupo (Motor #6) y VWAP.\n" +
-                "• Acciones CFD XTB (NVDA, TSLA, AAPL, MSFT, META, AMZN, AMD, NFLX, GOOGL, JPM): su mejor momento son los primeros 90 minutos tras la apertura de Wall Street (8:30–10:00 AM COT), donde la Escalera % Apertura (#17) y el VWAP brillan.\n" +
+                "• Acciones CFD (NVDA, TSLA, AAPL, MSFT, META, AMZN, AMD, NFLX, GOOGL, JPM): su mejor momento son los primeros 90 minutos tras la apertura de Wall Street (8:30–10:00 AM COT), donde la Escalera % Apertura (#17) y el VWAP brillan.\n" +
                 "• Latam y Colombia (USD/COP, USD/BRL, USD/MXN): ideales para seguimiento intradía y swing leyendo petróleo + dólar global (DXY).",
             formulasAndRules = listOf(
                 "Divisas FX: Prioriza 8:00 AM – 11:30 AM COT (solapamiento) y 7:00 PM COT (Tokio para pares con JPY/AUD).",

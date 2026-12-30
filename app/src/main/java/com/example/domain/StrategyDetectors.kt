@@ -2036,7 +2036,7 @@ object StrategyDetectors {
                 confidenceBand = ConfidenceBand.LAB,
                 outcomeLight = light,
                 outcomeDetail = "${detection.ruleSummary} | $mtfAuditTag | ${scoreReport.summary} | $consistencyNote",
-                lateRecoveryNote = "Fuente: $actualSourceLabel (velas cerradas). No es cotización CFD XTB ni orden.",
+                lateRecoveryNote = "Fuente: $actualSourceLabel (velas cerradas). No es cotización CFD de tu bróker ni orden.",
                 sourceLabel = actualSourceLabel,
                 isActive = episode.state != GovernanceState.BLOQUEA,
                 isWithinLastSix = true,

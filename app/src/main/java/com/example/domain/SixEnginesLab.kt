@@ -182,7 +182,7 @@ object SixEnginesLab {
             stopLoss = sl,
             takeProfit = tp,
             riskReward = rr,
-            detail = "$detailPrefix · $gateNote (Sin backtest XTB)"
+            detail = "$detailPrefix · $gateNote (Sin backtest en bróker)"
         )
     }
 

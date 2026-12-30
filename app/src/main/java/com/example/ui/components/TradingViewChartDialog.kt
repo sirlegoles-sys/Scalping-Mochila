@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -501,11 +502,11 @@ fun ExpandableVisualDialog(
     subtitle: String,
     onDismiss: () -> Unit,
     onOpenTradingView: (() -> Unit)? = null,
+    enableInternalZoom: Boolean = true,
     content: @Composable () -> Unit
 ) {
     var zoom by remember { mutableFloatStateOf(1f) }
-    var offsetX by remember { mutableFloatStateOf(0f) }
-    var offsetY by remember { mutableFloatStateOf(0f) }
+    val hScrollState = rememberScrollState()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -564,92 +565,91 @@ fun ExpandableVisualDialog(
                     }
                 }
 
-                // Built-in interactive Zoom/Pan toolbar (25% .. 500%)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                if (enableInternalZoom || onOpenTradingView != null) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        OutlinedButton(
-                            onClick = { zoom = (zoom / 1.25f).coerceIn(0.25f, 5.0f) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Alejar", modifier = Modifier.size(16.dp))
+                        if (enableInternalZoom) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { zoom = (zoom / 1.35f).coerceIn(1.0f, 5.0f) },
+                                    enabled = zoom > 1.02f,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Remove, contentDescription = "Alejar", modifier = Modifier.size(16.dp))
+                                }
+                                Text(
+                                    text = "${(zoom * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                                OutlinedButton(
+                                    onClick = { zoom = (zoom * 1.35f).coerceIn(1.0f, 5.0f) },
+                                    enabled = zoom < 4.9f,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = "Acercar", modifier = Modifier.size(16.dp))
+                                }
+                                OutlinedButton(
+                                    onClick = { zoom = 1f },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Restablecer zoom", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.width(1.dp))
                         }
-                        Text(
-                            text = "${(zoom * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
-                        OutlinedButton(
-                            onClick = { zoom = (zoom * 1.25f).coerceIn(0.25f, 5.0f) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Acercar", modifier = Modifier.size(16.dp))
-                        }
-                        OutlinedButton(
-                            onClick = { zoom = 1f; offsetX = 0f; offsetY = 0f },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Restablecer zoom", modifier = Modifier.size(16.dp))
-                        }
-                    }
 
-                    if (onOpenTradingView != null) {
-                        Button(
-                            onClick = onOpenTradingView,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1565C0),
-                                contentColor = Color.White
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("TradingView", style = MaterialTheme.typography.labelSmall)
+                        if (onOpenTradingView != null) {
+                            Button(
+                                onClick = onOpenTradingView,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF1565C0),
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("TradingView", style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }
 
-                Box(
+                androidx.compose.foundation.layout.BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, pan, gestureZoom, _ ->
-                                zoom = (zoom * gestureZoom).coerceIn(0.25f, 5.0f)
-                                if (zoom > 1.02f) {
-                                    offsetX = (offsetX + pan.x).coerceIn(-600f * zoom, 600f * zoom)
-                                    offsetY = (offsetY + pan.y).coerceIn(-400f * zoom, 400f * zoom)
-                                } else {
-                                    offsetX = 0f
-                                    offsetY = 0f
-                                }
-                            }
-                        }
                 ) {
+                    val targetWidth = if (enableInternalZoom && zoom > 1.02f) maxWidth * zoom else maxWidth
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .graphicsLayer(
-                                scaleX = zoom,
-                                scaleY = zoom,
-                                translationX = offsetX,
-                                translationY = offsetY
+                            .then(
+                                if (enableInternalZoom && zoom > 1.02f) {
+                                    Modifier.horizontalScroll(hScrollState)
+                                } else {
+                                    Modifier
+                                }
                             )
                     ) {
-                        content()
+                        Box(modifier = Modifier.width(targetWidth)) {
+                            content()
+                        }
                     }
                 }
             }

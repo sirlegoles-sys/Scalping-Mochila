@@ -72,8 +72,9 @@ object MacroEventEngine {
         "DÓLAR", "DOLAR", "TRM", "BANREP", "BANCO DE LA REPÚBLICA", "BANCO DE LA REPUBLICA",
         "PESO COLOMBIANO", "BITCOIN", "CRIPTOMONEDAS", "ETHEREUM", "SOLANA", "XRP",
         "NVIDIA", "TESLA", "APPLE", "MICROSOFT", "AMAZON", "META", "AMD", "GOOGLE", "NETFLIX",
-        "PALANTIR", "WALL STREET", "NASDAQ", "S&P 500", "ACCIONES", "PETRÓLEO", "PETROLEO",
-        "ORO", "BONOS", "TESORO", "CRISIS", "EMERGENCIA", "DEUDA", "VOLATILIDAD",
+        "PALANTIR", "WALL STREET", "NASDAQ", "S&P 500", "DOW JONES", "DAX", "ÍNDICES", "INDICES",
+        "ACCIONES", "PETRÓLEO", "PETROLEO", "BRENT", "ORO", "CACAO", "CAFÉ", "CAFE", "COBRE", "GAS NATURAL",
+        "MATERIAS PRIMAS", "BONOS", "TESORO", "CRISIS", "EMERGENCIA", "DEUDA", "VOLATILIDAD",
         "BANCO CENTRAL", "YEN", "EURO", "LIBRA", "ECOPETROL", "COLOMBIA", "MAÑANA", "AGENDA ECONÓMICA"
     )
 
@@ -114,9 +115,19 @@ object MacroEventEngine {
             "https://news.google.com/rss/search?q=(Nvidia+OR+Tesla+OR+Apple+OR+Microsoft+OR+Amazon+OR+Meta+OR+AMD+OR+Nasdaq+OR+%22Wall+Street%22)+acciones+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"
         ),
         Triple(
-            "Cripto, Oro y Petróleo HOY",
+            "Materias Primas (Oro · Petróleo · Cacao · Café) HOY",
+            "Materias Primas",
+            "https://news.google.com/rss/search?q=(%22precio+del+oro%22+OR+petroleo+OR+Brent+OR+cacao+OR+cafe+OR+cobre+OR+%22materias+primas%22)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"
+        ),
+        Triple(
+            "Índices Bursátiles (S&P 500 · Nasdaq · DAX · Dow) HOY",
+            "Índices",
+            "https://news.google.com/rss/search?q=(%22S%26P+500%22+OR+Nasdaq+OR+%22Dow+Jones%22+OR+DAX+OR+%22bolsas+mundiales%22)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"
+        ),
+        Triple(
+            "Cripto HOY (Bitcoin · Ethereum · Solana)",
             "Divisas/Cripto",
-            "https://news.google.com/rss/search?q=(Bitcoin+OR+Ethereum+OR+Solana+OR+%22precio+del+oro%22+OR+petroleo+Brent)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"
+            "https://news.google.com/rss/search?q=(Bitcoin+OR+Ethereum+OR+Solana+OR+XRP+OR+criptomonedas)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"
         ),
         Triple(
             "Divisas Mayores (Euro · Yen · Libra) HOY",
@@ -233,7 +244,11 @@ object MacroEventEngine {
             u.contains("DESEMPLEO") || u.contains("PIB") || u.contains("RECESIÓN")
         val isTariffsOrGeo = u.contains("ARANCEL") || u.contains("GUERRA") || u.contains("CONFLICTO") ||
             u.contains("GEOPOLÍT") || u.contains("CRISIS") || u.contains("DEUDA")
-        val isGoldOrOil = u.contains("ORO") || u.contains("PETRÓLEO") || u.contains("PETROLEO") || u.contains("BRENT")
+        val isGoldOrOil = u.contains("ORO") || u.contains("PETRÓLEO") || u.contains("PETROLEO") ||
+            u.contains("BRENT") || u.contains("CACAO") || u.contains("CAFÉ") || u.contains("CAFE") ||
+            u.contains("COBRE") || u.contains("GAS NATURAL") || h.categoryTag == "Materias Primas"
+        val isIndexNews = u.contains("S&P 500") || u.contains("DOW JONES") || u.contains("DAX") ||
+            u.contains("NASDAQ") || u.contains("IBEX") || h.categoryTag == "Índices"
         val isCrypto = u.contains("BITCOIN") || u.contains("BTC") || u.contains("ETHEREUM") ||
             u.contains("ETH") || u.contains("SOLANA") || u.contains("XRP") || u.contains("CRIPTO")
 
@@ -303,9 +318,14 @@ object MacroEventEngine {
                     "La volatilidad del dólar en Colombia (USD/COP) está marcada hoy por el flujo local de TRM y factores macro."
             }
             isGoldOrOil -> {
-                affected.addAll(listOf("XAU/USD", "USD/COP", "USD/CAD", "XOM", "EC"))
-                "El oro reacciona al dólar, tasas reales y refugio; el petróleo incide sobre la inflación futura y monedas exportadoras como el peso colombiano (USD/COP) y el dólar canadiense." to
-                    "Los movimientos bruscos en materias primas (oro/petróleo) están elevando la volatilidad de refugios y monedas exportadoras."
+                affected.addAll(listOf("XAU/USD", "USD/COP", "USD/CAD", "EC"))
+                "Los movimientos en materias primas (oro, petróleo Brent/WTI, cacao, café o cobre) impactan directamente la inflación esperada, las acciones de energía/consumo y monedas exportadoras como el peso colombiano (USD/COP)." to
+                    "La volatilidad en materias primas hoy impulsa giros rápidos en oro (XAU/USD), petróleo y divisas ligadas a commodities."
+            }
+            isIndexNews && !isWallStreet -> {
+                affected.addAll(listOf("NVDA", "AAPL", "MSFT", "TSLA", "EUR/USD"))
+                "El pulso de los grandes índices (S&P 500, Nasdaq, DAX, Dow Jones) marca el apetito global por riesgo y arrastra a las principales acciones y al mercado cripto." to
+                    "La volatilidad intradía responde hoy al movimiento de los índices bursátiles líderes."
             }
             isCrypto -> {
                 if (u.contains("BITCOIN") || u.contains("BTC")) affected.add("BTC/USD")
@@ -364,8 +384,8 @@ object MacroEventEngine {
         val hygiene = ContentHygieneEngine.filterHighValueNews(
             headlines = enrichedInput,
             nowMillis = nowMs,
-            maxPerBucket = 3,
-            maxTotal = 14
+            maxPerBucket = 4,
+            maxTotal = 24
         )
         val cleanHeadlines = hygiene.kept
 

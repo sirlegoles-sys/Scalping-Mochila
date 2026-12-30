@@ -471,7 +471,13 @@ fun CandlestickChart(
                         val path = Path()
                         values.forEachIndexed { i, v ->
                             val pt = Offset(xCenter(i), yForPrice(v))
-                            if (i == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
+                            if (i == 0) {
+                                path.moveTo(pt.x, pt.y)
+                            } else {
+                                val prev = Offset(xCenter(i - 1), yForPrice(values[i - 1]))
+                                val cx = (prev.x + pt.x) / 2f
+                                path.cubicTo(cx, prev.y, cx, pt.y, pt.x, pt.y)
+                            }
                         }
                         drawPath(
                             path = path,
@@ -895,17 +901,31 @@ fun M15DualCurveChart(
                 comparison.normalizedSeriesA.forEachIndexed { i, v ->
                     val x = i * stepX
                     val y = yFor(v)
-                    if (i == 0) pathA.moveTo(x, y) else pathA.lineTo(x, y)
+                    if (i == 0) {
+                        pathA.moveTo(x, y)
+                    } else {
+                        val px = (i - 1) * stepX
+                        val py = yFor(comparison.normalizedSeriesA[i - 1])
+                        val cx = (px + x) / 2f
+                        pathA.cubicTo(cx, py, cx, y, x, y)
+                    }
                 }
-                drawPath(path = pathA, color = EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                drawPath(path = pathA, color = EmeraldPrimary, style = Stroke(width = 3.4f, cap = StrokeCap.Round))
 
                 val pathB = Path()
                 comparison.normalizedSeriesB.forEachIndexed { i, v ->
                     val x = i * stepX
                     val y = yFor(v)
-                    if (i == 0) pathB.moveTo(x, y) else pathB.lineTo(x, y)
+                    if (i == 0) {
+                        pathB.moveTo(x, y)
+                    } else {
+                        val px = (i - 1) * stepX
+                        val py = yFor(comparison.normalizedSeriesB[i - 1])
+                        val cx = (px + x) / 2f
+                        pathB.cubicTo(cx, py, cx, y, x, y)
+                    }
                 }
-                drawPath(path = pathB, color = CyanLab, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                drawPath(path = pathB, color = CyanLab, style = Stroke(width = 3.4f, cap = StrokeCap.Round))
 
                 selectedIdx?.let { si ->
                     val cx = si * stepX

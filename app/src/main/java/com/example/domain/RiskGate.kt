@@ -270,19 +270,19 @@ object RiskGate {
                 status = OperationalStatus.SEGUIMIENTO
                 candidateSpotAlert = allowSpotCandidateAlert && folio.isActive && folio.governanceState != GovernanceState.BLOQUEA
                 reason = if (candidateSpotAlert) {
-                    "CANDIDATO SPOT (R:R %.2f < %.1f, avisa 24/7 en modo laboratorio; spread XTB no verificado).".format(rrEstimate, MIN_RISK_REWARD_RATIO)
+                    "CANDIDATO SPOT (R:R %.2f < %.1f, avisa 24/7 en modo laboratorio; spread de tu bróker no verificado).".format(rrEstimate, MIN_RISK_REWARD_RATIO)
                 } else {
                     "R:R indicativo %.2f < %.1f mínimo; queda en seguimiento interno.".format(rrEstimate, MIN_RISK_REWARD_RATIO)
                 }
             }
             folio.governanceState == GovernanceState.SOLO_LABORATORIO && !spreadVerified -> {
-                // Public spot feeds do not carry verified XTB CFD spread/margin
+                // Public spot feeds do not carry live broker-specific CFD spread/margin
                 status = OperationalStatus.SEGUIMIENTO
                 candidateSpotAlert = allowSpotCandidateAlert && folio.isActive
                 reason = if (candidateSpotAlert) {
-                    "CANDIDATO SPOT (ref. USD %.0f, no regla fija). Aviso 24/7 activo; spread XTB NO VERIFICADO.".format(riskBaseUsd)
+                    "CANDIDATO SPOT (ref. USD %.0f, no regla fija). Aviso 24/7 activo; spread del bróker NO VERIFICADO.".format(riskBaseUsd)
                 } else {
-                    "Patrón válido en spot (ref. USD %.0f, no regla fija). Spread/margen/lote XTB NO VERIFICADO.".format(riskBaseUsd)
+                    "Patrón válido en spot (ref. USD %.0f, no regla fija). Spread/margen/lote del bróker NO VERIFICADO.".format(riskBaseUsd)
                 }
             }
             folio.governanceState == GovernanceState.PROCESA_EN_LABORATORIO && folio.isActive -> {

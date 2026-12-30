@@ -114,6 +114,7 @@ fun AjustesScreen(
     onSignOut: () -> Unit = {},
     onDeleteAccount: () -> Unit = {},
     onSelectBroker: (String) -> Unit = {},
+    onSetBrokerClockOffset: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiStrings = remember(state.languageCode) { AppLocalization.strings(state.languageCode) }
@@ -205,7 +206,9 @@ fun AjustesScreen(
         item {
             BrokerSelectorCard(
                 selectedBroker = state.selectedBroker,
-                onSelectBroker = onSelectBroker
+                onSelectBroker = onSelectBroker,
+                brokerClockOffsetSec = state.brokerClockOffsetSec,
+                onSetBrokerClockOffset = onSetBrokerClockOffset
             )
         }
 

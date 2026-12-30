@@ -188,7 +188,7 @@ class UserAccountStore(context: Context) {
     }
 
     companion object {
-        const val REQUIRED_EMAIL_VERIFICATION_VERSION = 2
+        const val REQUIRED_EMAIL_VERIFICATION_VERSION = 3
         private const val PREFS_NAME = "scalping_user_account_v1"
         private const val AVATAR_FILE_NAME = "profile_avatar.jpg"
         private const val KEY_SIGNED_IN = "signed_in"

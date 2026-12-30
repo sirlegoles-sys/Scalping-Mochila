@@ -305,6 +305,7 @@ data class ScalpingUiState(
     val languageCode: String = "es",
     val timezoneId: String = "America/Bogota",
     val selectedBroker: String = "Pepperstone",
+    val brokerClockOffsetSec: Int = 0,
     val priceWatchItems: List<PriceAlertWatchItem> = emptyList(),
     val priceWatchFeedback: String? = null,
     val cloudSyncStatus: String = "Local",
@@ -420,6 +421,7 @@ class ScalpingViewModel @JvmOverloads constructor(
             volatilityAudits = volatilityAuditStore.loadAll(),
             savedInvestmentPlans = investmentPlanStore.loadAll(),
             selectedBroker = prefs.getString("selected_broker", "Pepperstone")?.takeIf { it.isNotBlank() } ?: "Pepperstone",
+            brokerClockOffsetSec = prefs.getInt("broker_clock_offset_sec", 0).coerceIn(-60, 60),
             priceWatchItems = priceWatchStore.loadAll(),
             cloudSyncStatus = if (authenticatedUid.isNotBlank() && initialFirebaseUser != null) "Conectando nube..." else "Perfil local activo"
         )
@@ -820,7 +822,7 @@ class ScalpingViewModel @JvmOverloads constructor(
         priceWatchStore.saveAll(remaining)
         var feedback: String? = null
         events.forEach { ev ->
-            val title = "🚨 PUNTO ${ev.pointNumber} ALCANZADO · ${ev.symbol}"
+            val title = "🎯 PUNTO ${ev.pointNumber} ALCANZADO · ${ev.symbol}"
             val doneNote = if (ev.completedBothAndRemoved) {
                 " Se cumplieron Punto 1 y Punto 2: seguimiento completado y retirado."
             } else {
@@ -832,13 +834,15 @@ class ScalpingViewModel @JvmOverloads constructor(
                     notificationId = ("pw_${ev.itemId}_p${ev.pointNumber}").hashCode(),
                     title = title,
                     body = body,
-                    signalId = null
+                    signalId = null,
+                    targetScreen = LocalNotifier.TARGET_COMPARADOR,
+                    targetSymbol = ev.symbol
                 )
             }
             feedback = if (ev.completedBothAndRemoved) {
                 "✅ ${ev.symbol}: tocó Punto 1 y Punto 2 — seguimiento completado y retirado automáticamente."
             } else {
-                "🚨 ${ev.symbol}: Punto ${ev.pointNumber} alcanzado (${"%.4f".format(java.util.Locale.US, ev.livePrice)})."
+                "🎯 ${ev.symbol}: Punto ${ev.pointNumber} alcanzado (${"%.4f".format(java.util.Locale.US, ev.livePrice)})."
             }
         }
 
@@ -912,6 +916,12 @@ class ScalpingViewModel @JvmOverloads constructor(
         val clean = broker.trim().ifBlank { "Pepperstone" }
         prefs.edit().putString("selected_broker", clean).apply()
         _uiState.update { it.copy(selectedBroker = clean) }
+    }
+
+    fun setBrokerClockOffsetSec(offsetSeconds: Int) {
+        val clamped = offsetSeconds.coerceIn(-60, 60)
+        prefs.edit().putInt("broker_clock_offset_sec", clamped).apply()
+        _uiState.update { it.copy(brokerClockOffsetSec = clamped) }
     }
 
     fun addCustomBasketAsset(symbol: String, basket: BasketBlock) {

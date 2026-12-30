@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.NotificationDedupeStore
 
 data class NotificationDispatchReceipt(
     val acceptedByOs: Boolean,
@@ -21,8 +22,11 @@ data class NotificationDispatchReceipt(
 )
 
 /**
- * Local Android notification dispatcher enforcing ING-08 separation:
- * distinguishes permission granted, OS acceptance (SENT), and actual active visibility (SHOWN).
+ * Local Android notification dispatcher with complete deep-link routing:
+ * - Avisos / Señales -> opens exact Signal Ficha
+ * - Noticias -> opens Noticias screen directly (with highlighted news title)
+ * - Volatilidad -> opens Volatilidad screen directly (and optional symbol)
+ * - Comparador / Alerta de Precio -> opens Comparador directly
  */
 class LocalNotifier(private val context: Context) {
 
@@ -30,9 +34,18 @@ class LocalNotifier(private val context: Context) {
         const val CHANNEL_ID = "scalping_radar_alerts_v2"
         const val CHANNEL_NAME = "Mensajes Mi Radar"
         const val EXTRA_SIGNAL_ID = "extra_signal_id"
+        const val EXTRA_TARGET_SCREEN = "extra_target_screen"
+        const val EXTRA_TARGET_SYMBOL = "extra_target_symbol"
+        const val EXTRA_NEWS_TITLE = "extra_news_title"
+
+        const val TARGET_AVISOS = "AVISOS"
+        const val TARGET_NOTICIAS = "NOTICIAS"
+        const val TARGET_VOLATILIDAD = "VOLATILIDAD"
+        const val TARGET_COMPARADOR = "COMPARADOR"
     }
 
     init {
+        NotificationDedupeStore.init(context)
         ensureChannel()
     }
 
@@ -56,7 +69,7 @@ class LocalNotifier(private val context: Context) {
                     CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Avisos tipo mensaje cuando un activo coincide con una estrategia (informativo, no es orden)."
+                    description = "Avisos tipo mensaje cuando un activo coincide con una estrategia o noticia de impacto (informativo)."
                     enableVibration(true)
                     enableLights(true)
                     setShowBadge(true)
@@ -70,7 +83,10 @@ class LocalNotifier(private val context: Context) {
         notificationId: Int,
         title: String,
         body: String,
-        signalId: String? = null
+        signalId: String? = null,
+        targetScreen: String? = null,
+        targetSymbol: String? = null,
+        newsTitle: String? = null
     ): NotificationDispatchReceipt {
         if (!hasNotificationPermission()) {
             return NotificationDispatchReceipt(
@@ -81,9 +97,19 @@ class LocalNotifier(private val context: Context) {
         }
         return try {
             val openIntent = Intent(context, MainActivity::class.java).apply {
+                action = "com.example.OPEN_NOTIFICATION_${notificationId}"
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 if (!signalId.isNullOrBlank()) {
                     putExtra(EXTRA_SIGNAL_ID, signalId)
+                }
+                if (!targetScreen.isNullOrBlank()) {
+                    putExtra(EXTRA_TARGET_SCREEN, targetScreen)
+                }
+                if (!targetSymbol.isNullOrBlank()) {
+                    putExtra(EXTRA_TARGET_SYMBOL, targetSymbol)
+                }
+                if (!newsTitle.isNullOrBlank()) {
+                    putExtra(EXTRA_NEWS_TITLE, newsTitle)
                 }
             }
             val pendingIntent = PendingIntent.getActivity(
@@ -108,7 +134,6 @@ class LocalNotifier(private val context: Context) {
 
             NotificationManagerCompat.from(context).notify(notificationId, notification)
 
-            // Verify actual presence in activeNotifications (API 24+ minSdk)
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val visibleNow = mgr.activeNotifications.any { it.id == notificationId }
 
@@ -136,9 +161,6 @@ class LocalNotifier(private val context: Context) {
         }
     }
 
-    /**
-     * Fires a high-priority desktop/status-bar alert when a new app update is published while the app is open.
-     */
     fun notifyNewUpdateAvailable(
         latestTag: String,
         detail: String
