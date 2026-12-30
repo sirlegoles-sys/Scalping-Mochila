@@ -114,7 +114,51 @@ object InvestmentPortfolioEngine {
 
     fun assetsForSectors(sectors: Set<InvestmentSector>): List<SectorAssetOption> {
         val active = sectors.ifEmpty { setOf(InvestmentSector.FONDOS_ETF, InvestmentSector.TECNOLOGICAS) }
-        return catalog.filter { it.sector in active }
+        return allOpenCatalogAssets().filter { it.sector in active }
+    }
+
+    /**
+     * Open unified catalog combining the sector investment catalog, EVERY instrument tracked in InstrumentCatalog
+     * (Crypto, Forex, US Stock CFDs, LatAm currencies), and major country ETFs.
+     */
+    fun allOpenCatalogAssets(): List<SectorAssetOption> {
+        val byKey = LinkedHashMap<String, SectorAssetOption>()
+        catalog.forEach { byKey[it.ticker.uppercase()] = it }
+
+        val extraCountryEtfs = listOf(
+            SectorAssetOption("AVAL", "Grupo Aval ADR", InvestmentSector.BANCOS, 7.5, "Grupo financiero colombiano diversificado en banca e infraestructura."),
+            SectorAssetOption("EWW", "ETF MSCI México (EWW)", InvestmentSector.FONDOS_ETF, 8.2, "Canasta bursátil líder de México beneficiada por nearshoring."),
+            SectorAssetOption("ECH", "ETF MSCI Chile (ECH)", InvestmentSector.FONDOS_ETF, 7.8, "Exposición al mercado chileno, cobre y energía limpia."),
+            SectorAssetOption("ARGT", "ETF MSCI Argentina (ARGT)", InvestmentSector.FONDOS_ETF, 11.0, "Canasta argentina liderada por energía, tecnología y banca."),
+            SectorAssetOption("EWZ", "ETF MSCI Brasil (EWZ)", InvestmentSector.FONDOS_ETF, 8.8, "Principales exportadoras de materias primas y bancos de Brasil."),
+            SectorAssetOption("EPU", "ETF MSCI Perú (EPU)", InvestmentSector.FONDOS_ETF, 8.0, "Minería de cobre/oro y banca peruana de referencia."),
+            SectorAssetOption("EWP", "ETF MSCI España (EWP)", InvestmentSector.FONDOS_ETF, 7.5, "Grandes empresas del IBEX 35 en banca, energía y telecomunicaciones.")
+        )
+        extraCountryEtfs.forEach { byKey.putIfAbsent(it.ticker.uppercase(), it) }
+
+        InstrumentCatalog.allInstruments().forEach { meta ->
+            val key = meta.symbol.uppercase()
+            if (!byKey.containsKey(key)) {
+                val mappedSector = when (InstrumentCatalog.assetClass(meta.symbol)) {
+                    AssetClass.CRYPTO -> InvestmentSector.CRIPTO
+                    AssetClass.FX -> InvestmentSector.DIVISAS
+                    AssetClass.STOCK_CFD -> InvestmentSector.TECNOLOGICAS
+                }
+                val baseRate = when (mappedSector) {
+                    InvestmentSector.CRIPTO -> 14.5
+                    InvestmentSector.DIVISAS -> 5.0
+                    else -> 11.0
+                }
+                byKey[key] = SectorAssetOption(
+                    ticker = meta.symbol,
+                    name = meta.fullName,
+                    sector = mappedSector,
+                    baselineAnnualRatePct = baseRate,
+                    catalystNoteEs = meta.scalpingNote.ifBlank { "Instrumento abierto de la base general del sistema (${meta.xtbCode})." }
+                )
+            }
+        }
+        return byKey.values.toList()
     }
 
     /**
@@ -199,7 +243,8 @@ object InvestmentPortfolioEngine {
     }
 
     /**
-     * Builds a user-customized allocation ("Ármalo tú") normalizing selected tickers cleanly to 100%.
+     * Builds a user-customized allocation ("Ármalo manual") normalizing ANY selected or user-typed
+     * instruments cleanly to 100% — open database never drops custom user tickers.
      */
     fun buildCustomAllocations(
         selectedTickers: List<String>,
@@ -207,9 +252,24 @@ object InvestmentPortfolioEngine {
         liveQuotes: Map<String, InvestmentInstrumentSnapshot>,
         liveM5BySymbol: Map<String, List<MarketBar>>
     ): List<PlannedAllocationItem> {
-        val options = selectedTickers.mapNotNull { t ->
-            catalog.firstOrNull { it.ticker.equals(t, ignoreCase = true) }
-        }.ifEmpty { listOf(catalog.first()) }
+        val openPool = allOpenCatalogAssets()
+        val options = selectedTickers
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.uppercase() }
+            .map { rawTicker ->
+                openPool.firstOrNull {
+                    it.ticker.equals(rawTicker, ignoreCase = true) ||
+                        it.name.equals(rawTicker, ignoreCase = true)
+                } ?: SectorAssetOption(
+                    ticker = rawTicker.uppercase(),
+                    name = rawTicker,
+                    sector = InvestmentSector.FONDOS_ETF,
+                    baselineAnnualRatePct = 8.5,
+                    catalystNoteEs = "Instrumento agregado manualmente por ti a la base abierta del fondo."
+                )
+            }
+            .ifEmpty { listOf(catalog.first()) }
 
         val raw = options.map { opt -> (customWeightMap[opt.ticker] ?: (100 / options.size)).coerceAtLeast(1) }
         val sum = raw.sum().coerceAtLeast(1)

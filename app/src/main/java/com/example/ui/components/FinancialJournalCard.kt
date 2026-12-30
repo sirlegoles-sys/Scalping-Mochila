@@ -44,8 +44,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.JournalAccountType
 import com.example.data.ReportPeriod
 import com.example.data.local.JournalEntryEntity
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
 import com.example.domain.CsvImportPreview
 import com.example.domain.FinancialReportEngine
+import com.example.domain.InvestmentPortfolioEngine
 import com.example.domain.JournalCsvImporter
 import com.example.domain.SessionCalendar
 import com.example.ui.theme.AmberContainer
@@ -268,6 +274,58 @@ fun FinancialJournalSection(
 
             if (report.equityCurve.size >= 2) {
                 EquityCurveChart(points = report.equityCurve)
+            }
+
+            // Grouped per-asset financial summary table
+            val groupedByAsset = remember(entries, accountFilter) {
+                entries
+                    .filter { e ->
+                        val isCash = e.accountType == JournalAccountType.DEPOSITO.name || e.accountType == JournalAccountType.RETIRO.name
+                        !isCash && (accountFilter == null || e.accountType == accountFilter?.name)
+                    }
+                    .groupBy { it.symbol.ifBlank { "SIN_SIMBOLO" } }
+                    .map { (sym, list) ->
+                        val w = list.count { it.netPnlUsd > 0.0 }
+                        val l = list.count { it.netPnlUsd < 0.0 }
+                        val net = list.sumOf { it.netPnlUsd }
+                        JournalAssetRow(symbol = sym, count = list.size, wins = w, losses = l, netUsd = net)
+                    }
+                    .sortedByDescending { kotlin.math.abs(it.netUsd) }
+                    .take(8)
+            }
+            if (groupedByAsset.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().testTag("journal_grouped_assets_card"),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Totalizado por instrumento (${groupedByAsset.size})",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        groupedByAsset.forEach { row ->
+                            val sign = if (row.netUsd >= 0.0) "+" else "-"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${row.symbol} (${row.count} op. · ${row.wins}G/${row.losses}P)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "$sign$${"%.2f".format(Locale.US, kotlin.math.abs(row.netUsd))}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (row.netUsd >= 0.0) EmeraldPrimary else CrimsonBlocked
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Text(
@@ -656,10 +714,32 @@ fun FinancialJournalSection(
                     OutlinedTextField(
                         value = formSymbol,
                         onValueChange = { formSymbol = it },
-                        label = { Text("Instrumento (ej. BTC/USD, USD)") },
+                        label = { Text("Instrumento (busca en base abierta o escribe cualquiera)") },
+                        placeholder = { Text("Ej: BTC/USD, NVDA, Oro, Ecopetrol, EUR/USD...") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("input_journal_open_symbol")
                     )
+                    if (formAccount != JournalAccountType.DEPOSITO && formAccount != JournalAccountType.RETIRO) {
+                        val openAssets = remember { InvestmentPortfolioEngine.allOpenCatalogAssets() }
+                        val suggestedAssets = remember(openAssets, formSymbol) {
+                            val q = formSymbol.trim()
+                            if (q.isEmpty()) openAssets.take(12)
+                            else openAssets.filter {
+                                it.ticker.contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true)
+                            }.take(12)
+                        }
+                        if (suggestedAssets.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(suggestedAssets, key = { "j_${it.ticker}" }) { asset ->
+                                    FilterChip(
+                                        selected = formSymbol.equals(asset.ticker, ignoreCase = true),
+                                        onClick = { formSymbol = asset.ticker },
+                                        label = { Text(asset.ticker, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (formAccount != JournalAccountType.DEPOSITO && formAccount != JournalAccountType.RETIRO) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("LONG", "SHORT").forEach { dir ->
@@ -812,28 +892,91 @@ private fun MiniKpi(label: String, value: String, positive: Boolean, modifier: M
     }
 }
 
+private data class JournalAssetRow(
+    val symbol: String,
+    val count: Int,
+    val wins: Int,
+    val losses: Int,
+    val netUsd: Double
+)
+
 @Composable
 private fun EquityCurveChart(points: List<Double>) {
     val lineColor = if (points.last() >= 0.0) EmeraldPrimary else CrimsonBlocked
     val zeroColor = MaterialTheme.colorScheme.outline
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(90.dp)
-            .padding(vertical = 4.dp)
+    val minV = minOf(0.0, points.minOrNull() ?: 0.0)
+    val maxV = maxOf(0.0, points.maxOrNull() ?: 0.0)
+    val span = (maxV - minV).takeIf { it > 0.0 } ?: 1.0
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        val minV = minOf(0.0, points.minOrNull() ?: 0.0)
-        val maxV = maxOf(0.0, points.maxOrNull() ?: 0.0)
-        val span = (maxV - minV).takeIf { it > 0.0 } ?: 1.0
-        val zeroY = size.height - ((0.0 - minV) / span * size.height).toFloat()
-        drawLine(zeroColor, Offset(0f, zeroY), Offset(size.width, zeroY), strokeWidth = 1.5f)
-        val path = Path()
-        val stepX = if (points.size > 1) size.width / (points.size - 1) else size.width
-        points.forEachIndexed { idx, v ->
-            val x = idx * stepX
-            val y = size.height - ((v - minV) / span * size.height).toFloat()
-            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = "Curva de capital acumulado (USD)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val last = points.last()
+                val sign = if (last >= 0.0) "+" else "-"
+                Text(
+                    text = "$sign$${"%.2f".format(Locale.US, kotlin.math.abs(last))}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = lineColor
+                )
+            }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(118.dp)
+                    .padding(vertical = 4.dp)
+            ) {
+                val padY = 8f
+                val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+                fun yFor(v: Double): Float = padY + ((maxV - v) / span).toFloat() * usableH
+                val zeroY = yFor(0.0)
+
+                drawLine(
+                    color = zeroColor.copy(alpha = 0.7f),
+                    start = Offset(0f, zeroY),
+                    end = Offset(size.width, zeroY),
+                    strokeWidth = 1.4f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                )
+                val linePath = Path()
+                val fillPath = Path()
+                val stepX = if (points.size > 1) size.width / (points.size - 1) else size.width
+                points.forEachIndexed { idx, v ->
+                    val x = idx * stepX
+                    val y = yFor(v)
+                    if (idx == 0) {
+                        linePath.moveTo(x, y)
+                        fillPath.moveTo(x, zeroY)
+                        fillPath.lineTo(x, y)
+                    } else {
+                        linePath.lineTo(x, y)
+                        fillPath.lineTo(x, y)
+                    }
+                }
+                fillPath.lineTo((points.size - 1) * stepX, zeroY)
+                fillPath.close()
+                drawPath(fillPath, Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), Color.Transparent)))
+                drawPath(linePath, lineColor, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                points.forEachIndexed { idx, v ->
+                    val x = idx * stepX
+                    val y = yFor(v)
+                    val dotC = if (idx == 0 || v >= points[idx - 1]) EmeraldPrimary else CrimsonBlocked
+                    drawCircle(dotC, radius = 3.8f, center = Offset(x, y))
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Mín: ${"%+.1f".format(Locale.US, minV)} USD", style = MaterialTheme.typography.labelSmall, color = CrimsonBlocked)
+                Text("Máx: ${"%+.1f".format(Locale.US, maxV)} USD", style = MaterialTheme.typography.labelSmall, color = EmeraldPrimary)
+            }
         }
-        drawPath(path, lineColor, style = Stroke(width = 4f))
     }
 }

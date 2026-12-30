@@ -27,8 +27,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -40,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,11 +62,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.StrokeJoin
+import com.example.data.MarketBar
 import com.example.data.MonthlyMostVolatileRow
 import com.example.data.VolatilityAuditStore
 import com.example.data.VolatilityPerformanceBucket
 import com.example.domain.AssetClass
 import com.example.domain.DailyVolatilityItem
+import com.example.domain.DedicatedInstrumentNewsItem
+import com.example.domain.MacroRiskSnapshot
+import com.example.domain.MarketNewsTrendEngine
+import com.example.domain.SessionCalendar
 import com.example.domain.VolatilityAnalyzer
 import com.example.domain.VolatilityPatternType
 import com.example.ui.ScalpingUiState
@@ -71,6 +80,7 @@ import com.example.ui.components.ExpandableVisualDialog
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -81,6 +91,7 @@ import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
 import java.util.Locale
+import kotlin.math.sin
 
 private enum class VolAssetFilter(val label: String, val assetClass: AssetClass?) {
     TODOS("Todos", null),
@@ -110,6 +121,8 @@ fun VolatilidadScreen(
     state: ScalpingUiState,
     onTriggerLiveScan: () -> Unit,
     onOpenAsset: (String) -> Unit = {},
+    onRefreshMacro: () -> Unit = {},
+    onOpenNews: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var mainTab by remember { mutableIntStateOf(0) } // 0 = Top 5 y Radar, 1 = Resultados y Gráficas
@@ -170,7 +183,11 @@ fun VolatilidadScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -179,24 +196,13 @@ fun VolatilidadScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Text(
-                        text = "Volatilidad y Patrones",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
                 Text(
-                    text = "Top 5 viables · Alza / Baja / Zigzag / Picos · Auditoría 7PM→5:30PM",
+                    text = "Volatilidad",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Bandas de oscilación · Top 5 viables · Auditoría 7PM→5:30PM",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -204,6 +210,7 @@ fun VolatilidadScreen(
             Button(
                 onClick = onTriggerLiveScan,
                 enabled = !state.isScanning,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.testTag("btn_refresh_volatility")
             ) {
                 if (state.isScanning) {
@@ -218,17 +225,21 @@ fun VolatilidadScreen(
             }
         }
 
-        TabRow(selectedTabIndex = mainTab) {
+        TabRow(
+            selectedTabIndex = mainTab,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.primary
+        ) {
             Tab(
                 selected = mainTab == 0,
                 onClick = { mainTab = 0 },
-                text = { Text("Top 5 y Patrones", maxLines = 1) },
+                text = { Text("Top 5 y Patrones", maxLines = 1, fontWeight = if (mainTab == 0) FontWeight.Bold else FontWeight.Medium) },
                 modifier = Modifier.testTag("tab_vol_radar")
             )
             Tab(
                 selected = mainTab == 1,
                 onClick = { mainTab = 1 },
-                text = { Text("Resultados y Gráficas", maxLines = 1) },
+                text = { Text("Resultados y Gráficas", maxLines = 1, fontWeight = if (mainTab == 1) FontWeight.Bold else FontWeight.Medium) },
                 modifier = Modifier.testTag("tab_vol_results")
             )
         }
@@ -259,29 +270,49 @@ fun VolatilidadScreen(
             }
 
             if (mainTab == 0) {
+                // Hero Oscillation Bands Card (Verde Jade #3FA37C + Ámbar Dorado #E5A93C) matching Shield guide
+                item {
+                    VolatilityOscillationBandsCard(
+                        items = if (top5.isNotEmpty()) top5 else filteredAll.take(6),
+                        filterLabel = assetFilter.label
+                    )
+                }
+
+                // Live News-to-Volatility Cause Banner (HOY & MAÑANA)
+                item {
+                    VolatilityMacroNewsBannerCard(
+                        macroSnapshot = state.macroSnapshot,
+                        isRefreshingMacro = state.isRefreshingMacro,
+                        onRefreshMacro = onRefreshMacro,
+                        onOpenNews = onOpenNews,
+                        onOpenAsset = onOpenAsset
+                    )
+                }
+
                 // Top 5 Most Viable Hero Header
                 item {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("vol_top5_hero_card"),
-                        color = EmeraldContainer.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, EmeraldOnContainer.copy(alpha = 0.35f))
+                        shadowElevation = 2.dp,
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
-                                text = "Top 5 Más Viables (${assetFilter.label})",
+                                text = "Ranking Top 5 Más Viables (${assetFilter.label})",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = EmeraldOnContainer
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Cada instrumento indica si viene en Alza firme, Baja firme, Zigzag/Rango o Picos con tendencia, con su justificación real y presupuesto estimado.",
+                                text = "Ordenados por oscilación útil y tendencia viva, con la noticia de hoy que explica cada movimiento.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -291,8 +322,9 @@ fun VolatilidadScreen(
                     item {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(16.dp),
+                            shadowElevation = 1.dp,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
@@ -305,9 +337,15 @@ fun VolatilidadScreen(
                     }
                 } else {
                     items(top5, key = { "top_${it.symbol}" }) { item ->
+                        val newsDrivers = remember(item.symbol, state.macroSnapshot) {
+                            MarketNewsTrendEngine.volatilityDriversForSymbol(item.symbol, state.macroSnapshot)
+                        }
+                        val liveBars = state.liveM5BySymbol[item.symbol].orEmpty()
                         VolatilityInstrumentCard(
                             item = item,
                             rankBadge = "TOP ${top5.indexOf(item) + 1}",
+                            bars = liveBars,
+                            newsDrivers = newsDrivers,
                             onClick = { onOpenAsset(item.symbol) }
                         )
                     }
@@ -339,9 +377,15 @@ fun VolatilidadScreen(
 
                     if (showAllInstruments) {
                         items(restOfList, key = { "all_${it.symbol}" }) { item ->
+                            val newsDrivers = remember(item.symbol, state.macroSnapshot) {
+                                MarketNewsTrendEngine.volatilityDriversForSymbol(item.symbol, state.macroSnapshot)
+                            }
+                            val liveBars = state.liveM5BySymbol[item.symbol].orEmpty()
                             VolatilityInstrumentCard(
                                 item = item,
                                 rankBadge = null,
+                                bars = liveBars,
+                                newsDrivers = newsDrivers,
                                 onClick = { onOpenAsset(item.symbol) }
                             )
                         }
@@ -407,6 +451,7 @@ fun VolatilidadScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VolatilityEffectivenessChartCard(
     buckets: List<VolatilityPerformanceBucket>,
@@ -423,8 +468,9 @@ private fun VolatilityEffectivenessChartCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vol_effectiveness_chart_card"),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
+        shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
@@ -438,11 +484,11 @@ private fun VolatilityEffectivenessChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Efectividad de sugerencias ($periodLabel)",
+                        text = "Curva comparativa de efectividad ($periodLabel)",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Cumplieron: $totalOk · No cumplieron: $totalMiss · En ciclo 16h: $totalPending · Acierto: ${"%.0f".format(Locale.US, rate)}%",
+                        text = "Comparación real de ganadoras vs perdidas + % de acierto",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -457,6 +503,33 @@ private fun VolatilityEffectivenessChartCard(
                 }
             }
 
+            // Explicit Win / Loss / Pending / Hit-rate KPI pills so user immediately knows how many won & lost
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SemanticPill(
+                    text = "✅ Ganaron: $totalOk",
+                    containerColor = EmeraldContainer.copy(alpha = 0.72f),
+                    contentColor = EmeraldOnContainer
+                )
+                SemanticPill(
+                    text = "❌ Perdieron: $totalMiss",
+                    containerColor = CrimsonContainer.copy(alpha = 0.72f),
+                    contentColor = CrimsonOnContainer
+                )
+                SemanticPill(
+                    text = "⏳ En ciclo 16h: $totalPending",
+                    containerColor = AmberContainer.copy(alpha = 0.72f),
+                    contentColor = AmberOnContainer
+                )
+                SemanticPill(
+                    text = "Acierto: ${"%.0f".format(Locale.US, rate)}%",
+                    containerColor = CyanContainer.copy(alpha = 0.72f),
+                    contentColor = CyanOnContainer
+                )
+            }
+
             if (buckets.isEmpty()) {
                 Text(
                     text = "Las sugerencias Top 5 de hoy ya están registradas en evaluación. Al cierre del ciclo 7:00 PM → 5:30 PM se graficará el acierto real aquí.",
@@ -465,6 +538,7 @@ private fun VolatilityEffectivenessChartCard(
                 )
             } else {
                 val gridC = MaterialTheme.colorScheme.outlineVariant
+                val maxCount = buckets.maxOf { maxOf(it.fulfilledCount, it.missedCount) }.coerceAtLeast(1).toDouble()
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -474,46 +548,57 @@ private fun VolatilityEffectivenessChartCard(
                     val h = size.height
                     val padY = 14f
                     val usableH = h - padY * 2f
-                    fun mapY(pct: Double) = padY + (1f - (pct.toFloat().coerceIn(0f, 100f) / 100f)) * usableH
+                    fun mapPctY(pct: Double) = padY + (1f - (pct.toFloat().coerceIn(0f, 100f) / 100f)) * usableH
+                    fun mapCntY(c: Int) = padY + (1f - (c.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)) * usableH
 
-                    drawLine(gridC.copy(alpha = 0.6f), Offset(0f, mapY(50.0)), Offset(w, mapY(50.0)), 1.2f)
-                    drawLine(gridC.copy(alpha = 0.4f), Offset(0f, padY), Offset(w, padY), 1f)
-                    drawLine(gridC.copy(alpha = 0.4f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
+                    drawLine(gridC.copy(alpha = 0.6f), Offset(0f, mapPctY(50.0)), Offset(w, mapPctY(50.0)), 1.2f)
+                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, padY), Offset(w, padY), 1f)
+                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
 
                     val stepX = if (buckets.size > 1) w / (buckets.size - 1) else w / 2f
-                    val path = Path()
-                    val fill = Path()
+                    val pctPath = Path()
+                    val winPath = Path()
+                    val lossPath = Path()
+                    val fillPath = Path()
                     buckets.forEachIndexed { idx, b ->
                         val x = if (buckets.size == 1) w / 2f else idx * stepX
-                        val y = mapY(b.hitRatePct)
+                        val yPct = mapPctY(b.hitRatePct)
+                        val yWin = mapCntY(b.fulfilledCount)
+                        val yLoss = mapCntY(b.missedCount)
                         if (idx == 0) {
-                            path.moveTo(x, y)
-                            fill.moveTo(x, h - padY)
-                            fill.lineTo(x, y)
+                            pctPath.moveTo(x, yPct)
+                            winPath.moveTo(x, yWin)
+                            lossPath.moveTo(x, yLoss)
+                            fillPath.moveTo(x, h - padY)
+                            fillPath.lineTo(x, yPct)
                         } else {
-                            path.lineTo(x, y)
-                            fill.lineTo(x, y)
+                            pctPath.lineTo(x, yPct)
+                            winPath.lineTo(x, yWin)
+                            lossPath.lineTo(x, yLoss)
+                            fillPath.lineTo(x, yPct)
                         }
                     }
                     if (buckets.size > 1) {
-                        fill.lineTo((buckets.size - 1) * stepX, h - padY)
-                        fill.close()
-                        drawPath(fill, Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.25f), Color.Transparent)))
-                        drawPath(path, CyanLab, style = Stroke(width = 3f, cap = StrokeCap.Round))
+                        fillPath.lineTo((buckets.size - 1) * stepX, h - padY)
+                        fillPath.close()
+                        drawPath(fillPath, Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.22f), Color.Transparent)))
+                        drawPath(winPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                        drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 3.0f, cap = StrokeCap.Round))
+                        drawPath(pctPath, CyanLab, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
                     }
                     buckets.forEachIndexed { idx, b ->
                         val x = if (buckets.size == 1) w / 2f else idx * stepX
-                        val y = mapY(b.hitRatePct)
-                        val dotC = if (b.hitRatePct >= 50.0) EmeraldPrimary else CrimsonBlocked
-                        drawCircle(dotC, radius = 5.5f, center = Offset(x, y))
+                        drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, mapCntY(b.fulfilledCount)))
+                        drawCircle(CrimsonBlocked, radius = 4.5f, center = Offset(x, mapCntY(b.missedCount)))
+                        drawCircle(CyanLab, radius = 5f, center = Offset(x, mapPctY(b.hitRatePct)))
                     }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(buckets.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(buckets.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("● Ganadoras  ● Perdidas  ● % Acierto", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${buckets.first().label} → ${buckets.last().label}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -530,13 +615,14 @@ private fun MostVolatileMonthCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("vol_monthly_top_card"),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
+        shadowElevation = 2.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -545,11 +631,11 @@ private fun MostVolatileMonthCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Activos más volátiles del mes",
+                        text = "Curva y tabla · Activos más volátiles del mes",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Rango promedio capturado · Toca para abrir gráfica en vivo",
+                        text = "Curva azul = Rango % · Curva verde = % Acierto · Toca un activo para ver su gráfica",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -571,48 +657,117 @@ private fun MostVolatileMonthCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                val maxR = rows.maxOf { it.avgRangePct }.coerceAtLeast(0.2)
-                rows.forEachIndexed { idx, row ->
-                    val frac = (row.avgRangePct / maxR).toFloat().coerceIn(0.10f, 1f)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onOpenAsset(row.symbol) }
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${idx + 1}. ${row.displayName} (${row.symbol})",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "${"%.2f".format(Locale.US, row.avgRangePct)}% rango · ${row.fulfilledCount}/${row.totalCount} ✓",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                // Comparative Dual-Curve Canvas (Volatility Range % vs Fulfillment Hit Rate %) — NO horizontal bars!
+                val maxR = rows.maxOf { it.avgRangePct }.coerceAtLeast(0.5)
+                val gridC = MaterialTheme.colorScheme.outlineVariant
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val padY = 14f
+                    val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                    fun yRange(r: Double) = padY + (1f - (r / maxR).toFloat().coerceIn(0f, 1f)) * usableH
+                    fun yHit(pct: Double) = padY + (1f - (pct / 100.0).toFloat().coerceIn(0f, 1f)) * usableH
+
+                    drawLine(gridC.copy(alpha = 0.45f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.1f)
+                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
+
+                    val stepX = if (rows.size > 1) w / (rows.size - 1) else w / 2f
+                    val rangePath = Path()
+                    val hitPath = Path()
+                    val rangeFill = Path()
+                    rows.forEachIndexed { idx, row ->
+                        val x = if (rows.size == 1) w / 2f else idx * stepX
+                        val yr = yRange(row.avgRangePct)
+                        val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
+                        val yh = yHit(hitPct)
+                        if (idx == 0) {
+                            rangePath.moveTo(x, yr)
+                            hitPath.moveTo(x, yh)
+                            rangeFill.moveTo(x, h - padY)
+                            rangeFill.lineTo(x, yr)
+                        } else {
+                            rangePath.lineTo(x, yr)
+                            hitPath.lineTo(x, yh)
+                            rangeFill.lineTo(x, yr)
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        ) {
-                            Box(
+                    }
+                    if (rows.size > 1) {
+                        rangeFill.lineTo((rows.size - 1) * stepX, h - padY)
+                        rangeFill.close()
+                        drawPath(rangeFill, Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.22f), Color.Transparent)))
+                        drawPath(rangePath, CyanLab, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                        drawPath(hitPath, EmeraldPrimary, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
+                    }
+                    rows.forEachIndexed { idx, row ->
+                        val x = if (rows.size == 1) w / 2f else idx * stepX
+                        val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
+                        drawCircle(CyanLab, radius = 5f, center = Offset(x, yRange(row.avgRangePct)))
+                        drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, yHit(hitPct)))
+                    }
+                }
+
+                // Clean structured comparison table (Activo | Rango % | Gan. | Perd. | %)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                            Text("Activo", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.7f))
+                            Text("Rango", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CyanLab, modifier = Modifier.weight(0.75f))
+                            Text("Gan.", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, modifier = Modifier.weight(0.5f))
+                            Text("Perd.", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CrimsonBlocked, modifier = Modifier.weight(0.55f))
+                            Text("%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.55f))
+                        }
+                        rows.forEachIndexed { idx, row ->
+                            val missed = (row.totalCount - row.fulfilledCount).coerceAtLeast(0)
+                            val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxWidth(frac)
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(CyanLab)
-                            )
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onOpenAsset(row.symbol) }
+                                    .padding(horizontal = 4.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. ${row.displayName}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.7f)
+                                )
+                                Text(
+                                    text = "${"%.2f".format(Locale.US, row.avgRangePct)}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CyanLab,
+                                    modifier = Modifier.weight(0.75f)
+                                )
+                                Text(
+                                    text = "${row.fulfilledCount}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    modifier = Modifier.weight(0.5f)
+                                )
+                                Text(
+                                    text = "$missed",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CrimsonBlocked,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                                Text(
+                                    text = "${"%.0f".format(Locale.US, hitPct)}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (hitPct >= 50.0) EmeraldPrimary else CrimsonBlocked,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                            }
                         }
                     }
                 }
@@ -623,17 +778,339 @@ private fun MostVolatileMonthCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun VolatilityMacroNewsBannerCard(
+    macroSnapshot: MacroRiskSnapshot?,
+    isRefreshingMacro: Boolean,
+    onRefreshMacro: () -> Unit,
+    onOpenNews: () -> Unit,
+    onOpenAsset: (String) -> Unit
+) {
+    val (todayItems, tomorrowItems) = remember(macroSnapshot) {
+        MarketNewsTrendEngine.todayAndTomorrowDrivers(macroSnapshot)
+    }
+    val featured = remember(todayItems, tomorrowItems, macroSnapshot) {
+        val combined = (todayItems + tomorrowItems).distinctBy { it.title }
+        if (combined.isNotEmpty()) combined.take(3)
+        else MarketNewsTrendEngine.buildReport(macroSnapshot, emptyMap()).dedicatedNews.take(2)
+    }
+    val updatedCot = remember(macroSnapshot?.checkedAtUtc) {
+        macroSnapshot?.checkedAtUtc?.let { SessionCalendar.formatCotFromUtcIso(it) } ?: "Actualizando..."
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("vol_macro_news_banner"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.55f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Newspaper,
+                        contentDescription = null,
+                        tint = AmberOnContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Por qué hay volatilidad HOY y qué viene MAÑANA",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = AmberOnContainer
+                        )
+                        Text(
+                            text = "Motor de noticias en vivo · Corte: $updatedCot",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onRefreshMacro,
+                    enabled = !isRefreshingMacro,
+                    modifier = Modifier.testTag("btn_vol_refresh_news")
+                ) {
+                    if (isRefreshingMacro) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Actualizar noticias de volatilidad",
+                            tint = AmberOnContainer
+                        )
+                    }
+                }
+            }
+
+            if (featured.isEmpty()) {
+                Text(
+                    text = macroSnapshot?.note?.takeIf { it.isNotBlank() }
+                        ?: "Consultando titulares de tasas de interés, FED, BanRep, IPC, acciones y cripto de hoy y mañana...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SemanticPill(
+                        text = "HOY: ${todayItems.size} noticias",
+                        containerColor = CrimsonContainer.copy(alpha = 0.85f),
+                        contentColor = CrimsonOnContainer
+                    )
+                    SemanticPill(
+                        text = "MAÑANA / AGENDA: ${tomorrowItems.size} eventos",
+                        containerColor = CyanContainer.copy(alpha = 0.85f),
+                        contentColor = CyanOnContainer
+                    )
+                }
+
+                featured.forEach { news ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SemanticPill(
+                                    text = news.horizonTag,
+                                    containerColor = if (news.horizonTag == "HOY") CrimsonContainer else CyanContainer,
+                                    contentColor = if (news.horizonTag == "HOY") CrimsonOnContainer else CyanOnContainer
+                                )
+                                Text(
+                                    text = news.marketGroup,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = news.title,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (news.whatItMeansEs.isNotBlank()) {
+                                Text(
+                                    text = "Qué implica: ${news.whatItMeansEs}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (news.affectedSymbols.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    news.affectedSymbols.take(6).forEach { sym ->
+                                        AssistChip(
+                                            onClick = { onOpenAsset(sym) },
+                                            label = {
+                                                Text(
+                                                    text = sym,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = onOpenNews,
+                    modifier = Modifier.testTag("btn_vol_open_all_news")
+                ) {
+                    Text(
+                        text = "Ver motor completo de noticias HOY/MAÑANA →",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VolatilityOscillationBandsCard(
+    items: List<DailyVolatilityItem>,
+    filterLabel: String
+) {
+    val avgVol = remember(items) {
+        if (items.isEmpty()) 0 else items.map { it.volatilityScore }.average().toInt()
+    }
+    val avgRange = remember(items) {
+        if (items.isEmpty()) 0.0 else items.map { it.dayRangePct }.average()
+    }
+    val upperSamples = remember(items) {
+        if (items.size >= 4) {
+            items.take(8).map { (it.volatilityScore.toFloat() / 100f).coerceIn(0.28f, 0.94f) }
+        } else {
+            listOf(0.52f, 0.64f, 0.56f, 0.84f, 0.68f, 0.78f)
+        }
+    }
+    val lowerSamples = remember(items) {
+        if (items.size >= 4) {
+            items.take(8).mapIndexed { idx, it ->
+                val base = ((it.dayRangePct.toFloat() / 4.5f).coerceIn(0.18f, 0.66f))
+                (base * 0.72f + (sin(idx * 1.1).toFloat() * 0.06f)).coerceIn(0.15f, 0.62f)
+            }
+        } else {
+            listOf(0.28f, 0.40f, 0.30f, 0.56f, 0.38f, 0.48f)
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("vol_oscillation_bands_card"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(20.dp),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Bandas de Oscilación ($filterLabel)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Banda superior Jade (impulso) · Banda Ámbar (rango base)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                SemanticPill(
+                    text = "Índ. $avgVol% · ${"%.2f".format(Locale.US, avgRange)}%",
+                    containerColor = EmeraldContainer,
+                    contentColor = EmeraldOnContainer
+                )
+            }
+
+            val gridC = MaterialTheme.colorScheme.outlineVariant
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val padY = 12f
+                val usableH = (h - padY * 2f).coerceAtLeast(1f)
+
+                for (g in 0..3) {
+                    val gy = padY + usableH * (g / 3f)
+                    drawLine(gridC.copy(alpha = 0.55f), Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
+                }
+
+                fun buildSmoothWave(samples: List<Float>): Pair<Path, Path> {
+                    val line = Path()
+                    val fill = Path()
+                    val n = samples.size.coerceAtLeast(2)
+                    val stepX = w / (n - 1).toFloat()
+                    val pts = samples.mapIndexed { i, v ->
+                        Offset(i * stepX, padY + (1f - v.coerceIn(0.05f, 0.96f)) * usableH)
+                    }
+                    line.moveTo(pts.first().x, pts.first().y)
+                    fill.moveTo(pts.first().x, h - padY)
+                    fill.lineTo(pts.first().x, pts.first().y)
+                    for (i in 0 until pts.size - 1) {
+                        val p0 = pts[i]
+                        val p1 = pts[i + 1]
+                        val midX = (p0.x + p1.x) / 2f
+                        line.cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                        fill.cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                    }
+                    fill.lineTo(pts.last().x, h - padY)
+                    fill.close()
+                    return line to fill
+                }
+
+                val (upperLine, upperFill) = buildSmoothWave(upperSamples)
+                val (lowerLine, lowerFill) = buildSmoothWave(lowerSamples)
+
+                drawPath(
+                    upperFill,
+                    Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.22f), Color.Transparent))
+                )
+                drawPath(
+                    lowerFill,
+                    Brush.verticalGradient(listOf(AmberWarning.copy(alpha = 0.26f), Color.Transparent))
+                )
+                drawPath(
+                    upperLine,
+                    EmeraldPrimary,
+                    style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
+                    lowerLine,
+                    AmberWarning,
+                    style = Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun VolatilityInstrumentCard(
     item: DailyVolatilityItem,
     rankBadge: String?,
+    bars: List<MarketBar> = emptyList(),
+    newsDrivers: List<DedicatedInstrumentNewsItem> = emptyList(),
     onClick: () -> Unit
 ) {
     val (patternBg, patternFg) = when (item.pattern) {
-        VolatilityPatternType.ALZA_FIRME -> EmeraldContainer.copy(alpha = 0.75f) to EmeraldOnContainer
-        VolatilityPatternType.BAJA_FIRME -> CrimsonContainer.copy(alpha = 0.75f) to CrimsonOnContainer
-        VolatilityPatternType.ZIGZAG_RANGO -> CyanContainer.copy(alpha = 0.75f) to CyanOnContainer
-        VolatilityPatternType.PICOS_TENDENCIA_ALCISTA -> EmeraldContainer.copy(alpha = 0.55f) to EmeraldOnContainer
-        VolatilityPatternType.PICOS_TENDENCIA_BAJISTA -> AmberContainer.copy(alpha = 0.75f) to AmberOnContainer
+        VolatilityPatternType.ALZA_FIRME -> EmeraldContainer to EmeraldOnContainer
+        VolatilityPatternType.BAJA_FIRME -> CrimsonContainer to CrimsonOnContainer
+        VolatilityPatternType.ZIGZAG_RANGO -> CyanContainer to CyanOnContainer
+        VolatilityPatternType.PICOS_TENDENCIA_ALCISTA -> EmeraldContainer to EmeraldOnContainer
+        VolatilityPatternType.PICOS_TENDENCIA_BAJISTA -> AmberContainer to AmberOnContainer
+    }
+    val sparkColor = when (item.pattern) {
+        VolatilityPatternType.ALZA_FIRME, VolatilityPatternType.PICOS_TENDENCIA_ALCISTA -> EmeraldPrimary
+        VolatilityPatternType.BAJA_FIRME -> CrimsonBlocked
+        VolatilityPatternType.ZIGZAG_RANGO -> CyanLab
+        VolatilityPatternType.PICOS_TENDENCIA_BAJISTA -> AmberWarning
     }
     val classLabel = when (item.assetClass) {
         AssetClass.FX -> "Divisa"
@@ -647,11 +1124,12 @@ private fun VolatilityInstrumentCard(
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .testTag("vol_card_${item.symbol}"),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        shadowElevation = 2.dp,
         border = BorderStroke(
-            width = if (rankBadge != null) 1.3.dp else 0.85.dp,
-            color = if (rankBadge != null) EmeraldOnContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+            width = 1.dp,
+            color = if (rankBadge != null) EmeraldPrimary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Column(
@@ -673,24 +1151,34 @@ private fun VolatilityInstrumentCard(
                         }
                         Text(
                             text = item.displayName,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
-                        text = "$classLabel · Rango hoy: ${"%.2f".format(Locale.US, item.dayRangePct)}% · Apertura: ${"%+.2f".format(Locale.US, item.openReturnPct)}%",
+                        text = "$classLabel · Rango: ${"%.2f".format(Locale.US, item.dayRangePct)}% · Ap.: ${"%+.2f".format(Locale.US, item.openReturnPct)}%",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+
+                // Right-side Mini-Trend Sparkline matching the Shield visual guide
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    VolatilityMiniSparkline(
+                        bars = bars,
+                        openReturnPct = item.openReturnPct,
+                        lineColor = sparkColor,
+                        modifier = Modifier
+                            .width(68.dp)
+                            .height(30.dp)
+                    )
                     SemanticPill(
-                        text = "Vol. ${item.volatilityScore}%",
+                        text = "${item.volatilityScore}%",
                         containerColor = patternBg,
                         contentColor = patternFg
                     )
@@ -729,6 +1217,108 @@ private fun VolatilityInstrumentCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // News driver box explaining WHY this specific instrument is volatile today
+            val topDriver = newsDrivers.firstOrNull()
+            Surface(
+                color = if (topDriver != null) AmberContainer.copy(alpha = 0.30f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (topDriver != null) AmberOnContainer.copy(alpha = 0.30f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (topDriver != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Newspaper,
+                                contentDescription = null,
+                                tint = AmberOnContainer,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Noticia que afecta hoy este indicador (${topDriver.horizonTag}):",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = AmberOnContainer
+                            )
+                        }
+                        Text(
+                            text = topDriver.title,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (topDriver.volatilityImpactEs.isNotBlank() || topDriver.whatItMeansEs.isNotBlank()) {
+                            Text(
+                                text = topDriver.whatItMeansEs.ifBlank { topDriver.volatilityImpactEs },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Contexto de noticias: sin titular macro específico en las últimas 24h; la volatilidad de ${item.displayName} responde hoy al flujo técnico y liquidez de sesión.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun VolatilityMiniSparkline(
+    bars: List<MarketBar>,
+    openReturnPct: Double,
+    lineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val points = remember(bars, openReturnPct) {
+        val recent = bars.takeLast(14).map { it.close }
+        if (recent.size >= 3) {
+            recent
+        } else if (openReturnPct >= 0.0) {
+            listOf(1.0, 1.04, 0.99, 1.08, 1.05, 1.14)
+        } else {
+            listOf(1.14, 1.09, 1.12, 1.02, 1.05, 0.96)
+        }
+    }
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val minV = points.minOrNull() ?: 0.0
+        val maxV = points.maxOrNull() ?: 1.0
+        val span = (maxV - minV).coerceAtLeast(1e-6)
+        val stepX = w / (points.size - 1).coerceAtLeast(1)
+        val pad = 3f
+        val usableH = (h - pad * 2f).coerceAtLeast(1f)
+        val path = Path()
+        val fill = Path()
+        points.forEachIndexed { idx, v ->
+            val x = idx * stepX
+            val y = pad + (1f - ((v - minV) / span).toFloat()) * usableH
+            if (idx == 0) {
+                path.moveTo(x, y)
+                fill.moveTo(x, h - pad)
+                fill.lineTo(x, y)
+            } else {
+                path.lineTo(x, y)
+                fill.lineTo(x, y)
+            }
+        }
+        fill.lineTo((points.size - 1) * stepX, h - pad)
+        fill.close()
+        drawPath(fill, Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.18f), Color.Transparent)))
+        drawPath(path, lineColor, style = Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+

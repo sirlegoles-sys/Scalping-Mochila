@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -48,11 +49,19 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.AppScreen
 import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CeruleanContainer
+import com.example.ui.theme.CeruleanOnContainer
+import com.example.ui.theme.CrimsonContainer
+import com.example.ui.theme.CrimsonOnContainer
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldOnContainer
 import java.util.Locale
 
 /**
- * Modern borderless fintech "Explorar / Más" menu with circular tinted icon badges
- * and soft-elevated rounded cards (zero rigid grid borders).
+ * Clean Shield Daylight "Más / Explorar" menu using only official Shield palette tokens
+ * (Cerulean, Jade, Golden Amber, Soft Coral on pure white cards over Ice White).
  */
 @Composable
 fun MasScreen(
@@ -64,19 +73,21 @@ fun MasScreen(
     val globalEff = state.effectivenessBoard?.global
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Explorar",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    text = "Más herramientas",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Todas las herramientas en tiempo real con horario de Colombia.",
+                    text = "Todas las secciones de Scalping Mochila en hora Colombia (COT).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -85,10 +96,10 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.Newspaper,
-                iconBg = Color(0xFFFFE4E6),
-                iconTint = Color(0xFFB71C1C),
+                iconBg = CrimsonContainer,
+                iconTint = CrimsonOnContainer,
                 title = "Noticias y Tendencias",
-                subtitle = "Noticias por activo, pisos/techos y qué se espera esta y la próxima semana",
+                subtitle = "Noticias HOY y MAÑANA por activo, tasas de interés y explicación de volatilidad",
                 testTag = "mas_noticias"
             ) {
                 onNavigate(AppScreen.NOTICIAS)
@@ -97,8 +108,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.School,
-                iconBg = Color(0xFFE0E7FF),
-                iconTint = Color(0xFF4F46E5),
+                iconBg = CeruleanContainer,
+                iconTint = CeruleanOnContainer,
                 title = "Formación y Diccionario",
                 subtitle = "Todas las estrategias explicadas fácil, guía gráfica de indicadores y glosario",
                 testTag = "mas_formacion"
@@ -109,25 +120,25 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.AutoGraph,
-                iconBg = Color(0xFFECE8FF),
-                iconTint = Color(0xFF6347F5),
+                iconBg = CeruleanContainer,
+                iconTint = CeruleanOnContainer,
                 title = "Comparador de gráficas en vivo",
-                subtitle = "Lienzo en blanco para superponer divisas, criptos y Colombia",
+                subtitle = "Superposición de curvas y divergencia multi-activo en tiempo real",
                 testTag = "mas_comparador"
             ) {
                 onNavigate(AppScreen.COMPARADOR)
             }
         }
         item {
-            val effSub = if (globalEff != null && globalEff.evaluatedCount > 0) {
-                "Acierto global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}% · ${globalEff.hitsCount}/${globalEff.evaluatedCount} (meta ≥ $0.50 USD)"
+            val effSub = if (globalEff != null && (globalEff.rapidWinsCount + globalEff.rapidLossesCount + globalEff.longWinsCount + globalEff.longLossesCount) > 0) {
+                "Rápidas 30m: ${globalEff.rapidWinsCount}✓/${globalEff.rapidLossesCount}✗ · Largo 16h: ${globalEff.longWinsCount}✓/${globalEff.longLossesCount}✗ · Global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}%"
             } else {
-                "Seguimiento 24/7 por divisa, cripto y total (meta ≥ $0.50 USD)"
+                "Ganada/Perdida Rápida (30m), Largo Plazo (16h) y Seguimiento Rápida → Largo"
             }
             MenuLinkRow(
                 icon = Icons.Rounded.EmojiEvents,
-                iconBg = Color(0xFFD9F6EC),
-                iconTint = Color(0xFF0E8F6B),
+                iconBg = EmeraldContainer,
+                iconTint = EmeraldOnContainer,
                 title = "Resultados y Efectividad",
                 subtitle = effSub,
                 testTag = "mas_efectividad"
@@ -138,8 +149,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.AccountBalanceWallet,
-                iconBg = Color(0xFFFFECE3),
-                iconTint = Color(0xFFD9653B),
+                iconBg = AmberContainer,
+                iconTint = AmberOnContainer,
                 title = "Control Financiero y XTB",
                 subtitle = "Entradas, informes diarios/semanales/mensuales y CSV (${state.journalEntries.size} reg.)"
             ) {
@@ -149,8 +160,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.TrendingUp,
-                iconBg = Color(0xFFDFEEFF),
-                iconTint = Color(0xFF1976D2),
+                iconBg = EmeraldContainer,
+                iconTint = EmeraldOnContainer,
                 title = "Tendencias M15 / H1",
                 subtitle = "Escalera % desde apertura y lectura limpia (${state.trendSnapshots.size} activos)"
             ) {
@@ -160,8 +171,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.Schedule,
-                iconBg = Color(0xFFFFF1D6),
-                iconTint = Color(0xFFD98A1C),
+                iconBg = AmberContainer,
+                iconTint = AmberOnContainer,
                 title = "Sesiones y Horarios",
                 subtitle = "NY, Londres, Tokio (7pm) y Cripto 24/7 en hora Colombia"
             ) {
@@ -171,10 +182,10 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.AutoAwesome,
-                iconBg = Color(0xFFFCE6F2),
-                iconTint = Color(0xFFC23C7E),
+                iconBg = CeruleanContainer,
+                iconTint = CeruleanOnContainer,
                 title = "Estrategias (3 bloques activos)",
-                subtitle = "Rápidas (scalping), Día / Swing y Análisis Largo Plazo (burbuja, pánico, 3-3-3)"
+                subtitle = "Rápidas (30m), Largo Plazo / Swing (16h) y Seguimiento / Divergencia"
             ) {
                 onNavigate(AppScreen.ESTRATEGIAS)
             }
@@ -182,10 +193,10 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.Tune,
-                iconBg = Color(0xFFECE8FF),
-                iconTint = Color(0xFF6347F5),
+                iconBg = CeruleanContainer,
+                iconTint = CeruleanOnContainer,
                 title = "Perfil, Huella y Ajustes",
-                subtitle = "Tu foto, cuenta, huella digital, país/idioma, temas y actualizar APK"
+                subtitle = "Tu foto, cuenta, huella digital, país/idioma, estilos y actualizar APK"
             ) {
                 onNavigate(AppScreen.AJUSTES)
             }
@@ -193,8 +204,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.CurrencyExchange,
-                iconBg = Color(0xFFDCF5F8),
-                iconTint = Color(0xFF148E9E),
+                iconBg = EmeraldContainer,
+                iconTint = EmeraldOnContainer,
                 title = "Mercados 10+10 + Colombia",
                 subtitle = "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano"
             ) {
@@ -204,8 +215,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.Description,
-                iconBg = Color(0xFFFFECE3),
-                iconTint = Color(0xFFD9653B),
+                iconBg = AmberContainer,
+                iconTint = AmberOnContainer,
                 title = "Manual PDF (español)",
                 subtitle = "Guía rápida de 2 páginas lista para abrir o compartir"
             ) {
@@ -218,8 +229,8 @@ fun MasScreen(
         item {
             MenuLinkRow(
                 icon = Icons.Rounded.Science,
-                iconBg = Color(0xFFDFEEFF),
-                iconTint = Color(0xFF1976D2),
+                iconBg = CeruleanContainer,
+                iconTint = CeruleanOnContainer,
                 title = "Pruebas técnicas",
                 subtitle = "Paridad determinista, calendario y auditoría interna"
             ) {
@@ -244,11 +255,12 @@ private fun MenuLinkRow(
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .let { if (testTag != null) it.testTag(testTag) else it }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(22.dp),
-        shadowElevation = 3.dp
+        shape = RoundedCornerShape(18.dp),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),

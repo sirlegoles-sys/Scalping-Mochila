@@ -56,8 +56,8 @@ fun SignalDetailCard(
     val chartBars = remember(folio.bars, extendedBars) {
         if (extendedBars.size > folio.bars.size) extendedBars else folio.bars
     }
+    val cardContext = androidx.compose.ui.platform.LocalContext.current
     var showExpandedChart by remember { mutableStateOf(false) }
-    var showTradingView by remember { mutableStateOf(false) }
 
     val viableInfo = com.example.domain.RiskGate.assessViableSpot(folio)
     val takeProfitRef = viableInfo.takeProfitRef.takeIf { it > 0.0 && it != folio.annotation.entryRefPrice }
@@ -73,18 +73,11 @@ fun SignalDetailCard(
             engineId = folio.engineId,
             onOpenTradingView = {
                 showExpandedChart = false
-                showTradingView = true
+                TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol)
             },
             onDismiss = { showExpandedChart = false },
             direction = folio.direction,
             alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc
-        )
-    }
-
-    if (showTradingView) {
-        TradingViewChartDialog(
-            symbol = folio.symbol,
-            onDismiss = { showTradingView = false }
         )
     }
 
@@ -212,7 +205,7 @@ fun SignalDetailCard(
                 takeProfitPrice = takeProfitRef,
                 engineId = folio.engineId,
                 onRequestExpand = { showExpandedChart = true },
-                onRequestTradingView = { showTradingView = true }
+                onRequestTradingView = { TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol) }
             )
 
             if (showInlineProjection) {
@@ -225,7 +218,7 @@ fun SignalDetailCard(
                     invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
                     alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc,
                     onExpandChart = { showExpandedChart = true },
-                    onOpenTradingView = { showTradingView = true }
+                    onOpenTradingView = { TradingViewSymbolMapper.openDirectly(cardContext, folio.symbol) }
                 )
             }
 

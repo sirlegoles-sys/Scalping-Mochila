@@ -17,6 +17,20 @@ enum class EffectivenessVerdict(val label: String) {
     EN_CURSO("En curso (evaluando)")
 }
 
+enum class Rapid30mVerdict(val label: String, val shortLabel: String) {
+    GANADA_RAPIDA("Ganada Rápida (30m)", "Ganada Rápida"),
+    PERDIDA_RAPIDA("Perdida Rápida (30m)", "Perdida Rápida"),
+    EN_CURSO_30M("Rápida en curso (<30m)", "En curso 30m"),
+    NO_APLICA_LARGO("Señal Largo Plazo", "Largo Plazo")
+}
+
+enum class Long16hVerdict(val label: String, val shortLabel: String) {
+    GANADA_LARGO("Ganada Largo (16h)", "Ganada Largo"),
+    PERDIDA_LARGO("Perdida Largo (16h)", "Perdida Largo"),
+    SEGUIMIENTO_16H("Seguimiento → Largo 16h", "Seguimiento 16h"),
+    NO_APLICA("Resuelta en Rápida", "—")
+}
+
 data class VerifiedSignalRecord(
     val signalId: String,
     val symbol: String,
@@ -39,7 +53,12 @@ data class VerifiedSignalRecord(
     val crossedDays: Int = 0,
     val estimatedSwapUsd: Double = 0.0,
     val netUtilityAfterSwapUsd: Double = peakUtilityUsd,
-    val swing16hCompleted: Boolean = false
+    val swing16hCompleted: Boolean = false,
+    val isLongTermSignal: Boolean = false,
+    val rapid30mVerdict: Rapid30mVerdict = Rapid30mVerdict.EN_CURSO_30M,
+    val long16hVerdict: Long16hVerdict = Long16hVerdict.NO_APLICA,
+    val isRapidToLongFollowUp: Boolean = false,
+    val rapidPeakUtilityUsd: Double = 0.0
 )
 
 data class AssetEffectivenessRow(
@@ -54,7 +73,18 @@ data class AssetEffectivenessRow(
     val pendingCount: Int,
     val hitRatePct: Double, // 0.0..100.0
     val avgPeakUtilityUsd: Double,
-    val records: List<VerifiedSignalRecord>
+    val records: List<VerifiedSignalRecord>,
+    val rapidWinsCount: Int = 0,
+    val rapidLossesCount: Int = 0,
+    val rapidPendingCount: Int = 0,
+    val rapidHitRatePct: Double = 0.0,
+    val longWinsCount: Int = 0,
+    val longLossesCount: Int = 0,
+    val longFollowUpPendingCount: Int = 0,
+    val longHitRatePct: Double = 0.0,
+    val rapidToLongFollowUpCount: Int = 0,
+    val rapidToLongWinsCount: Int = 0,
+    val rapidToLongLossesCount: Int = 0
 )
 
 data class CategoryEffectivenessSummary(
@@ -66,7 +96,18 @@ data class CategoryEffectivenessSummary(
     val pendingCount: Int,
     val hitRatePct: Double,
     val bestInstrumentSymbol: String?,
-    val bestInstrumentLabel: String
+    val bestInstrumentLabel: String,
+    val rapidWinsCount: Int = 0,
+    val rapidLossesCount: Int = 0,
+    val rapidPendingCount: Int = 0,
+    val rapidHitRatePct: Double = 0.0,
+    val longWinsCount: Int = 0,
+    val longLossesCount: Int = 0,
+    val longFollowUpPendingCount: Int = 0,
+    val longHitRatePct: Double = 0.0,
+    val rapidToLongFollowUpCount: Int = 0,
+    val rapidToLongWinsCount: Int = 0,
+    val rapidToLongLossesCount: Int = 0
 )
 
 data class StrategyEffectivenessRow(
@@ -79,7 +120,11 @@ data class StrategyEffectivenessRow(
     val failsCount: Int,
     val pendingCount: Int,
     val hitRatePct: Double,
-    val avgPeakUtilityUsd: Double
+    val avgPeakUtilityUsd: Double,
+    val rapidWinsCount: Int = 0,
+    val rapidLossesCount: Int = 0,
+    val longWinsCount: Int = 0,
+    val longLossesCount: Int = 0
 )
 
 data class EffectivenessSummaryBoard(
@@ -187,6 +232,21 @@ object EffectivenessVerifierEngine {
                 val rate = if (evalCount > 0) (hits.toDouble() / evalCount * 100.0) else 0.0
                 val avgUtil = list.map { it.netUtilityAfterSwapUsd }.average().takeIf { !it.isNaN() } ?: 0.0
                 val sortedList = list.sortedByDescending { it.anchorEpochMs }
+
+                val rWins = list.count { it.rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA }
+                val rLosses = list.count { it.rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA }
+                val rPending = list.count { it.rapid30mVerdict == Rapid30mVerdict.EN_CURSO_30M }
+                val rRate = if (rWins + rLosses > 0) (rWins * 100.0 / (rWins + rLosses)) else 0.0
+
+                val lWins = list.count { it.long16hVerdict == Long16hVerdict.GANADA_LARGO }
+                val lLosses = list.count { it.long16hVerdict == Long16hVerdict.PERDIDA_LARGO }
+                val lPending = list.count { it.long16hVerdict == Long16hVerdict.SEGUIMIENTO_16H }
+                val lRate = if (lWins + lLosses > 0) (lWins * 100.0 / (lWins + lLosses)) else 0.0
+
+                val r2lTotal = list.count { it.isRapidToLongFollowUp }
+                val r2lWins = list.count { it.isRapidToLongFollowUp && it.long16hVerdict == Long16hVerdict.GANADA_LARGO }
+                val r2lLosses = list.count { it.isRapidToLongFollowUp && it.long16hVerdict == Long16hVerdict.PERDIDA_LARGO }
+
                 AssetEffectivenessRow(
                     symbol = sym,
                     displayName = InstrumentCatalog.shortFullName(sym),
@@ -199,7 +259,18 @@ object EffectivenessVerifierEngine {
                     pendingCount = pending,
                     hitRatePct = rate,
                     avgPeakUtilityUsd = avgUtil,
-                    records = sortedList
+                    records = sortedList,
+                    rapidWinsCount = rWins,
+                    rapidLossesCount = rLosses,
+                    rapidPendingCount = rPending,
+                    rapidHitRatePct = rRate,
+                    longWinsCount = lWins,
+                    longLossesCount = lLosses,
+                    longFollowUpPendingCount = lPending,
+                    longHitRatePct = lRate,
+                    rapidToLongFollowUpCount = r2lTotal,
+                    rapidToLongWinsCount = r2lWins,
+                    rapidToLongLossesCount = r2lLosses
                 )
             }
             .sortedWith(
@@ -223,14 +294,18 @@ object EffectivenessVerifierEngine {
                 StrategyEffectivenessRow(
                     strategyKey = key,
                     strategyName = key,
-                    isLongTerm = list.any { it.horizonTypeLabel.contains("Largo", ignoreCase = true) || it.horizonTypeLabel.contains("Swing", ignoreCase = true) },
+                    isLongTerm = list.any { it.isLongTermSignal },
                     totalSignals = list.size,
                     evaluatedCount = evalCount,
                     hitsCount = hits,
                     failsCount = fails,
                     pendingCount = pending,
                     hitRatePct = rate,
-                    avgPeakUtilityUsd = avgUtil
+                    avgPeakUtilityUsd = avgUtil,
+                    rapidWinsCount = list.count { it.rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA },
+                    rapidLossesCount = list.count { it.rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA },
+                    longWinsCount = list.count { it.long16hVerdict == Long16hVerdict.GANADA_LARGO },
+                    longLossesCount = list.count { it.long16hVerdict == Long16hVerdict.PERDIDA_LARGO }
                 )
             }
             .sortedWith(
@@ -345,7 +420,20 @@ object EffectivenessVerifierEngine {
         var maxCrossedDays = 0
         var resolvedSwapUsd = 0.0
 
-        for ((bar, bMs) in subsequent) {
+        // Explicit 30-minute Rapid evaluation trackers
+        val rapidWindowMs = RAPID_WINDOW_MIN * 60_000L
+        var rapidMaxFavDist = 0.0
+        var hitTargetWithin30m = false
+        var hitInvalidationWithin30m = false
+        var hasPost30mBars = false
+        var hitTargetPost30mNetOfSwap = false
+
+        for ((idx, pair) in subsequent.withIndex()) {
+            val (bar, bMs) = pair
+            val deltaMs = if (anchorMs != null) (bMs - anchorMs) else ((idx + 1) * 5 * 60_000L)
+            val isWithin30m = deltaMs <= rapidWindowMs
+            if (!isWithin30m) hasPost30mBars = true
+
             val crossedDaysAtBar = if (anchorMs != null) countCrossedDays(anchorMs, bMs) else 0
             if (crossedDaysAtBar > maxCrossedDays) maxCrossedDays = crossedDaysAtBar
             val swapAtBar = crossedDaysAtBar * dailySwapRate
@@ -356,6 +444,7 @@ object EffectivenessVerifierEngine {
                 SignalDirection.NEUTRAL -> 0.0
             }
             if (favDist > maxFavDist) maxFavDist = favDist
+            if (isWithin30m && favDist > rapidMaxFavDist) rapidMaxFavDist = favDist
 
             val reachedInv = when (folio.direction) {
                 SignalDirection.LONG -> bar.low <= inv
@@ -379,10 +468,24 @@ object EffectivenessVerifierEngine {
             val reachedNetWin = (netUtilAtBar >= TARGET_UTILITY_USD && favPct >= minRealMovePct) ||
                 (reachedTargetPrice && netUtilAtBar >= TARGET_UTILITY_USD)
 
-            if (reachedNetWin) {
+            if (isWithin30m) {
+                if (reachedNetWin && !hitInvalidationWithin30m) {
+                    hitTargetWithin30m = true
+                } else if (reachedInv && !hitTargetWithin30m) {
+                    hitInvalidationWithin30m = true
+                }
+            } else {
+                if (reachedNetWin) {
+                    hitTargetPost30mNetOfSwap = true
+                }
+            }
+
+            if (reachedNetWin && !hitTargetNetOfSwap) {
                 hitTargetNetOfSwap = true
                 resolvedSwapUsd = swapAtBar
-                break
+                // For long-term or already past 30m, we can break once 16h win is confirmed.
+                // If rapid won within 30m and there are post-30m bars, continue scanning so we also record 16h follow-up!
+                if (isLongTerm || !isWithin30m) break
             }
             if (reachedInv) {
                 // Fast signal hit stop -> enters 16h Swing follow-up (keeps scanning subsequent bars up to 16h to see if reversal recovers >= $0.50 net!)
@@ -401,9 +504,18 @@ object EffectivenessVerifierEngine {
                 else -> 0.0
             }
         }
+        val rapidPeakUtilityUsd = if (subsequent.isNotEmpty()) {
+            ((rapidMaxFavDist / stopDist) * estCostUsd).coerceAtMost(estCostUsd * 6.0)
+        } else if (!isLongTerm && folio.outcomeLight == OutcomeTrafficLight.VERDE) {
+            peakGrossUtilityUsd
+        } else {
+            0.0
+        }
         val netUtilityAfterSwap = (peakGrossUtilityUsd - finalSwapUsd).coerceAtLeast(0.0)
         val swing16hFinished = effectiveElapsedMin >= SWING_HOLD_WINDOW_MIN ||
             (wallElapsedMin >= SWING_HOLD_WINDOW_MIN && subsequent.isNotEmpty())
+
+        val isLiveSignal = !folio.signalId.startsWith("NY18", ignoreCase = true)
 
         val verdict = when {
             hitTargetNetOfSwap -> EffectivenessVerdict.ACIERTO_5_USD
@@ -411,7 +523,6 @@ object EffectivenessVerifierEngine {
             swing16hFinished -> EffectivenessVerdict.FALLO
             folio.outcomeLight == OutcomeTrafficLight.VERDE -> EffectivenessVerdict.ACIERTO_5_USD
             folio.outcomeLight == OutcomeTrafficLight.ROJO -> {
-                val isLiveSignal = !folio.signalId.startsWith("NY18", ignoreCase = true)
                 if (!isLongTerm && wallElapsedMin < SWING_HOLD_WINDOW_MIN && isLiveSignal) {
                     EffectivenessVerdict.SEGUIMIENTO_SWING_16H
                 } else {
@@ -421,19 +532,72 @@ object EffectivenessVerifierEngine {
             else -> EffectivenessVerdict.EN_CURSO
         }
 
+        // 1) Explicit 30-Minute Rapid Verdict (Ganada Rápida vs Perdida Rápida vs En curso <30m)
+        val rapid30mElapsed = effectiveElapsedMin >= RAPID_WINDOW_MIN ||
+            (wallElapsedMin >= RAPID_WINDOW_MIN && (subsequent.isNotEmpty() || !isLiveSignal))
+        val rapid30mVerdict = when {
+            isLongTerm -> Rapid30mVerdict.NO_APLICA_LARGO
+            hitTargetWithin30m -> Rapid30mVerdict.GANADA_RAPIDA
+            hitInvalidationWithin30m -> Rapid30mVerdict.PERDIDA_RAPIDA
+            rapid30mElapsed -> Rapid30mVerdict.PERDIDA_RAPIDA
+            subsequent.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.VERDE -> Rapid30mVerdict.GANADA_RAPIDA
+            subsequent.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.ROJO -> Rapid30mVerdict.PERDIDA_RAPIDA
+            else -> Rapid30mVerdict.EN_CURSO_30M
+        }
+
+        // 2) Explicit 16-Hour Long-Term Verdict (native Largo Plazo OR Rápida passed to 16h Follow-Up)
+        // Rule: any Rápida that misses 30m OR continues into 16h follow-up keeps its 30m label
+        // (Rápida Ganada / Rápida Perdida) AND receives a 16h Largo outcome (Ganada Largo / Perdida Largo / Seguimiento 16h).
+        val isRapidToLongFollowUp = !isLongTerm && (
+            rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA ||
+                hitRapidInvalidation ||
+                hasPost30mBars ||
+                (rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA && !folio.isActive && wallElapsedMin >= RAPID_WINDOW_MIN)
+            )
+        val long16hVerdict = when {
+            isLongTerm -> when (verdict) {
+                EffectivenessVerdict.ACIERTO_5_USD -> Long16hVerdict.GANADA_LARGO
+                EffectivenessVerdict.FALLO -> Long16hVerdict.PERDIDA_LARGO
+                else -> Long16hVerdict.SEGUIMIENTO_16H
+            }
+            isRapidToLongFollowUp -> when {
+                hitTargetPost30mNetOfSwap -> Long16hVerdict.GANADA_LARGO
+                rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA && hitTargetNetOfSwap -> Long16hVerdict.GANADA_LARGO
+                rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA && hitTargetNetOfSwap && swing16hFinished -> Long16hVerdict.GANADA_LARGO
+                swing16hFinished -> Long16hVerdict.PERDIDA_LARGO
+                verdict == EffectivenessVerdict.FALLO -> Long16hVerdict.PERDIDA_LARGO
+                subsequent.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.VERDE && wallElapsedMin >= SWING_HOLD_WINDOW_MIN -> Long16hVerdict.GANADA_LARGO
+                else -> Long16hVerdict.SEGUIMIENTO_16H
+            }
+            else -> Long16hVerdict.NO_APLICA
+        }
+
         val swapTag = if (totalCrossedDays > 0) {
             " · cambio de día ($totalCrossedDays d) swap -$${"%.2f".format(Locale.US, finalSwapUsd)}"
         } else ""
 
-        val detail = when (verdict) {
-            EffectivenessVerdict.ACIERTO_5_USD ->
-                "Cumplió meta neta (≥ $0.50): +$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag en ${if (elapsedMin > 0) "${elapsedMin}m" else "ventana"} ($horizonLabel)."
-            EffectivenessVerdict.SEGUIMIENTO_SWING_16H ->
-                "Rápida perdida → ${SignalLifecycleEvaluator.SWING_16H_OPERATIONAL_NOTE} (${elapsedMin / 60}h/16h$swapTag)."
-            EffectivenessVerdict.FALLO ->
-                "Perdida definitiva tras 16h sin recuperar +$0.50 USD neto (pico neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
-            EffectivenessVerdict.EN_CURSO ->
-                "En seguimiento (${elapsedMin}m / ${fullWindowMin}m · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+        val detail = when {
+            isLongTerm -> when (long16hVerdict) {
+                Long16hVerdict.GANADA_LARGO ->
+                    "Ganada a Largo Plazo (16h): +$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag."
+                Long16hVerdict.PERDIDA_LARGO ->
+                    "Perdida a Largo Plazo (16h): no alcanzó +$0.50 USD neto (pico +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+                else ->
+                    "Largo Plazo en seguimiento (${elapsedMin / 60}h/16h · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+            }
+            isRapidToLongFollowUp -> {
+                val rapidTxt = rapid30mVerdict.shortLabel
+                val longTxt = when (long16hVerdict) {
+                    Long16hVerdict.GANADA_LARGO -> "Ganada a Largo (16h · +$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag)"
+                    Long16hVerdict.PERDIDA_LARGO -> "Perdida a Largo (16h · pico +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)"
+                    else -> "Seguimiento Rápida → Largo (${elapsedMin / 60}h/16h$swapTag)"
+                }
+                "$rapidTxt (30m) · $longTxt."
+            }
+            rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA ->
+                "Ganada Rápida (30m): cumplió ≥ $0.50 neto (+$${"%.2f".format(Locale.US, maxOf(netUtilityAfterSwap, rapidPeakUtilityUsd))}) en ventana rápida."
+            else ->
+                "Rápida en curso (${elapsedMin}m/30m · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
         }
 
         return VerifiedSignalRecord(
@@ -458,7 +622,12 @@ object EffectivenessVerifierEngine {
             crossedDays = totalCrossedDays,
             estimatedSwapUsd = finalSwapUsd,
             netUtilityAfterSwapUsd = netUtilityAfterSwap,
-            swing16hCompleted = swing16hFinished
+            swing16hCompleted = swing16hFinished,
+            isLongTermSignal = isLongTerm,
+            rapid30mVerdict = rapid30mVerdict,
+            long16hVerdict = long16hVerdict,
+            isRapidToLongFollowUp = isRapidToLongFollowUp,
+            rapidPeakUtilityUsd = rapidPeakUtilityUsd
         )
     }
 
@@ -472,6 +641,21 @@ object EffectivenessVerifierEngine {
         val pending = rows.sumOf { it.pendingCount }
         val evaluated = hits + fails
         val rate = if (evaluated > 0) (hits.toDouble() / evaluated * 100.0) else 0.0
+
+        val rWins = rows.sumOf { it.rapidWinsCount }
+        val rLosses = rows.sumOf { it.rapidLossesCount }
+        val rPending = rows.sumOf { it.rapidPendingCount }
+        val rRate = if (rWins + rLosses > 0) (rWins * 100.0 / (rWins + rLosses)) else 0.0
+
+        val lWins = rows.sumOf { it.longWinsCount }
+        val lLosses = rows.sumOf { it.longLossesCount }
+        val lPending = rows.sumOf { it.longFollowUpPendingCount }
+        val lRate = if (lWins + lLosses > 0) (lWins * 100.0 / (lWins + lLosses)) else 0.0
+
+        val r2lTotal = rows.sumOf { it.rapidToLongFollowUpCount }
+        val r2lWins = rows.sumOf { it.rapidToLongWinsCount }
+        val r2lLosses = rows.sumOf { it.rapidToLongLossesCount }
+
         val best = rows
             .filter { it.evaluatedCount > 0 }
             .maxWithOrNull(
@@ -498,7 +682,18 @@ object EffectivenessVerifierEngine {
             pendingCount = pending,
             hitRatePct = rate,
             bestInstrumentSymbol = best?.symbol,
-            bestInstrumentLabel = bestLabel
+            bestInstrumentLabel = bestLabel,
+            rapidWinsCount = rWins,
+            rapidLossesCount = rLosses,
+            rapidPendingCount = rPending,
+            rapidHitRatePct = rRate,
+            longWinsCount = lWins,
+            longLossesCount = lLosses,
+            longFollowUpPendingCount = lPending,
+            longHitRatePct = lRate,
+            rapidToLongFollowUpCount = r2lTotal,
+            rapidToLongWinsCount = r2lWins,
+            rapidToLongLossesCount = r2lLosses
         )
     }
 }

@@ -97,9 +97,9 @@ fun FichaScreen(
     val viableSpot = RiskGate.assessViableSpot(folio, assetCircuitOpen = circuitOpen)
     val outbox = state.outboxEntries.firstOrNull { it.signalId == folio.signalId }
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
+    val context = androidx.compose.ui.platform.LocalContext.current
     var section by remember { mutableIntStateOf(0) } // 0=3 Gráficas, 1=Resultado, 2=Envío
     var showExpandedChart by remember { mutableStateOf(false) }
-    var showTradingView by remember { mutableStateOf(false) }
 
     val extendedBars = remember(folio.symbol, folio.bars, state.liveM5BySymbol) {
         val live = state.liveM5BySymbol[folio.symbol].orEmpty()
@@ -126,18 +126,11 @@ fun FichaScreen(
             engineId = folio.engineId,
             onOpenTradingView = {
                 showExpandedChart = false
-                showTradingView = true
+                com.example.ui.components.TradingViewSymbolMapper.openDirectly(context, folio.symbol)
             },
             onDismiss = { showExpandedChart = false },
             direction = folio.direction,
             alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc
-        )
-    }
-    if (showTradingView) {
-        com.example.ui.components.TradingViewChartDialog(
-            symbol = folio.symbol,
-            timezoneId = state.timezoneId,
-            onDismiss = { showTradingView = false }
         )
     }
 
@@ -414,7 +407,9 @@ fun FichaScreen(
                 invalidationPrice = folio.annotation.invalidationPrice.takeIf { it > 0.0 },
                 alertTimeUtc = folio.bars.lastOrNull()?.closeTimeUtc,
                 onExpandChart = { showExpandedChart = true },
-                onOpenTradingView = { showTradingView = true }
+                onOpenTradingView = {
+                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(context, folio.symbol)
+                }
             )
         }
 

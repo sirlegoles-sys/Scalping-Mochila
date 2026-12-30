@@ -2632,6 +2632,180 @@ class ParityFixturesTest {
         assertEquals(com.example.data.SignalDirection.LONG, leaderAlert.direction)
         assertTrue("Espejo de Mercado debe indicar Grupo de 3 activos: ${leaderAlert.outcomeDetail}", leaderAlert.outcomeDetail.contains("Grupo de 3 activos"))
     }
+
+    @Test
+    fun macroNewsEngine_explainsInterestRatesTodayTomorrowAndLinksVolatilityDrivers() {
+        val nowMs = SessionCalendar.parseUtcMillis("2026-12-29T18:00:00Z")
+        val sampleRss = """
+            <rss><channel>
+              <item>
+                <title>Reserva Federal mantiene tasas de interés hoy y advierte cautela sobre recortes</title>
+                <pubDate>Tue, 29 Dec 2026 15:00:00 GMT</pubDate>
+                <link>https://example.com/fed-tasas-hoy</link>
+              </item>
+              <item>
+                <title>Agenda económica mañana: mercados esperan dato de inflación IPC y nóminas de empleo</title>
+                <pubDate>Tue, 29 Dec 2026 14:00:00 GMT</pubDate>
+                <link>https://example.com/agenda-manana</link>
+              </item>
+            </channel></rss>
+        """.trimIndent()
+
+        val parsed = com.example.domain.MacroEventEngine.extractHeadlinesFromXml(
+            source = "Tasas de Interés HOY",
+            xml = sampleRss,
+            categoryTag = "Macro / Tasas",
+            nowMillis = nowMs
+        )
+        assertEquals(2, parsed.size)
+        val snap = com.example.domain.MacroEventEngine.classifySnapshot(parsed, "2026-12-29T18:00:00Z", 0)
+        assertEquals(com.example.domain.MacroRiskLevel.ALTA_VOLATILIDAD, snap.level)
+        assertEquals(2, snap.headlines.size)
+
+        val todayRate = snap.headlines.first { it.title.contains("tasas de interés", ignoreCase = true) }
+        assertEquals("HOY", todayRate.horizonTag)
+        assertTrue(todayRate.whatItMeansEs.isNotBlank())
+        assertTrue(todayRate.volatilityDriverNoteEs.isNotBlank())
+        assertTrue(todayRate.affectedSymbols.containsAll(listOf("EUR/USD", "USD/COP", "XAU/USD", "NVDA", "BTC/USD")))
+
+        val tomorrowAgenda = snap.headlines.first { it.title.contains("mañana", ignoreCase = true) }
+        assertEquals("MAÑANA / AGENDA", tomorrowAgenda.horizonTag)
+
+        val (todayList, tomorrowList) = com.example.domain.MarketNewsTrendEngine.todayAndTomorrowDrivers(snap)
+        assertEquals(1, todayList.size)
+        assertEquals(1, tomorrowList.size)
+
+        // Verify Volatility screen linkage for stocks, currencies, gold, and crypto
+        listOf("NVDA", "EUR/USD", "USD/COP", "BTC/USD").forEach { sym ->
+            val drivers = com.example.domain.MarketNewsTrendEngine.volatilityDriversForSymbol(sym, snap)
+            assertTrue("Debe explicar la noticia que afecta la volatilidad de $sym", drivers.isNotEmpty())
+            assertTrue(drivers.first().whatItMeansEs.isNotBlank())
+        }
+    }
+
+    @Test
+    fun investmentPortfolioEngine_openCatalogSupportsCustomUserTickers() {
+        val openCatalog = com.example.domain.InvestmentPortfolioEngine.allOpenCatalogAssets()
+        assertTrue("El catálogo abierto debe incluir todos los instrumentos disponibles", openCatalog.size >= 40)
+        val customAlloc = com.example.domain.InvestmentPortfolioEngine.buildCustomAllocations(
+            selectedTickers = listOf("NVDA", "MI_FONDO_CUSTOM"),
+            customWeightMap = mapOf("NVDA" to 50, "MI_FONDO_CUSTOM" to 50),
+            liveQuotes = emptyMap(),
+            liveM5BySymbol = emptyMap()
+        )
+        assertEquals(2, customAlloc.size)
+        assertTrue(customAlloc.any { it.ticker == "MI_FONDO_CUSTOM" && it.weightPct == 50 })
+    }
+
+    @Test
+    fun effectivenessVerifier_evaluatesRapid30mAndLong16hAndRapidToLongFollowUp() {
+        val t0 = SessionCalendar.cotMillis(2026, 12, 28, 10, 0)
+        val base = ScalpingSeedData.ny18DicReferenceFolios().first()
+
+        fun barAt(sym: String, minOffset: Int, high: Double, low: Double, close: Double) = MarketBar(
+            symbol = sym,
+            basket = BasketBlock.CRYPTO_10,
+            timeframe = Timeframe.M5,
+            openTimeUtc = SessionCalendar.formatUtcIso(t0 + (minOffset - 5) * 60_000L),
+            closeTimeUtc = SessionCalendar.formatUtcIso(t0 + minOffset * 60_000L),
+            open = close,
+            high = high,
+            low = low,
+            close = close,
+            volume = 100.0,
+            isClosed = true,
+            source = "TEST",
+            ingestedAtUtc = SessionCalendar.formatUtcIso(t0 + minOffset * 60_000L + 1_000L)
+        )
+
+        fun makeFolio(
+            id: String,
+            sym: String,
+            engineId: Int,
+            strat: String,
+            entry: Double,
+            target: Double,
+            inval: Double
+        ) = base.copy(
+            signalId = id,
+            symbol = sym,
+            basket = BasketBlock.CRYPTO_10,
+            engineId = engineId,
+            strategyName = strat,
+            direction = com.example.data.SignalDirection.LONG,
+            bars = listOf(barAt(sym, 0, high = entry, low = entry, close = entry)),
+            annotation = base.annotation.copy(
+                entryRefPrice = entry,
+                ceilingPrice = target,
+                floorPrice = inval,
+                invalidationPrice = inval,
+                anchorBarIndex = 0
+            )
+        )
+
+        // 1) Rápida que cumple >= $0.50 dentro de los primeros 30 minutos -> GANADA_RAPIDA
+        val rapidWinFolio = makeFolio("RAPID-WIN-30M", "ETH/USD", 1, "Quiebre Veloz", 3000.0, 3060.0, 2970.0)
+        // 2) Rápida que NO cumple en 30 min, pasa a seguimiento 16h y gana a las 3 horas -> PERDIDA_RAPIDA + GANADA_LARGO
+        val rapidToLongWinFolio = makeFolio("RAPID-TO-LONG-WIN", "SOL/USD", 1, "Quiebre Veloz", 200.0, 204.0, 197.0)
+        // 3) Rápida que NO cumple en 30 min y tampoco cumple tras 16 horas -> PERDIDA_RAPIDA + PERDIDA_LARGO
+        val rapidToLongLossFolio = makeFolio("RAPID-TO-LONG-LOSS", "BTC/USD", 1, "Quiebre Veloz", 90000.0, 91800.0, 89000.0)
+        // 4) Largo plazo nativa que gana a las 4 horas -> NO_APLICA_LARGO + GANADA_LARGO
+        val longNativeWinFolio = makeFolio("LONG-WIN-16H", "LINK/USD", 4, "Rumbo Mayor", 20.0, 20.6, 19.6)
+
+        val barsMap = mapOf(
+            "ETH/USD" to listOf(
+                barAt("ETH/USD", 15, high = 3075.0, low = 2998.0, close = 3070.0)
+            ),
+            "SOL/USD" to listOf(
+                barAt("SOL/USD", 15, high = 200.2, low = 198.5, close = 199.0),
+                barAt("SOL/USD", 30, high = 200.3, low = 198.8, close = 199.5),
+                barAt("SOL/USD", 180, high = 206.0, low = 199.5, close = 205.5)
+            ),
+            "BTC/USD" to listOf(
+                barAt("BTC/USD", 20, high = 90100.0, low = 89500.0, close = 89600.0),
+                barAt("BTC/USD", 30, high = 90100.0, low = 89400.0, close = 89500.0),
+                barAt("BTC/USD", 970, high = 89900.0, low = 88900.0, close = 89100.0)
+            ),
+            "LINK/USD" to listOf(
+                barAt("LINK/USD", 240, high = 20.80, low = 19.95, close = 20.75)
+            )
+        )
+
+        val folios = listOf(rapidWinFolio, rapidToLongWinFolio, rapidToLongLossFolio, longNativeWinFolio)
+        val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
+            folios = folios,
+            liveFolioIds = folios.map { it.signalId }.toSet(),
+            barsBySymbol = barsMap,
+            nowMillis = t0 + 1000 * 60_000L
+        )
+
+        val recRapidWin = board.recordsBySignalId["RAPID-WIN-30M"]!!
+        assertEquals(com.example.domain.Rapid30mVerdict.GANADA_RAPIDA, recRapidWin.rapid30mVerdict)
+        assertFalse(recRapidWin.isRapidToLongFollowUp)
+
+        val recR2LWin = board.recordsBySignalId["RAPID-TO-LONG-WIN"]!!
+        assertEquals(com.example.domain.Rapid30mVerdict.PERDIDA_RAPIDA, recR2LWin.rapid30mVerdict)
+        assertTrue(recR2LWin.isRapidToLongFollowUp)
+        assertEquals(com.example.domain.Long16hVerdict.GANADA_LARGO, recR2LWin.long16hVerdict)
+
+        val recR2LLoss = board.recordsBySignalId["RAPID-TO-LONG-LOSS"]!!
+        assertEquals(com.example.domain.Rapid30mVerdict.PERDIDA_RAPIDA, recR2LLoss.rapid30mVerdict)
+        assertTrue(recR2LLoss.isRapidToLongFollowUp)
+        assertEquals(com.example.domain.Long16hVerdict.PERDIDA_LARGO, recR2LLoss.long16hVerdict)
+
+        val recLongWin = board.recordsBySignalId["LONG-WIN-16H"]!!
+        assertEquals(com.example.domain.Rapid30mVerdict.NO_APLICA_LARGO, recLongWin.rapid30mVerdict)
+        assertEquals(com.example.domain.Long16hVerdict.GANADA_LARGO, recLongWin.long16hVerdict)
+
+        assertEquals(1, board.global.rapidWinsCount)
+        assertEquals(2, board.global.rapidLossesCount)
+        assertEquals(2, board.global.longWinsCount)
+        assertEquals(1, board.global.longLossesCount)
+        assertEquals(2, board.global.rapidToLongFollowUpCount)
+        assertEquals(1, board.global.rapidToLongWinsCount)
+        assertEquals(1, board.global.rapidToLongLossesCount)
+    }
 }
+
 
 

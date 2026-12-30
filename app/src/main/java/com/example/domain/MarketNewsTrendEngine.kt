@@ -17,11 +17,15 @@ data class DedicatedInstrumentNewsItem(
     val title: String,
     val source: String,
     val publishedCot: String,
-    val marketGroup: String, // "Cripto", "Divisas", "Acciones CFD", "Colombia / LatAm", "Macro Global"
-    val impactedSymbol: String?, // e.g. "BTC/USD", "EUR/USD", "USD/COP", "NVDA"
+    val marketGroup: String, // "Macro / Tasas", "Cripto", "Divisas", "Acciones CFD", "Colombia / LatAm", "Macro Global"
+    val impactedSymbol: String?, // primary symbol e.g. "BTC/USD", "EUR/USD", "USD/COP", "NVDA"
     val impactedInstrumentName: String,
     val expectedBias: NewsImpactBias,
-    val plainImpactNote: String
+    val plainImpactNote: String,
+    val horizonTag: String = "ESTA SEMANA", // "HOY" | "MAÑANA / AGENDA" | "ESTA SEMANA"
+    val whatItMeansEs: String = "",
+    val affectedSymbols: List<String> = emptyList(),
+    val volatilityImpactEs: String = ""
 )
 
 data class LiveAssetEventBulletin(
@@ -49,20 +53,18 @@ data class WeeklyMarketOutlookReport(
 )
 
 /**
- * Pure-Spanish Fresh News (<= 7 days) & Daily/Weekly Instrument Projection Engine:
- * Combines fresh last-7-days Spanish RSS macro/instrument headlines (MacroEventEngine) with real-time
- * intraday price action across Crypto, FX, Top 10 XTB Stock CFDs, and Colombia (USD/COP) to answer:
- * - What happened TODAY on each instrument ("Hoy subió/cayó X%...")?
- * - What is PROJECTED for the week based on fresh news ("Con base en noticias de esta semana, se espera...")?
+ * Pure-Spanish Live Macro & Instrument News Impact Engine:
+ * Connects TODAY's breaking news (interest rates, FED, BanRep, CPI, Wall Street, Crypto, Gold/Oil)
+ * and TOMORROW's economic agenda directly to every affected instrument and to Volatility cards.
  */
 object MarketNewsTrendEngine {
 
     private val bullWords = listOf(
-        "SUBE", "REPUNTA", "ALZA", "FORTALECE", "MÁXIMO", "IMPULSO", "CRECE",
+        "SUBE", "SUBIÓ", "REPUNTA", "ALZA", "FORTALECE", "MÁXIMO", "IMPULSO", "CRECE",
         "AVANZA", "OPTIMISMO", "RECUPERA", "RÉCORD", "RECORTE DE TASAS", "ESTÍMULO", "SUBIRÍA"
     )
     private val bearWords = listOf(
-        "CAE", "BAJA", "DESPLOMA", "DEBILITA", "MÍNIMO", "PRESIÓN", "CAÍDA",
+        "CAE", "CAYÓ", "BAJA", "BAJÓ", "DESPLOMA", "DEBILITA", "MÍNIMO", "PRESIÓN", "CAÍDA",
         "CRISIS", "RECESIÓN", "TEMOR", "ARANCELES", "ARANCEL", "GOLPEA", "INFLACIÓN ALTA", "BAJARÍA"
     )
     private val calmWords = listOf(
@@ -78,7 +80,6 @@ object MarketNewsTrendEngine {
             classifyHeadlineToInstrument(idx, h)
         }
 
-        // Build live daily + weekly-projected bulletins from real closed bars + fresh 7-day news
         val bulletins = buildLiveAssetBulletins(liveM5BySymbol, dedicatedNews)
 
         val newsBull = dedicatedNews.count { it.expectedBias == NewsImpactBias.ALZA }
@@ -100,11 +101,14 @@ object MarketNewsTrendEngine {
             else -> NewsImpactBias.TRANQUILO
         }
 
+        val todayCount = dedicatedNews.count { it.horizonTag == "HOY" }
+        val tomorrowCount = dedicatedNews.count { it.horizonTag == "MAÑANA / AGENDA" }
+
         val overallHeadline = when (overallBias) {
-            NewsImpactBias.ALZA -> "Proyección semanal al ALZA ↑ (noticias últimos 7 días)"
-            NewsImpactBias.BAJA -> "Proyección semanal a la BAJA ↓ — cautela en compras"
-            NewsImpactBias.VOLATILIDAD -> "Semana de ALTA VOLATILIDAD por catalizadores recientes"
-            NewsImpactBias.TRANQUILO -> "Se proyecta MERCADO TRANQUILO / selectivo esta semana"
+            NewsImpactBias.ALZA -> "Pulso HOY y MAÑANA al ALZA ↑ ($todayCount hoy · $tomorrowCount agenda)"
+            NewsImpactBias.BAJA -> "Pulso HOY y MAÑANA a la BAJA ↓ — cautela en compras"
+            NewsImpactBias.VOLATILIDAD -> "ALTA VOLATILIDAD HOY/MAÑANA por tasas y catalizadores macro"
+            NewsImpactBias.TRANQUILO -> "Mercado SELECTIVO / TRANQUILO ($todayCount noticias hoy)"
         }
 
         val keywordsText = macroSnapshot?.activeKeywords?.take(4)?.joinToString(", ")
@@ -112,13 +116,13 @@ object MarketNewsTrendEngine {
 
         val nextWeekText = when (overallBias) {
             NewsImpactBias.ALZA ->
-                "Con base en noticias de los últimos 7 días ($keywordsText) y el pulso del día ($marketBull al alza vs $marketBear a la baja), se proyecta continuidad al ALZA ↑ para la semana. Priorizar entradas alcistas sobre soporte o EMA 9/20."
+                "Con base en noticias vigentes ($keywordsText) y el pulso del día ($marketBull al alza vs $marketBear a la baja), domina el sesgo al ALZA ↑. Priorizar entradas alcistas confirmadas sobre soporte o EMA 9/20."
             NewsImpactBias.BAJA ->
-                "Con base en noticias de los últimos 7 días ($keywordsText) y la sesión actual ($marketBear activos cayendo vs $marketBull subiendo), se proyecta presión a la BAJA ↓. Evitar anticipar pisos sin vela cerrada de giro."
+                "Con base en noticias vigentes ($keywordsText) y la sesión actual ($marketBear activos cayendo vs $marketBull subiendo), persiste presión a la BAJA ↓. Evitar anticipar pisos sin vela cerrada de giro."
             NewsImpactBias.VOLATILIDAD ->
-                "Las noticias recientes ($keywordsText) anticipan sacudidas fuertes para esta semana. Esperar barridos de liquidez o confirmaciones limpias antes de entrar."
+                "Las noticias de HOY y la agenda de MAÑANA ($keywordsText) generan sacudidas fuertes en divisas, acciones y cripto. Revisa qué activos toca cada noticia antes de entrar."
             NewsImpactBias.TRANQUILO ->
-                "Las noticias frescas (≤7 días) no muestran choque extremo ($keywordsText); se proyecta una semana tranquila donde conviene seleccionar solo activos con ruptura clara."
+                "Las noticias frescas ($keywordsText) no muestran choque extremo; conviene enfocarse solo en los activos con ruptura limpia o mayor rango de volatilidad."
         }
 
         val cryptoSummary = summarizeBasket(bulletins.filter { it.marketGroup == "Cripto" }, "Cripto 10")
@@ -139,9 +143,78 @@ object MarketNewsTrendEngine {
         )
     }
 
-    private fun classifyHeadlineToInstrument(idx: Int, h: MacroHeadline): DedicatedInstrumentNewsItem {
+    /**
+     * Returns the top live news items (max 2) that explain why [symbol] is experiencing volatility
+     * TODAY or ahead of TOMORROW's macro events. Used directly by VolatilidadScreen cards!
+     */
+    fun volatilityDriversForSymbol(
+        symbol: String,
+        macroSnapshot: MacroRiskSnapshot?
+    ): List<DedicatedInstrumentNewsItem> {
+        val headlines = macroSnapshot?.headlines.orEmpty()
+        if (headlines.isEmpty()) return emptyList()
+
+        val allItems = headlines.mapIndexed { idx, h -> classifyHeadlineToInstrument(idx, h) }
+        val directMatches = allItems.filter { item ->
+            item.impactedSymbol.equals(symbol, ignoreCase = true) ||
+                item.affectedSymbols.any { it.equals(symbol, ignoreCase = true) }
+        }
+        if (directMatches.isNotEmpty()) {
+            return directMatches
+                .sortedBy { horizonPriority(it.horizonTag) }
+                .take(2)
+        }
+
+        // Broad macro rate/inflation shocks touch FX, Stocks, Gold, and Crypto broadly
+        val meta = InstrumentCatalog.metaFor(symbol)
+        val broadMacro = allItems.filter { item ->
+            item.marketGroup == "Macro / Tasas" ||
+                item.marketGroup == "Macro Global" ||
+                (meta.basket == BasketBlock.CRYPTO_10 && item.marketGroup == "Cripto") ||
+                (meta.basket == BasketBlock.STOCKS_10 && item.marketGroup == "Acciones CFD") ||
+                (meta.basket == BasketBlock.TRAD_10 && item.marketGroup == "Divisas")
+        }
+        return broadMacro
+            .sortedBy { horizonPriority(it.horizonTag) }
+            .take(1)
+    }
+
+    /** Splits fresh headlines into (HOY, MAÑANA / AGENDA) for immediate macro briefing banners. */
+    fun todayAndTomorrowDrivers(
+        macroSnapshot: MacroRiskSnapshot?
+    ): Pair<List<DedicatedInstrumentNewsItem>, List<DedicatedInstrumentNewsItem>> {
+        val all = macroSnapshot?.headlines.orEmpty().mapIndexed { idx, h ->
+            classifyHeadlineToInstrument(idx, h)
+        }
+        val today = all.filter { it.horizonTag == "HOY" }
+        val tomorrow = all.filter { it.horizonTag == "MAÑANA / AGENDA" }
+        return Pair(today, tomorrow)
+    }
+
+    private fun horizonPriority(tag: String): Int = when (tag) {
+        "HOY" -> 0
+        "MAÑANA / AGENDA" -> 1
+        else -> 2
+    }
+
+    private fun classifyHeadlineToInstrument(idx: Int, rawHeadline: MacroHeadline): DedicatedInstrumentNewsItem {
+        val h = if (rawHeadline.whatItMeansEs.isBlank() || rawHeadline.affectedSymbols.isEmpty()) {
+            MacroEventEngine.enrichHeadline(rawHeadline)
+        } else {
+            rawHeadline
+        }
         val u = h.title.uppercase()
+        val isRates = u.contains("TASA DE INTERÉS") || u.contains("TASAS DE INTERÉS") ||
+            u.contains("TASA DE INTERES") || u.contains("TASAS DE INTERES") ||
+            u.contains("TIPOS DE INTERÉS") || u.contains("FOMC") || u.contains("POWELL") ||
+            u.contains("RESERVA FEDERAL") || u.contains("POLÍTICA MONETARIA") ||
+            h.categoryTag == "Macro / Tasas"
+
         val (sym, name, group) = when {
+            u.contains("COLOMBIA") || u.contains("TRM") || u.contains("BANREP") || u.contains("BANCO DE LA REPÚBLICA") || u.contains("PESO COLOMBIANO") || u.contains("ECOPETROL") ->
+                Triple("USD/COP", "Dólar / Peso Col. (USD/COP)", "Colombia / LatAm")
+            isRates ->
+                Triple("EUR/USD", "Tasas de Interés y Dólar Global", "Macro / Tasas")
             u.contains("NVIDIA") || u.contains("NVDA") -> Triple("NVDA", "NVIDIA (NVDA.US)", "Acciones CFD")
             u.contains("TESLA") || u.contains("TSLA") -> Triple("TSLA", "Tesla (TSLA.US)", "Acciones CFD")
             u.contains("AMD") -> Triple("AMD", "AMD (AMD.US)", "Acciones CFD")
@@ -158,8 +231,6 @@ object MarketNewsTrendEngine {
             u.contains("ETHEREUM") || u.contains("ETH") -> Triple("ETH/USD", "Ethereum (ETH/USD)", "Cripto")
             u.contains("SOLANA") -> Triple("SOL/USD", "Solana (SOL/USD)", "Cripto")
             u.contains("CRIPTO") -> Triple("BTC/USD", "Mercado Cripto (Guía BTC/USD)", "Cripto")
-            u.contains("COLOMBIA") || u.contains("TRM") || u.contains("BANREP") || u.contains("PESO COLOMBIANO") || u.contains("ECOPETROL") ->
-                Triple("USD/COP", "Dólar / Peso Col. (USD/COP)", "Colombia / LatAm")
             u.contains("BRASIL") || u.contains("REAL BRASILEÑO") ->
                 Triple("USD/BRL", "Dólar / Real Brasileño (USD/BRL)", "Colombia / LatAm")
             u.contains("MÉXICO") || u.contains("PESO MEXICANO") ->
@@ -170,9 +241,10 @@ object MarketNewsTrendEngine {
                 Triple("GBP/USD", "Libra / Dólar (GBP/USD)", "Divisas")
             u.contains("EURO") || u.contains("BCE") || u.contains("EUROPA") ->
                 Triple("EUR/USD", "Euro / Dólar (EUR/USD)", "Divisas")
-            u.contains("FED") || u.contains("RESERVA FEDERAL") || u.contains("DÓLAR") || u.contains("INFLACIÓN") || u.contains("TASAS") ->
-                Triple("EUR/USD", "Dólar Global / EUR-USD", "Macro Global")
-            else -> Triple(null, "Mercado General (${h.categoryTag})", "Macro Global")
+            u.contains("ORO") -> Triple("XAU/USD", "Oro Spot (XAU/USD)", "Divisas")
+            u.contains("FED") || u.contains("DÓLAR") || u.contains("INFLACIÓN") || u.contains("IPC") ->
+                Triple("EUR/USD", "Dólar Global / Macro", "Macro Global")
+            else -> Triple(h.affectedSymbols.firstOrNull(), "Mercado General (${h.categoryTag})", "Macro Global")
         }
 
         val bullHits = bullWords.count { u.contains(it) }
@@ -180,24 +252,32 @@ object MarketNewsTrendEngine {
         val calmHits = calmWords.count { u.contains(it) }
 
         val bias = when {
+            isRates && (u.contains("DECISIÓN") || u.contains("MANTIENE") || u.contains("ESPERA") || u.contains("MAÑANA")) ->
+                NewsImpactBias.VOLATILIDAD
             bullHits > bearHits -> NewsImpactBias.ALZA
             bearHits > bullHits -> NewsImpactBias.BAJA
-            calmHits > 0 -> NewsImpactBias.TRANQUILO
-            h.matchedKeywords.any { it in setOf("FED", "RESERVA FEDERAL", "TASAS DE INTERÉS", "INFLACIÓN", "ARANCELES", "BANREP") } ->
-                NewsImpactBias.VOLATILIDAD
+            calmHits > 0 && !isRates -> NewsImpactBias.TRANQUILO
+            isRates || h.matchedKeywords.any {
+                it in setOf("FED", "RESERVA FEDERAL", "FOMC", "TASAS DE INTERÉS", "INFLACIÓN", "IPC", "ARANCELES", "BANREP", "BCE")
+            } -> NewsImpactBias.VOLATILIDAD
             else -> NewsImpactBias.TRANQUILO
         }
 
         val impactNote = when (bias) {
             NewsImpactBias.ALZA ->
-                "Proyección semanal al ALZA ↑ para $name si el precio sostiene velas cerradas por encima de EMA 9/20 y VWAP."
+                "Sesgo al ALZA ↑ para $name si sostiene velas cerradas por encima de EMA 9/20 y VWAP."
             NewsImpactBias.BAJA ->
-                "Proyección semanal a la BAJA ↓ para $name; vigilar si rompe el piso del día o rebota tras barrido."
+                "Presión a la BAJA ↓ para $name; vigilar si rompe el piso del día o rebota tras barrido."
             NewsImpactBias.VOLATILIDAD ->
-                "Catalizador de alta volatilidad para $name esta semana: esperar vela cerrada limpia antes de entrar."
+                "Catalizador de alta volatilidad para $name: esperar vela cerrada limpia antes de entrar."
             NewsImpactBias.TRANQUILO ->
-                "Proyección estable para $name; el movimiento de la semana dependerá de rupturas técnicas intradía."
+                "Ritmo estable para $name; el movimiento dependerá de rupturas técnicas intradía."
         }
+
+        val finalSymbols = buildList {
+            if (sym != null) add(sym)
+            h.affectedSymbols.forEach { s -> if (none { it.equals(s, ignoreCase = true) }) add(s) }
+        }.take(10)
 
         return DedicatedInstrumentNewsItem(
             id = "news_${idx}_${h.title.hashCode()}",
@@ -208,7 +288,11 @@ object MarketNewsTrendEngine {
             impactedSymbol = sym,
             impactedInstrumentName = name,
             expectedBias = bias,
-            plainImpactNote = impactNote
+            plainImpactNote = impactNote,
+            horizonTag = h.horizonTag,
+            whatItMeansEs = h.whatItMeansEs,
+            affectedSymbols = finalSymbols,
+            volatilityImpactEs = h.volatilityDriverNoteEs
         )
     }
 
@@ -249,8 +333,10 @@ object MarketNewsTrendEngine {
             val name = InstrumentCatalog.shortFullName(symbol)
             val signedPct = "${if (chgPct >= 0.0) "+" else ""}${"%.2f".format(Locale.US, chgPct)}%"
 
-            // Cross-reference fresh last-7-days news matching this symbol or its market group
-            val directNews = dedicatedNews.filter { it.impactedSymbol.equals(symbol, ignoreCase = true) }
+            val directNews = dedicatedNews.filter { item ->
+                item.impactedSymbol.equals(symbol, ignoreCase = true) ||
+                    item.affectedSymbols.any { it.equals(symbol, ignoreCase = true) }
+            }
             val groupNews = directNews.ifEmpty { dedicatedNews.filter { it.marketGroup == group } }
             val newsBias = when {
                 groupNews.isEmpty() -> null
@@ -304,19 +390,20 @@ object MarketNewsTrendEngine {
             }
 
             val combinedWeeklyBias = newsBias ?: priceBias
-            val topHeadlineNote = groupNews.firstOrNull()?.title?.take(88)
+            val topNews = groupNews.firstOrNull()
+            val topHeadlineNote = topNews?.title?.take(88)
             val weeklyProjection = when (combinedWeeklyBias) {
                 NewsImpactBias.ALZA ->
-                    "Proyección semanal: se espera que siga al ALZA ↑" +
-                        (if (topHeadlineNote != null) " respaldado por noticia reciente: \"$topHeadlineNote\"." else " si mantiene pisos crecientes sobre apertura.")
+                    "Proyección HOY/Semana: se espera continuidad al ALZA ↑" +
+                        (if (topHeadlineNote != null) " (${topNews.horizonTag}: \"$topHeadlineNote\")." else " si mantiene pisos crecientes sobre apertura.")
                 NewsImpactBias.BAJA ->
-                    "Proyección semanal: se proyecta presión a la BAJA ↓" +
-                        (if (topHeadlineNote != null) " influido por noticia reciente: \"$topHeadlineNote\"." else " mientras no recupere la apertura y EMA 20.")
+                    "Proyección HOY/Semana: presión a la BAJA ↓" +
+                        (if (topHeadlineNote != null) " (${topNews.horizonTag}: \"$topHeadlineNote\")." else " mientras no recupere la apertura y EMA 20.")
                 NewsImpactBias.VOLATILIDAD ->
-                    "Proyección semanal: ALTA VOLATILIDAD esperada" +
-                        (if (topHeadlineNote != null) " por catalizador reciente: \"$topHeadlineNote\"." else " en zonas de piso/techo.")
+                    "Proyección HOY/Semana: ALTA VOLATILIDAD esperada" +
+                        (if (topHeadlineNote != null) " (${topNews.horizonTag}: \"$topHeadlineNote\")." else " en zonas de piso/techo.")
                 NewsImpactBias.TRANQUILO ->
-                    "Proyección semanal: ritmo estable/tranquilo" +
+                    "Proyección HOY/Semana: ritmo estable/tranquilo" +
                         (if (topHeadlineNote != null) " según titulares recientes ($topHeadlineNote)." else "; esperar ruptura limpia antes de operar.")
             }
 

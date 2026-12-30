@@ -166,4 +166,6 @@ object InstrumentCatalog {
     fun isColombiaCurrency(symbol: String): Boolean = symbol.equals("USD/COP", ignoreCase = true)
 
     fun isStockCfd(symbol: String): Boolean = metaFor(symbol).basket == BasketBlock.STOCKS_10
+
+    fun allInstruments(): List<InstrumentMeta> = entries.values.toList()
 }

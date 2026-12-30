@@ -105,6 +105,7 @@ import java.io.File
 @Composable
 fun WelcomeAuthScreen(
     firebaseAvailable: Boolean = true,
+    requireEmailReverification: Boolean = false,
     onAuthSuccess: (LocalUserAccountState) -> Unit,
     initialCountryCode: String = "CO",
     onSelectCountry: (String) -> Unit = {},
@@ -120,21 +121,29 @@ fun WelcomeAuthScreen(
     val biometricCapable = remember(context) { BiometricLockHelper.isDeviceBiometricCapable(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var autoChecking by remember { mutableStateOf(firebaseAvailable) }
+    var autoChecking by remember { mutableStateOf(firebaseAvailable && !requireEmailReverification) }
     var displayName by remember { mutableStateOf(initialAccount.displayName) }
     var emailInput by remember { mutableStateOf(initialAccount.email) }
     var passwordInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var verificationLinkSent by remember { mutableStateOf(false) }
-    var infoBanner by remember { mutableStateOf<String?>(null) }
+    var infoBanner by remember {
+        mutableStateOf(
+            if (requireEmailReverification) {
+                "Verificación obligatoria de correo: ingresa tu correo y contraseña abajo para recibir el enlace automático de confirmación y validar tu bandeja de entrada."
+            } else {
+                null
+            }
+        )
+    }
     var selectedCountry by remember { mutableStateOf(initialCountryCode) }
     var selectedLanguage by remember {
         mutableStateOf(com.example.domain.AppLanguage.fromCode(initialLanguageCode).code)
     }
     var avatarLocalPath by remember { mutableStateOf(initialAccount.avatarLocalPath) }
     var enableBiometric by remember { mutableStateOf(initialAccount.biometricEnabled) }
-    var disclaimerAccepted by remember { mutableStateOf(false) }
-    var personalDataAccepted by remember { mutableStateOf(false) }
+    var disclaimerAccepted by remember { mutableStateOf(initialAccount.hasLegalAndDataConsent) }
+    var personalDataAccepted by remember { mutableStateOf(initialAccount.hasLegalAndDataConsent) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Zero-permission Android Photo Picker for user face / profile photo
@@ -149,8 +158,8 @@ fun WelcomeAuthScreen(
         }
     }
 
-    LaunchedEffect(firebaseAvailable) {
-        if (!firebaseAvailable) {
+    LaunchedEffect(firebaseAvailable, requireEmailReverification) {
+        if (!firebaseAvailable || requireEmailReverification) {
             autoChecking = false
             return@LaunchedEffect
         }
@@ -160,12 +169,13 @@ fun WelcomeAuthScreen(
             onAuthSuccess = {
                 autoChecking = false
                 val fbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
-                if (fbUser != null && initialAccount.hasLegalAndDataConsent) {
+                if (fbUser != null && fbUser.isEmailVerified && initialAccount.hasLegalAndDataConsent && initialAccount.isEmailVerificationUpToDate) {
                     val synced = accountStore.syncGoogleSignInProfile(
                         uid = fbUser.uid,
                         displayName = fbUser.displayName,
                         email = fbUser.email,
-                        photoUrl = fbUser.photoUrl?.toString()
+                        photoUrl = fbUser.photoUrl?.toString(),
+                        markEmailVerified = true
                     )
                     onAuthSuccess(synced)
                 }
@@ -197,9 +207,9 @@ fun WelcomeAuthScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0A0F1E),
-                        Color(0xFF0E162B),
-                        Color(0xFF0B0F17)
+                        Color(0xFFF8FAFC),
+                        Color(0xFFEEF5FA),
+                        Color(0xFFF8FAFC)
                     )
                 )
             )
@@ -214,94 +224,116 @@ fun WelcomeAuthScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Brand Header with bold Scalping Mochila Shield Emblem
+            // Iconic Brand Header with memorable Lion Backpack Shield
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF05111F),
-                    border = BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.7f)),
-                    modifier = Modifier.size(52.dp)
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White,
+                    shadowElevation = 3.dp,
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.size(64.dp)
                 ) {
                     AsyncImage(
-                        model = R.drawable.scalping_mochila_pro_logo_1798571202860,
-                        contentDescription = "Logo Scalping Mochila",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        model = R.drawable.ic_lion_shield_logo,
+                        contentDescription = "Escudo León Mochilero Scalping Mochila",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(5.dp)
                     )
                 }
                 Column {
                     Text(
                         text = "Scalping Mochila",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = Color(0xFFF8FAFC)
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color(0xFF263A4D)
                     )
                     Text(
-                        text = "Scalping & Swing · Acceso seguro y huella",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF34D399)
+                        text = "Swing & Scalping · Acceso seguro y huella",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFF4A90B8)
                     )
                 }
             }
 
-            // Compact Hero Banner
+            if (requireEmailReverification) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mandatory_email_reverification_banner"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFFFDF3DC),
+                    border = BorderStroke(1.2.dp, Color(0xFFE5A93C))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MarkEmailRead,
+                            contentDescription = null,
+                            tint = Color(0xFF8C600C),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Verificación de correo obligatoria",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color(0xFF8C600C)
+                            )
+                            Text(
+                                text = "Para continuar después de actualizar la app, confirma tu correo electrónico. Toca «Enviar enlace de verificación al correo» (o vincula tu cuenta de Google) y aprueba el enlace que llega a tu bandeja de entrada.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF263A4D)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Clean Light Hero Welcome Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = Color(0xFF111827),
-                border = BorderStroke(1.dp, Color(0xFF1E293B))
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFFE7F2F8),
+                border = BorderStroke(1.dp, Color(0xFF4A90B8).copy(alpha = 0.28f))
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    AsyncImage(
-                        model = R.drawable.img_onboarding_radar_1798508034864,
-                        contentDescription = "Radar cuantitativo con proyección estadística",
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2.2f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2.2f)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x220A0F1E),
-                                        Color(0xDD0A0F1E)
-                                    )
-                                )
-                            )
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(14.dp)
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = "Crea tu perfil o inicia sesión",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.White
+                            color = Color(0xFF263A4D)
                         )
                         Text(
                             text = "Tu foto, nombre, preferencias, bitácora financiera y análisis quedan protegidos bajo tu cuenta.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFCBD5E1)
+                            color = Color(0xFF53697D)
                         )
                     }
                 }
             }
 
-            // Profile Face / Avatar Selector Card
+            // Profile Face / Avatar Selector Card (Pure White)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF131C30),
-                border = BorderStroke(1.dp, Color(0xFF23324D))
+                color = Color.White,
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -312,7 +344,7 @@ fun WelcomeAuthScreen(
                         modifier = Modifier
                             .size(88.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1E293B))
+                            .background(Color(0xFFF1F5F9))
                             .clickable {
                                 photoPickerLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -332,7 +364,7 @@ fun WelcomeAuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = "Elegir foto de rostro",
-                                tint = Color(0xFF94A3B8),
+                                tint = Color(0xFF4A90B8),
                                 modifier = Modifier.size(44.dp)
                             )
                         }
@@ -341,13 +373,13 @@ fun WelcomeAuthScreen(
                                 .align(Alignment.BottomEnd)
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF10B981)),
+                                .background(Color(0xFF3FA37C)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AddAPhoto,
                                 contentDescription = "Cambiar foto",
-                                tint = Color(0xFF031F16),
+                                tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -355,26 +387,26 @@ fun WelcomeAuthScreen(
                     Text(
                         text = "Toca el círculo para poner tu foto de rostro (opcional)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8),
+                        color = Color(0xFF53697D),
                         textAlign = TextAlign.Center
                     )
 
                     val fieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color(0xFFE2E8F0),
-                        focusedBorderColor = Color(0xFF10B981),
-                        unfocusedBorderColor = Color(0xFF334155),
-                        focusedLabelColor = Color(0xFF34D399),
-                        unfocusedLabelColor = Color(0xFF94A3B8),
-                        focusedLeadingIconColor = Color(0xFF34D399),
-                        unfocusedLeadingIconColor = Color(0xFF94A3B8)
+                        focusedTextColor = Color(0xFF263A4D),
+                        unfocusedTextColor = Color(0xFF263A4D),
+                        focusedBorderColor = Color(0xFF4A90B8),
+                        unfocusedBorderColor = Color(0xFFCBD8E4),
+                        focusedLabelColor = Color(0xFF4A90B8),
+                        unfocusedLabelColor = Color(0xFF53697D),
+                        focusedLeadingIconColor = Color(0xFF4A90B8),
+                        unfocusedLeadingIconColor = Color(0xFF7D91A3)
                     )
 
                     OutlinedTextField(
                         value = displayName,
                         onValueChange = { displayName = it; errorMessage = null },
                         label = { Text("Nombre completo") },
-                        placeholder = { Text("Ej: Juan Kamilo", color = Color(0xFF64748B)) },
+                        placeholder = { Text("Ej: Juan Kamilo", color = Color(0xFF7D91A3)) },
                         leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                         singleLine = true,
                         colors = fieldColors,
@@ -388,7 +420,7 @@ fun WelcomeAuthScreen(
                         value = emailInput,
                         onValueChange = { emailInput = it; errorMessage = null; infoBanner = null },
                         label = { Text("Correo electrónico") },
-                        placeholder = { Text("tu.correo@gmail.com", color = Color(0xFF64748B)) },
+                        placeholder = { Text("tu.correo@gmail.com", color = Color(0xFF7D91A3)) },
                         leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                         singleLine = true,
                         colors = fieldColors,
@@ -403,14 +435,14 @@ fun WelcomeAuthScreen(
                             value = passwordInput,
                             onValueChange = { passwordInput = it; errorMessage = null },
                             label = { Text("Contraseña (mín. 6 caracteres, para correo)") },
-                            placeholder = { Text("Tu clave segura", color = Color(0xFF64748B)) },
+                            placeholder = { Text("Tu clave segura", color = Color(0xFF7D91A3)) },
                             leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
                             trailingIcon = {
                                 IconButton(onClick = { showPassword = !showPassword }) {
                                     Icon(
                                         imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = "Mostrar u ocultar contraseña",
-                                        tint = Color(0xFF94A3B8)
+                                        tint = Color(0xFF53697D)
                                     )
                                 }
                             },
@@ -436,13 +468,13 @@ fun WelcomeAuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Public,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
+                                tint = Color(0xFF4A90B8),
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "Tu país (adapta Proyecto País, noticias e inversión)",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFFCBD5E1)
+                                color = Color(0xFF263A4D)
                             )
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -462,7 +494,7 @@ fun WelcomeAuthScreen(
                         Text(
                             text = "Idioma predeterminado (app y correo de verificación)",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFCBD5E1),
+                            color = Color(0xFF263A4D),
                             modifier = Modifier.padding(top = 4.dp)
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -491,8 +523,8 @@ fun WelcomeAuthScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF0E1728),
-                        border = BorderStroke(1.dp, Color(0xFF1E2B44))
+                        color = Color(0xFFF8FAFC),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
                     ) {
                         Row(
                             modifier = Modifier
@@ -504,14 +536,14 @@ fun WelcomeAuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Fingerprint,
                                 contentDescription = null,
-                                tint = Color(0xFF38BDF8),
+                                tint = Color(0xFF4A90B8),
                                 modifier = Modifier.size(24.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Proteger acceso con huella digital",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFFF1F5F9)
+                                    color = Color(0xFF263A4D)
                                 )
                                 Text(
                                     text = if (biometricCapable) {
@@ -520,7 +552,7 @@ fun WelcomeAuthScreen(
                                         "Configura huella o PIN en tu teléfono para activarlo."
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF94A3B8)
+                                    color = Color(0xFF53697D)
                                 )
                             }
                             Switch(
@@ -539,7 +571,7 @@ fun WelcomeAuthScreen(
                 checked = disclaimerAccepted,
                 onCheckedChange = { disclaimerAccepted = it; errorMessage = null },
                 icon = Icons.Rounded.Shield,
-                iconTint = Color(0xFFFBBF24),
+                iconTint = Color(0xFFE5A93C),
                 title = "1. Responsabilidad financiera y uso educativo (obligatorio)",
                 body = "Declaro que esta app es una herramienta de análisis técnico y formación. No ofrece asesoría financiera personalizada, no garantiza ganancias ni ejecuta órdenes. Toda decisión u operación en brókeres es bajo mi exclusiva responsabilidad.",
                 cardTag = "auth_disclaimer_card",
@@ -551,7 +583,7 @@ fun WelcomeAuthScreen(
                 checked = personalDataAccepted,
                 onCheckedChange = { personalDataAccepted = it; errorMessage = null },
                 icon = Icons.Rounded.PrivacyTip,
-                iconTint = Color(0xFF38BDF8),
+                iconTint = Color(0xFF4A90B8),
                 title = "2. Permiso de datos personales y privacidad (obligatorio)",
                 body = "Autorizo el tratamiento privado de mi perfil (nombre, correo, foto), preferencias y registros financieros personales exclusivamente para el funcionamiento de mi cuenta, pudiendo exportar o eliminar mis datos cuando desee.",
                 cardTag = "auth_privacy_card",
@@ -562,8 +594,8 @@ fun WelcomeAuthScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF0A3229),
-                    border = BorderStroke(1.dp, Color(0xFF34D399).copy(alpha = 0.7f))
+                    color = Color(0xFFE2F4EC),
+                    border = BorderStroke(1.dp, Color(0xFF3FA37C).copy(alpha = 0.65f))
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -573,13 +605,13 @@ fun WelcomeAuthScreen(
                         Icon(
                             imageVector = Icons.Rounded.MarkEmailRead,
                             contentDescription = null,
-                            tint = Color(0xFF34D399),
+                            tint = Color(0xFF1D6247),
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = infoBanner ?: "",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFD1FAE5)
+                            color = Color(0xFF1D6247)
                         )
                     }
                 }
@@ -589,13 +621,13 @@ fun WelcomeAuthScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF4C1120),
-                    border = BorderStroke(1.dp, Color(0xFFF43F5E).copy(alpha = 0.6f))
+                    color = Color(0xFFFCECEC),
+                    border = BorderStroke(1.dp, Color(0xFFD96B6B).copy(alpha = 0.6f))
                 ) {
                     Text(
                         text = errorMessage ?: "",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFFD5DF),
+                        color = Color(0xFF913333),
                         modifier = Modifier.padding(12.dp)
                     )
                 }
@@ -642,16 +674,16 @@ fun WelcomeAuthScreen(
                         .fillMaxWidth()
                         .height(54.dp)
                         .testTag("btn_google_sign_in"),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF10B981),
-                        contentColor = Color(0xFF031F16)
+                        containerColor = Color(0xFF4A90B8),
+                        contentColor = Color.White
                     )
                 ) {
                     if (isLoading || autoChecking) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
-                            color = Color(0xFF031F16),
+                            color = Color.White,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(Modifier.width(10.dp))
@@ -678,13 +710,13 @@ fun WelcomeAuthScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF1E293B))
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE2E8F0))
                     Text(
                         text = "o verifica tu correo con enlace automático",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF94A3B8)
+                        color = Color(0xFF53697D)
                     )
-                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFF1E293B))
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = Color(0xFFE2E8F0))
                 }
             }
 
@@ -762,15 +794,15 @@ fun WelcomeAuthScreen(
                         .fillMaxWidth()
                         .height(52.dp)
                         .testTag("btn_email_sign_in"),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, Color(0xFF34D399))
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFF3FA37C))
                 ) {
-                    Icon(Icons.Rounded.Email, contentDescription = null, tint = Color(0xFF34D399))
+                    Icon(Icons.Rounded.Email, contentDescription = null, tint = Color(0xFF3FA37C))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = if (verificationLinkSent) "Reenviar enlace de verificación" else "Enviar enlace de verificación al correo",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF34D399)
+                        color = Color(0xFF1D6247)
                     )
                 }
 
@@ -805,10 +837,10 @@ fun WelcomeAuthScreen(
                             .fillMaxWidth()
                             .height(52.dp)
                             .testTag("btn_check_email_verified"),
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF38BDF8),
-                            contentColor = Color(0xFF041C2B)
+                            containerColor = Color(0xFF3FA37C),
+                            contentColor = Color.White
                         )
                     ) {
                         Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -825,12 +857,12 @@ fun WelcomeAuthScreen(
                     enabled = consentsReady,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(54.dp)
                         .testTag("btn_email_sign_in"),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF10B981),
-                        contentColor = Color(0xFF031F16)
+                        containerColor = Color(0xFF4A90B8),
+                        contentColor = Color.White
                     )
                 ) {
                     Icon(Icons.Rounded.VerifiedUser, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -850,14 +882,14 @@ fun WelcomeAuthScreen(
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = null,
-                    tint = Color(0xFF64748B),
+                    tint = Color(0xFF7D91A3),
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Acceso privado por usuario · Puedes cerrar sesión o borrar tus datos en Ajustes",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFF53697D),
                     textAlign = TextAlign.Center
                 )
             }
@@ -866,7 +898,7 @@ fun WelcomeAuthScreen(
 }
 
 /**
- * Full-screen Fingerprint / Biometric Unlock Gate shown on app open when the user enabled fingerprint lock.
+ * Clean Daylight Fingerprint / Biometric Unlock Gate shown on app open when enabled.
  */
 @Composable
 fun BiometricUnlockGateScreen(
@@ -896,11 +928,7 @@ fun BiometricUnlockGateScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A0F1E), Color(0xFF101B33), Color(0xFF0A0F1E))
-                )
-            )
+            .background(Color(0xFFF8FAFC))
             .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -911,11 +939,17 @@ fun BiometricUnlockGateScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            AsyncImage(
+                model = R.drawable.ic_lion_shield_logo,
+                contentDescription = "Escudo Scalping Mochila",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(72.dp)
+            )
             Box(
                 modifier = Modifier
-                    .size(92.dp)
+                    .size(84.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF1E293B)),
+                    .background(Color(0xFFE7F2F8)),
                 contentAlignment = Alignment.Center
             ) {
                 val model = account.effectiveAvatarModel
@@ -930,27 +964,27 @@ fun BiometricUnlockGateScreen(
                     Icon(
                         imageVector = Icons.Rounded.Person,
                         contentDescription = null,
-                        tint = Color(0xFF34D399),
-                        modifier = Modifier.size(46.dp)
+                        tint = Color(0xFF4A90B8),
+                        modifier = Modifier.size(44.dp)
                     )
                 }
             }
             Text(
                 text = account.displayName.ifBlank { "Usuario Scalping Mochila" },
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
+                color = Color(0xFF263A4D)
             )
             if (account.email.isNotBlank()) {
                 Text(
                     text = account.email,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8)
+                    color = Color(0xFF53697D)
                 )
             }
             Surface(
                 shape = CircleShape,
-                color = Color(0xFF10B981).copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
+                color = Color(0xFFE7F2F8),
+                border = BorderStroke(1.2.dp, Color(0xFF4A90B8)),
                 modifier = Modifier
                     .size(72.dp)
                     .clip(CircleShape)
@@ -961,7 +995,7 @@ fun BiometricUnlockGateScreen(
                     Icon(
                         imageVector = Icons.Rounded.Fingerprint,
                         contentDescription = "Desbloquear con huella",
-                        tint = Color(0xFF34D399),
+                        tint = Color(0xFF4A90B8),
                         modifier = Modifier.size(40.dp)
                     )
                 }
@@ -969,7 +1003,7 @@ fun BiometricUnlockGateScreen(
             Text(
                 text = errorMsg ?: "Toca el ícono de huella para desbloquear tu cuenta.",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (errorMsg != null) Color(0xFFFCA5A5) else Color(0xFFCBD5E1),
+                color = if (errorMsg != null) Color(0xFFD96B6B) else Color(0xFF53697D),
                 textAlign = TextAlign.Center
             )
             Button(
@@ -980,8 +1014,8 @@ fun BiometricUnlockGateScreen(
                     .testTag("btn_biometric_unlock"),
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF10B981),
-                    contentColor = Color(0xFF031F16)
+                    containerColor = Color(0xFF4A90B8),
+                    contentColor = Color.White
                 )
             ) {
                 Icon(Icons.Rounded.Fingerprint, contentDescription = null)
@@ -992,9 +1026,9 @@ fun BiometricUnlockGateScreen(
                 onClick = onSignOutFallback,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFF334155))
+                border = BorderStroke(1.dp, Color(0xFFCBD8E4))
             ) {
-                Text("Cambiar de usuario", color = Color(0xFFCBD5E1))
+                Text("Cambiar de usuario", color = Color(0xFF263A4D))
             }
         }
     }
@@ -1014,14 +1048,15 @@ private fun ConsentCheckCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable { onCheckedChange(!checked) }
             .testTag(cardTag),
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF141D30),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        shadowElevation = 1.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = if (checked) Color(0xFF10B981).copy(alpha = 0.55f) else Color(0xFFF59E0B).copy(alpha = 0.8f)
+            color = if (checked) Color(0xFF3FA37C).copy(alpha = 0.55f) else Color(0xFFE5A93C).copy(alpha = 0.75f)
         )
     ) {
         Row(
@@ -1048,13 +1083,13 @@ private fun ConsentCheckCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (checked) Color(0xFF6EE7B7) else Color(0xFFFDE68A)
+                        color = Color(0xFF263A4D)
                     )
                 }
                 Text(
                     text = body,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1)
+                    color = Color(0xFF53697D)
                 )
             }
         }

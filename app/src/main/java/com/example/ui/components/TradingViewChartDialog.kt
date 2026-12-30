@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.WebChromeClient
@@ -8,6 +9,10 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +32,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -40,15 +48,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -57,9 +78,20 @@ import com.example.data.ChartAnnotation
 import com.example.data.MarketBar
 import com.example.data.SignalDirection
 import com.example.domain.InstrumentCatalog
+import com.example.domain.ScientificProjectionEngine
+import com.example.domain.SessionCalendar
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.CrimsonBlocked
+import com.example.ui.theme.CyanLab
+import com.example.ui.theme.EmeraldPrimary
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Maps internal Radar Pro symbols to official TradingView ticker identifiers and web URLs.
+ * Maps internal Scalping Mochila symbols to official TradingView ticker identifiers and direct launch URLs.
  */
 object TradingViewSymbolMapper {
     private val explicitMap = mapOf(
@@ -149,11 +181,24 @@ object TradingViewSymbolMapper {
         val tvSym = toTradingViewSymbol(symbol)
         return "https://es.tradingview.com/chart/?symbol=${Uri.encode(tvSym)}"
     }
+
+    /**
+     * Direct 1-tap launch to TradingView (opens installed TradingView app via App Link or browser immediately
+     * directly on the exact instrument associated with the alert/chart, with zero intermediate modal).
+     */
+    fun openDirectly(context: Context, symbol: String) {
+        val url = externalChartUrl(symbol)
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
 }
 
 /**
- * Full-screen interactive TradingView Advanced Real-Time Chart Dialog using TradingView's official
- * embed-widget-advanced-chart.js plus an instant external TradingView App/Browser launcher button.
+ * Full-screen interactive TradingView Advanced Real-Time Chart Dialog (preserved for direct callers if needed).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
@@ -165,7 +210,6 @@ fun TradingViewChartDialog(
 ) {
     val context = LocalContext.current
     val tvSymbol = remember(symbol) { TradingViewSymbolMapper.toTradingViewSymbol(symbol) }
-    val externalUrl = remember(symbol) { TradingViewSymbolMapper.externalChartUrl(symbol) }
     val title = remember(symbol) { InstrumentCatalog.displayName(symbol) }
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var selectedInterval by remember { mutableStateOf("5") }
@@ -226,7 +270,7 @@ fun TradingViewChartDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(
             modifier = Modifier
@@ -236,7 +280,6 @@ fun TradingViewChartDialog(
             color = MaterialTheme.colorScheme.background
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -262,7 +305,7 @@ fun TradingViewChartDialog(
                                 maxLines = 1
                             )
                             Text(
-                                text = "$tvSymbol · Interactiva en vivo · Zoom y dibujo",
+                                text = "$tvSymbol · Interactiva en vivo",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
@@ -277,7 +320,6 @@ fun TradingViewChartDialog(
                     }
                 }
 
-                // Timeframe selector pills + direct external TradingView app/web fallback
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -293,11 +335,7 @@ fun TradingViewChartDialog(
                         )
                     }
                     OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)))
-                            }
-                        },
+                        onClick = { TradingViewSymbolMapper.openDirectly(context, symbol) },
                         modifier = Modifier.testTag("btn_open_tradingview_external")
                     ) {
                         Icon(
@@ -306,11 +344,10 @@ fun TradingViewChartDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Abrir en App / Web", style = MaterialTheme.typography.labelSmall)
+                        Text("Abrir directo", style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
-                // Embedded Interactive TradingView WebView
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -357,8 +394,7 @@ fun TradingViewChartDialog(
 }
 
 /**
- * Reusable Full-Screen Modal Dialog for enlarging ANY graph/chart/calendar in the entire app
- * (Resultados, Volatilidad, Calendario 30 días, Planes de Inversión, Proyección, Curva en vivo).
+ * Reusable Full-Screen Modal Dialog for enlarging ANY graph/chart/calendar in the entire app.
  */
 @Composable
 fun ExpandableVisualDialog(
@@ -370,7 +406,7 @@ fun ExpandableVisualDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(
             modifier = Modifier
@@ -426,9 +462,9 @@ fun ExpandableVisualDialog(
                         onClick = onOpenTradingView,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.ShowChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Abrir también en TradingView en vivo")
+                        Text("Abrir directo en TradingView")
                     }
                 }
                 content()
@@ -438,8 +474,12 @@ fun ExpandableVisualDialog(
 }
 
 /**
- * Full-screen Expandable Native Chart Dialog with zoom presets (Última hora / 4 horas / Todo el día),
- * prominent red/black Alert Point overlay + drawdown/profit zones + direct 1-tap switch to TradingView.
+ * TRUE Full-Screen Interactive Curve & Candlestick Viewer:
+ * - Edge-to-edge full viewport canvas (`weight(1f)` — NO tiny embedded card!)
+ * - Pinch-to-zoom (1.0x .. 4.5x) + horizontal drag-to-pan + `+` / `-` / `Reset` zoom buttons
+ * - Touch/tap crosshair scrubber showing exact bar price, OHLC, and COT timestamp in real time
+ * - Mode switch between Curva + Proyección (+30m cone + Alert Point beacon + TP/Stop guides) and Velas OHLC
+ * - 1-tap direct TradingView launch button for the exact instrument
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -453,20 +493,78 @@ fun ExpandableNativeChartDialog(
     direction: SignalDirection = SignalDirection.LONG,
     alertTimeUtc: String? = null
 ) {
+    val context = LocalContext.current
     val symbol = bars.firstOrNull()?.symbol ?: "ACTIVO"
     val title = remember(symbol) { InstrumentCatalog.displayName(symbol) }
-    var rangeMode by remember { mutableStateOf(0) } // 0 = Todo el día, 1 = Últimas 4h, 2 = Última 1h
-    val visibleBars = remember(bars, rangeMode) {
-        when (rangeMode) {
-            2 -> bars.takeLast(minOf(bars.size, 18))
-            1 -> bars.takeLast(minOf(bars.size, 56))
-            else -> bars
+    val decimals = remember(symbol) {
+        when {
+            symbol.contains("JPY") || symbol.contains("COP") || symbol.contains("CLP") -> 2
+            symbol.startsWith("EUR/") || symbol.startsWith("GBP/") || symbol.startsWith("AUD/") ||
+                symbol.startsWith("USD/CHF") || symbol.startsWith("USD/CAD") -> 5
+            else -> 2
         }
+    }
+
+    var viewMode by remember { mutableIntStateOf(0) } // 0 = Curva + Proyección, 1 = Velas OHLC
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffsetNorm by remember { mutableFloatStateOf(1f) } // 0f = left edge, 1f = right edge (latest)
+    var inspectedIndex by remember { mutableStateOf<Int?>(null) }
+
+    val entryPrice = annotation.entryRefPrice.takeIf { it > 0.0 } ?: bars.lastOrNull()?.close ?: 0.0
+    val invalidationPrice = annotation.invalidationPrice.takeIf { it > 0.0 }
+
+    val alertIndexInAll = remember(bars, alertTimeUtc) {
+        if (bars.isEmpty()) 0
+        else if (!alertTimeUtc.isNullOrBlank()) {
+            val idx = bars.indexOfLast { it.closeTimeUtc == alertTimeUtc }
+            if (idx >= 0) idx else bars.lastIndex
+        } else {
+            (annotation.confirmationBarIndex ?: bars.lastIndex).coerceIn(0, bars.lastIndex)
+        }
+    }
+
+    val projectionReport = remember(bars, direction, entryPrice, takeProfitPrice, invalidationPrice) {
+        if (bars.size >= 4) {
+            ScientificProjectionEngine.compute(
+                bars = bars,
+                signalDirection = direction,
+                entryPrice = bars.last().close.takeIf { it > 0.0 } ?: entryPrice,
+                takeProfitPrice = takeProfitPrice,
+                invalidationPrice = invalidationPrice
+            )
+        } else null
+    }
+
+    // Slice visible window based on zoomScale & panOffsetNorm
+    val totalBars = bars.size
+    val visibleCount = if (totalBars <= 8) totalBars else (totalBars / zoomScale).roundToInt().coerceIn(8, totalBars)
+    val maxStart = (totalBars - visibleCount).coerceAtLeast(0)
+    val startIdx = (maxStart * panOffsetNorm.coerceIn(0f, 1f)).roundToInt().coerceIn(0, maxStart)
+    val endIdx = (startIdx + visibleCount - 1).coerceAtMost((totalBars - 1).coerceAtLeast(0))
+    val visibleBars = remember(bars, startIdx, endIdx) {
+        if (bars.isEmpty()) emptyList() else bars.subList(startIdx, endIdx + 1)
+    }
+
+    val inspectedBar = inspectedIndex?.let { visibleBars.getOrNull(it) } ?: visibleBars.lastOrNull()
+    val inspectedCot = remember(inspectedBar) {
+        inspectedBar?.closeTimeUtc?.let { SessionCalendar.formatCotTimeOnlyFromUtcIso(it) } ?: "--:--"
+    }
+    val deltaFromEntryPct = if (inspectedBar != null && entryPrice > 0.0) {
+        ((inspectedBar.close - entryPrice) / entryPrice) * 100.0
+    } else 0.0
+
+    val accentColor = when (direction) {
+        SignalDirection.LONG -> EmeraldPrimary
+        SignalDirection.SHORT -> CrimsonBlocked
+        SignalDirection.NEUTRAL -> CyanLab
     }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
             modifier = Modifier
@@ -478,108 +576,445 @@ fun ExpandableNativeChartDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // 1) Compact Top HUD Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInFull,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "$title · Pantalla completa",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Column {
-                            Text(
-                                text = "Gráfica ampliada · $title",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "${visibleBars.size} velas visibles · Círculo rojo/negro = punto exacto del aviso",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("btn_close_expanded_chart")
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Cerrar gráfica ampliada")
-                    }
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(
-                        0 to "Todo el día (${bars.size} velas)",
-                        1 to "Últimas 4h",
-                        2 to "Última 1h (zoom)"
-                    ).forEach { (idx, label) ->
-                        FilterChip(
-                            selected = rangeMode == idx,
-                            onClick = { rangeMode = idx },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        Text(
+                            text = if (inspectedBar != null) {
+                                "Precio: ${String.format(Locale.US, "%.${decimals}f", inspectedBar.close)} · Hora COT $inspectedCot · ${String.format(Locale.US, "%+.2f%%", deltaFromEntryPct)} vs aviso"
+                            } else {
+                                "${bars.size} velas disponibles · Zoom ${String.format(Locale.US, "%.1fx", zoomScale)}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (deltaFromEntryPct >= 0) EmeraldPrimary else CrimsonBlocked,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Surface(
-                        onClick = onOpenTradingView,
+                        onClick = {
+                            TradingViewSymbolMapper.openDirectly(context, symbol)
+                            onOpenTradingView()
+                        },
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                        modifier = Modifier.testTag("btn_fullscreen_direct_tradingview")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ShowChart,
-                                contentDescription = null,
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "Abrir TradingView directo",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
-                                text = "Abrir TradingView",
+                                text = "TradingView",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
                     }
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("btn_close_expanded_chart")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Cerrar pantalla completa",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                 }
 
-                // Enlarged Projection & Alert-Point/Drawdown/Profit Curve right at top when alert exists
-                if (visibleBars.size >= 4 && annotation.entryRefPrice > 0.0) {
-                    ScientificProjectionCanvasCard(
-                        bars = visibleBars,
-                        direction = direction,
-                        entryPrice = annotation.entryRefPrice,
-                        takeProfitPrice = takeProfitPrice,
-                        invalidationPrice = annotation.invalidationPrice.takeIf { it > 0.0 },
-                        alertTimeUtc = alertTimeUtc,
-                        chartHeightDp = 300
+                // 2) Interactive Mode + Zoom Controls Strip
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = viewMode == 0,
+                            onClick = { viewMode = 0 },
+                            label = { Text("Curva + Proyección", style = MaterialTheme.typography.labelSmall) }
+                        )
+                        FilterChip(
+                            selected = viewMode == 1,
+                            onClick = { viewMode = 1 },
+                            label = { Text("Velas OHLC", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = { zoomScale = (zoomScale / 1.35f).coerceIn(1f, 4.5f) },
+                            modifier = Modifier.testTag("btn_zoom_out_chart")
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Alejar zoom", tint = MaterialTheme.colorScheme.onBackground)
+                        }
+                        Text(
+                            text = String.format(Locale.US, "%.1fx", zoomScale),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = CyanLab
+                        )
+                        IconButton(
+                            onClick = { zoomScale = (zoomScale * 1.35f).coerceIn(1f, 4.5f) },
+                            modifier = Modifier.testTag("btn_zoom_in_chart")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Acercar zoom", tint = MaterialTheme.colorScheme.onBackground)
+                        }
+                        IconButton(
+                            onClick = {
+                                zoomScale = 1f
+                                panOffsetNorm = 1f
+                                inspectedIndex = null
+                            },
+                            modifier = Modifier.testTag("btn_zoom_reset_chart")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Restablecer vista", tint = MaterialTheme.colorScheme.onBackground)
+                        }
+                    }
+                }
+
+                // 3) TRUE Full-Viewport Interactive Canvas (Pinch-Zoom + Drag-Pan + Tap Crosshair)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    if (visibleBars.size < 2) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Cargando velas del instrumento $symbol...",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            val showProjectionTail = viewMode == 0 && endIdx == totalBars - 1 && projectionReport != null
+                            val forecastCount = if (showProjectionTail) (projectionReport?.steps30m?.size ?: 0) else 0
+
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                                    .pointerInput(totalBars) {
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            if (zoom != 1f) {
+                                                zoomScale = (zoomScale * zoom).coerceIn(1f, 4.5f)
+                                            }
+                                            if (zoomScale > 1.01f && size.width > 0) {
+                                                val deltaNorm = (-pan.x / size.width.toFloat()) * 1.4f
+                                                panOffsetNorm = (panOffsetNorm + deltaNorm).coerceIn(0f, 1f)
+                                            }
+                                        }
+                                    }
+                                    .pointerInput(visibleBars.size, forecastCount) {
+                                        detectTapGestures { tapOffset ->
+                                            val totalSlots = (visibleBars.size + forecastCount).coerceAtLeast(2)
+                                            val usableWidth = (size.width - 78f).coerceAtLeast(1f)
+                                            val idx = (((tapOffset.x - 10f) / usableWidth) * (totalSlots - 1))
+                                                .roundToInt()
+                                                .coerceIn(0, visibleBars.lastIndex)
+                                            inspectedIndex = idx
+                                        }
+                                    }
+                            ) {
+                                val rightAxisW = 74.dp.toPx()
+                                val leftPad = 8.dp.toPx()
+                                val topPad = 14.dp.toPx()
+                                val bottomPad = 24.dp.toPx()
+                                val plotW = (size.width - leftPad - rightAxisW).coerceAtLeast(1f)
+                                val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+
+                                // Compute Y range including OHLC, Entry, TP, Stop, and Projection cone
+                                var minP = visibleBars.minOf { it.low }
+                                var maxP = visibleBars.maxOf { it.high }
+                                if (entryPrice > 0.0) {
+                                    minP = min(minP, entryPrice)
+                                    maxP = max(maxP, entryPrice)
+                                }
+                                takeProfitPrice?.takeIf { it > 0.0 }?.let {
+                                    minP = min(minP, it)
+                                    maxP = max(maxP, it)
+                                }
+                                invalidationPrice?.takeIf { it > 0.0 }?.let {
+                                    minP = min(minP, it)
+                                    maxP = max(maxP, it)
+                                }
+                                if (showProjectionTail && projectionReport != null) {
+                                    projectionReport.steps30m.forEach { st ->
+                                        minP = min(minP, st.lower90)
+                                        maxP = max(maxP, st.upper90)
+                                    }
+                                }
+                                val span = (maxP - minP).coerceAtLeast(maxP * 0.0015).coerceAtLeast(1e-6)
+                                val paddedMin = minP - span * 0.08
+                                val paddedMax = maxP + span * 0.08
+                                val paddedSpan = paddedMax - paddedMin
+
+                                fun yFor(price: Double): Float {
+                                    val norm = ((price - paddedMin) / paddedSpan).toFloat().coerceIn(0f, 1f)
+                                    return topPad + plotH * (1f - norm)
+                                }
+
+                                val totalSlots = (visibleBars.size + forecastCount).coerceAtLeast(2)
+                                fun xFor(slot: Int): Float {
+                                    return leftPad + (slot.toFloat() / (totalSlots - 1).toFloat()) * plotW
+                                }
+
+                                // Subtle horizontal grid lines
+                                val gridColor = Color.White.copy(alpha = 0.08f)
+                                for (g in 0..5) {
+                                    val gy = topPad + (plotH / 5f) * g
+                                    drawLine(gridColor, Offset(leftPad, gy), Offset(leftPad + plotW, gy), strokeWidth = 1f)
+                                }
+
+                                // Entry / TP / Stop dashed horizontal levels
+                                val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f))
+                                takeProfitPrice?.takeIf { it > 0.0 }?.let { tp ->
+                                    val yTp = yFor(tp)
+                                    drawLine(EmeraldPrimary.copy(alpha = 0.85f), Offset(leftPad, yTp), Offset(leftPad + plotW, yTp), strokeWidth = 2.2f, pathEffect = dash)
+                                }
+                                invalidationPrice?.takeIf { it > 0.0 }?.let { sl ->
+                                    val ySl = yFor(sl)
+                                    drawLine(CrimsonBlocked.copy(alpha = 0.85f), Offset(leftPad, ySl), Offset(leftPad + plotW, ySl), strokeWidth = 2.2f, pathEffect = dash)
+                                }
+                                if (entryPrice > 0.0) {
+                                    val yEn = yFor(entryPrice)
+                                    drawLine(AmberWarning.copy(alpha = 0.9f), Offset(leftPad, yEn), Offset(leftPad + plotW, yEn), strokeWidth = 2f, pathEffect = dash)
+                                }
+
+                                if (viewMode == 0) {
+                                    // Mode 0: Continuous Curve + Gradient Fill + Forecast Cone
+                                    val curvePath = Path()
+                                    val fillPath = Path()
+                                    visibleBars.forEachIndexed { idx, bar ->
+                                        val px = xFor(idx)
+                                        val py = yFor(bar.close)
+                                        if (idx == 0) {
+                                            curvePath.moveTo(px, py)
+                                            fillPath.moveTo(px, topPad + plotH)
+                                            fillPath.lineTo(px, py)
+                                        } else {
+                                            curvePath.lineTo(px, py)
+                                            fillPath.lineTo(px, py)
+                                        }
+                                    }
+                                    val lastX = xFor(visibleBars.lastIndex)
+                                    fillPath.lineTo(lastX, topPad + plotH)
+                                    fillPath.close()
+
+                                    drawPath(
+                                        path = fillPath,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(accentColor.copy(alpha = 0.28f), Color.Transparent),
+                                            startY = topPad,
+                                            endY = topPad + plotH
+                                        )
+                                    )
+                                    drawPath(
+                                        path = curvePath,
+                                        color = CyanLab,
+                                        style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    )
+
+                                    // Post-alert segment highlighted in emerald/crimson
+                                    val alertLocalIdx = alertIndexInAll - startIdx
+                                    if (alertLocalIdx in 0 until visibleBars.lastIndex) {
+                                        val postPath = Path()
+                                        for (i in alertLocalIdx..visibleBars.lastIndex) {
+                                            val px = xFor(i)
+                                            val py = yFor(visibleBars[i].close)
+                                            if (i == alertLocalIdx) postPath.moveTo(px, py) else postPath.lineTo(px, py)
+                                        }
+                                        val favorable = when (direction) {
+                                            SignalDirection.LONG -> visibleBars.last().close >= entryPrice
+                                            SignalDirection.SHORT -> visibleBars.last().close <= entryPrice
+                                            SignalDirection.NEUTRAL -> true
+                                        }
+                                        drawPath(
+                                            path = postPath,
+                                            color = if (favorable) EmeraldPrimary else CrimsonBlocked,
+                                            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                        )
+                                    }
+
+                                    // +30m Scientific Projection Cone
+                                    if (showProjectionTail && projectionReport != null && projectionReport.steps30m.isNotEmpty()) {
+                                        val anchorX = xFor(visibleBars.lastIndex)
+                                        val anchorY = yFor(visibleBars.last().close)
+                                        val cone90 = Path().apply {
+                                            moveTo(anchorX, anchorY)
+                                            projectionReport.steps30m.forEachIndexed { idx, st ->
+                                                lineTo(xFor(visibleBars.lastIndex + 1 + idx), yFor(st.upper90))
+                                            }
+                                            for (idx in projectionReport.steps30m.lastIndex downTo 0) {
+                                                lineTo(xFor(visibleBars.lastIndex + 1 + idx), yFor(projectionReport.steps30m[idx].lower90))
+                                            }
+                                            close()
+                                        }
+                                        drawPath(cone90, color = accentColor.copy(alpha = 0.16f))
+
+                                        val meanPath = Path().apply {
+                                            moveTo(anchorX, anchorY)
+                                            projectionReport.steps30m.forEachIndexed { idx, st ->
+                                                lineTo(xFor(visibleBars.lastIndex + 1 + idx), yFor(st.expectedPrice))
+                                            }
+                                        }
+                                        drawPath(
+                                            path = meanPath,
+                                            color = accentColor,
+                                            style = Stroke(
+                                                width = 3.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+                                                cap = StrokeCap.Round
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    // Mode 1: Crisp Zoomable OHLC Candlesticks
+                                    val candleW = ((plotW / visibleBars.size.coerceAtLeast(1)) * 0.68f).coerceIn(3f, 24f)
+                                    visibleBars.forEachIndexed { idx, bar ->
+                                        val cx = xFor(idx)
+                                        val yHigh = yFor(bar.high)
+                                        val yLow = yFor(bar.low)
+                                        val yOpen = yFor(bar.open)
+                                        val yClose = yFor(bar.close)
+                                        val bullish = bar.close >= bar.open
+                                        val col = if (bullish) EmeraldPrimary else CrimsonBlocked
+                                        drawLine(col, Offset(cx, yHigh), Offset(cx, yLow), strokeWidth = 2f)
+                                        val topBody = min(yOpen, yClose)
+                                        val bodyH = abs(yClose - yOpen).coerceAtLeast(2.5f)
+                                        drawRect(
+                                            color = col,
+                                            topLeft = Offset(cx - candleW / 2f, topBody),
+                                            size = Size(candleW, bodyH)
+                                        )
+                                    }
+                                }
+
+                                // Alert Point Red/Black Beacon if visible inside current zoom slice
+                                val alertLocalIdx = alertIndexInAll - startIdx
+                                if (alertLocalIdx in visibleBars.indices) {
+                                    val ax = xFor(alertLocalIdx)
+                                    val ay = yFor(entryPrice.takeIf { it > 0.0 } ?: visibleBars[alertLocalIdx].close)
+                                    drawLine(
+                                        color = CrimsonBlocked.copy(alpha = 0.55f),
+                                        start = Offset(ax, topPad),
+                                        end = Offset(ax, topPad + plotH),
+                                        strokeWidth = 1.6f,
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+                                    )
+                                    drawCircle(Color.Black, radius = 10.dp.toPx(), center = Offset(ax, ay))
+                                    drawCircle(CrimsonBlocked, radius = 7.dp.toPx(), center = Offset(ax, ay))
+                                    drawCircle(Color.White, radius = 2.6.dp.toPx(), center = Offset(ax, ay))
+                                }
+
+                                // Crosshair on tapped/inspected bar
+                                val cIdx = inspectedIndex?.coerceIn(0, visibleBars.lastIndex)
+                                if (cIdx != null) {
+                                    val cx = xFor(cIdx)
+                                    val cy = yFor(visibleBars[cIdx].close)
+                                    drawLine(CyanLab.copy(alpha = 0.7f), Offset(cx, topPad), Offset(cx, topPad + plotH), strokeWidth = 1.5f)
+                                    drawLine(CyanLab.copy(alpha = 0.7f), Offset(leftPad, cy), Offset(leftPad + plotW, cy), strokeWidth = 1.5f)
+                                    drawCircle(CyanLab, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                                    drawCircle(Color.White, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
+                                }
+                            }
+
+                            // Right-side Price Scale Overlay
+                            val priceLevels = remember(visibleBars, entryPrice, takeProfitPrice, invalidationPrice) {
+                                var minP = visibleBars.minOf { it.low }
+                                var maxP = visibleBars.maxOf { it.high }
+                                if (entryPrice > 0.0) {
+                                    minP = min(minP, entryPrice); maxP = max(maxP, entryPrice)
+                                }
+                                takeProfitPrice?.takeIf { it > 0.0 }?.let { minP = min(minP, it); maxP = max(maxP, it) }
+                                invalidationPrice?.takeIf { it > 0.0 }?.let { minP = min(minP, it); maxP = max(maxP, it) }
+                                val span = (maxP - minP).coerceAtLeast(1e-6)
+                                (0..4).map { step -> maxP - (span * step / 4.0) }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 6.dp, top = 16.dp, bottom = 26.dp)
+                                    .fillMaxSize(),
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                priceLevels.forEach { lvl ->
+                                    Text(
+                                        text = String.format(Locale.US, "%.${decimals}f", lvl),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4) Bottom Key Levels & Gesture Hint Strip
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (entryPrice > 0.0) {
+                        Text(
+                            text = "● Aviso: ${String.format(Locale.US, "%.${decimals}f", entryPrice)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = AmberWarning
+                        )
+                    }
+                    takeProfitPrice?.takeIf { it > 0.0 }?.let { tp ->
+                        Text(
+                            text = "● Objetivo: ${String.format(Locale.US, "%.${decimals}f", tp)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = EmeraldPrimary
+                        )
+                    }
+                    invalidationPrice?.takeIf { it > 0.0 }?.let { sl ->
+                        Text(
+                            text = "● Stop: ${String.format(Locale.US, "%.${decimals}f", sl)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CrimsonBlocked
+                        )
+                    }
+                    Text(
+                        text = "Pellizca para zoom · Arrastra para mover · Toca cualquier punto para medir precio",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                CandlestickChart(
-                    bars = visibleBars,
-                    annotation = annotation,
-                    takeProfitPrice = takeProfitPrice,
-                    engineId = engineId,
-                    expandedMode = true
-                )
             }
         }
     }

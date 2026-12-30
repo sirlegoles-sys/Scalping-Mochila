@@ -298,7 +298,6 @@ fun AssetDetailScreen(
                         }
 
                         var showExpandedAssetChart by remember { mutableStateOf(false) }
-                        var showTradingViewAsset by remember { mutableStateOf(false) }
                         val latestAlertFolio = relatedFolios.firstOrNull()
                         val latestAlertUtc = latestAlertFolio?.bars?.lastOrNull()?.closeTimeUtc
                         val latestAlertEntry = latestAlertFolio?.annotation?.entryRefPrice?.takeIf { it > 0.0 } ?: bars.last().close
@@ -313,6 +312,7 @@ fun AssetDetailScreen(
                         val latestAlertInv = latestAlertFolio?.annotation?.invalidationPrice?.takeIf { it > 0.0 }
                             ?: if (latestAlertDir == SignalDirection.SHORT) ceilingPrice else floorPrice
 
+                        val assetContext = androidx.compose.ui.platform.LocalContext.current
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -323,15 +323,17 @@ fun AssetDetailScreen(
                                     .weight(1f)
                                     .testTag("btn_expand_live_asset_chart")
                             ) {
-                                Text("⤢ Ampliar gráfica", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Text("⤢ Pantalla completa", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
                             androidx.compose.material3.OutlinedButton(
-                                onClick = { showTradingViewAsset = true },
+                                onClick = {
+                                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(assetContext, symbol)
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("btn_tradingview_live_asset")
                             ) {
-                                Text("TradingView en vivo", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Text("TradingView directo", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                             }
                         }
 
@@ -355,18 +357,11 @@ fun AssetDetailScreen(
                                 engineId = latestAlertFolio?.engineId ?: 109,
                                 onOpenTradingView = {
                                     showExpandedAssetChart = false
-                                    showTradingViewAsset = true
+                                    com.example.ui.components.TradingViewSymbolMapper.openDirectly(assetContext, symbol)
                                 },
                                 onDismiss = { showExpandedAssetChart = false },
                                 direction = latestAlertDir,
                                 alertTimeUtc = latestAlertUtc
-                            )
-                        }
-                        if (showTradingViewAsset) {
-                            com.example.ui.components.TradingViewChartDialog(
-                                symbol = symbol,
-                                timezoneId = state.timezoneId,
-                                onDismiss = { showTradingViewAsset = false }
                             )
                         }
 
@@ -415,7 +410,9 @@ fun AssetDetailScreen(
                             invalidationPrice = latestAlertInv,
                             alertTimeUtc = latestAlertUtc,
                             onExpandChart = { showExpandedAssetChart = true },
-                            onOpenTradingView = { showTradingViewAsset = true }
+                            onOpenTradingView = {
+                                com.example.ui.components.TradingViewSymbolMapper.openDirectly(assetContext, symbol)
+                            }
                         )
                     } else {
                         Surface(

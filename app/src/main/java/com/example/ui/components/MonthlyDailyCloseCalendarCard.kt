@@ -2,20 +2,20 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -39,12 +39,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MarketBar
@@ -54,6 +57,7 @@ import com.example.domain.MonthlyDailyCloseEngine
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
+import com.example.ui.theme.CyanLab
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
@@ -64,15 +68,16 @@ import kotlin.math.abs
 
 private data class MonthGridSlot(
     val dayNumber: Int,
-    val data: DailyCloseDayItem? // null = future day of month or non-trading weekend/holiday
+    val data: DailyCloseDayItem?, // null = future day of month or non-trading weekend/holiday
+    val cumulativePctAtSlot: Double? // running monthly cumulative % aligned directly to this day slot
 )
 
 /**
- * Full-Month Single-Screen Daily Close Calendar + Integrated Cumulative Curve ("Calendario del Mes"):
- * - Fits ALL 30–31 days of the current month on ONE single viewport without horizontal scrolling.
- * - Completed days show green/red uniform tiles with day number + exact % vs daily open.
- * - Remaining future days of the current month render as clean blank outlined slots (restarts every month).
- * - Includes an integrated cumulative progression curve AND a fullscreen Expand button.
+ * Horizontal 1-to-31 Straight Monthly Calendar + Synchronized Monthly Curve ("Calendario del Mes"):
+ * - Runs straight horizontally from day 1 to day 31 in a single synchronized scroll track.
+ * - Directly above the compact 1..31 squares, draws the continuous monthly curve aligned column-by-column
+ *   so the user visually sees the exact curve the instrument is shaping across the entire month.
+ * - Includes fullscreen Expand button and tap-to-inspect readout per day.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,8 +114,8 @@ fun MonthlyDailyCloseCalendarCard(
 
     if (expandedFullscreen) {
         ExpandableVisualDialog(
-            title = "Calendario mensual · ${InstrumentCatalog.shortFullName(symbol)}",
-            subtitle = "${summary.periodLabel} · Curva acumulada + cierres diarios (% vs apertura)",
+            title = "Calendario 1–31 · ${InstrumentCatalog.shortFullName(symbol)}",
+            subtitle = "${summary.periodLabel} · Curva horizontal continua del mes alineada día por día",
             onDismiss = { expandedFullscreen = false }
         ) {
             MonthlyCalendarCardBody(
@@ -165,6 +170,10 @@ private fun MonthlyCalendarCardBody(
     onSelectDay: (String) -> Unit,
     onExpandClick: (() -> Unit)?
 ) {
+    val cellWidth: Dp = if (expandedMode) 40.dp else 28.dp
+    val cellGap: Dp = if (expandedMode) 4.dp else 3.dp
+    val stripScrollState = rememberScrollState()
+
     Column(
         modifier = Modifier.padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -187,12 +196,12 @@ private fun MonthlyCalendarCardBody(
                 )
                 Column {
                     Text(
-                        text = "Calendario del mes (${summary.periodLabel})",
+                        text = "Calendario 1–31 (${summary.periodLabel})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${InstrumentCatalog.shortFullName(symbol)} · Todo el mes visible en una sola pantalla",
+                        text = "${InstrumentCatalog.shortFullName(symbol)} · Curva del mes alineada sobre los días 1 al ${monthGridSlots.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -214,7 +223,6 @@ private fun MonthlyCalendarCardBody(
             }
         }
 
-        // Toggle + summary pills
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -222,7 +230,7 @@ private fun MonthlyCalendarCardBody(
             FilterChip(
                 selected = onlyCurrentMonth,
                 onClick = { onToggleMonthMode(true) },
-                label = { Text("Mes actual (1–31)", style = MaterialTheme.typography.labelSmall) },
+                label = { Text("Mes 1–31 derecho", style = MaterialTheme.typography.labelSmall) },
                 modifier = Modifier.testTag("calendar_mode_month")
             )
             FilterChip(
@@ -244,7 +252,7 @@ private fun MonthlyCalendarCardBody(
                 )
                 val netSign = if (summary.cumulativePct >= 0.0) "+" else ""
                 SemanticPill(
-                    text = "Acum $netSign${"%.1f".format(Locale.US, summary.cumulativePct)}%",
+                    text = "Mes $netSign${"%.1f".format(Locale.US, summary.cumulativePct)}%",
                     containerColor = if (summary.cumulativePct >= 0.0) EmeraldContainer.copy(alpha = 0.55f) else CrimsonContainer.copy(alpha = 0.55f),
                     contentColor = if (summary.cumulativePct >= 0.0) EmeraldOnContainer else CrimsonOnContainer
                 )
@@ -269,38 +277,78 @@ private fun MonthlyCalendarCardBody(
                 )
             }
         } else {
-            // Integrated Cumulative Progression Curve across the month
-            CumulativeMonthCurveCanvas(
-                days = summary.days,
-                heightDp = if (expandedMode) 150 else 86
-            )
+            val totalStripWidth: Dp = if (monthGridSlots.isEmpty()) {
+                200.dp
+            } else {
+                cellWidth * monthGridSlots.size + cellGap * (monthGridSlots.size - 1).coerceAtLeast(0)
+            }
 
-            // Full 30-31 day Single-Screen Grid (7 columns x 5 rows — NO horizontal scrolling!)
-            val rows = monthGridSlots.chunked(7)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("monthly_close_strip_row"),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            // ONE synchronized horizontal 1..31 viewport containing the continuous monthly curve directly over the 1..31 compact squares
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                rows.forEach { rowSlots ->
+                Column(modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        rowSlots.forEach { slot ->
-                            val item = slot.data
-                            val isSelected = item != null && selectedDay?.dateKey == item.dateKey
-                            CompactMonthDayCell(
-                                slot = slot,
-                                isSelected = isSelected,
-                                expandedMode = expandedMode,
-                                onClick = { if (item != null) onSelectDay(item.dateKey) },
-                                modifier = Modifier.weight(1f)
+                        Text(
+                            text = "Curva del mes (desliza → del día 1 al ${monthGridSlots.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val netSign = if (summary.cumulativePct >= 0.0) "+" else ""
+                        Text(
+                            text = "$netSign${"%.2f".format(Locale.US, summary.cumulativePct)}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (summary.cumulativePct >= 0.0) EmeraldPrimary else CrimsonBlocked
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(stripScrollState)
+                    ) {
+                        Column(
+                            modifier = Modifier.width(totalStripWidth),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // 1) Synchronized Monthly Curve Canvas aligned pixel-for-pixel above days 1..31
+                            AlignedMonthCurveCanvas(
+                                slots = monthGridSlots,
+                                selectedDateKey = selectedDay?.dateKey,
+                                cellWidth = cellWidth,
+                                cellGap = cellGap,
+                                height = if (expandedMode) 210.dp else 112.dp,
+                                modifier = Modifier.width(totalStripWidth)
                             )
-                        }
-                        repeat(7 - rowSlots.size) {
-                            Spacer(modifier = Modifier.weight(1f))
+
+                            // 2) Straight Horizontal Row 1..31 of Compact Day Squares
+                            Row(
+                                modifier = Modifier
+                                    .width(totalStripWidth)
+                                    .testTag("monthly_close_strip_row"),
+                                horizontalArrangement = Arrangement.spacedBy(cellGap)
+                            ) {
+                                monthGridSlots.forEach { slot ->
+                                    val item = slot.data
+                                    val isSelected = item != null && selectedDay?.dateKey == item.dateKey
+                                    CompactHorizontalDayCell(
+                                        slot = slot,
+                                        isSelected = isSelected,
+                                        expandedMode = expandedMode,
+                                        cellWidth = cellWidth,
+                                        onClick = { if (item != null) onSelectDay(item.dateKey) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -310,6 +358,7 @@ private fun MonthlyCalendarCardBody(
             selectedDay?.let { day ->
                 val bg = if (day.isPositive) EmeraldContainer.copy(alpha = 0.45f) else CrimsonContainer.copy(alpha = 0.45f)
                 val fg = if (day.isPositive) EmeraldOnContainer else CrimsonOnContainer
+                val selectedSlotCum = monthGridSlots.firstOrNull { it.data?.dateKey == day.dateKey }?.cumulativePctAtSlot
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = bg,
@@ -323,13 +372,23 @@ private fun MonthlyCalendarCardBody(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Día ${day.dayNumber} ${day.monthShort}: ${if (day.isPositive) "Cerró POSITIVO" else "Cerró NEGATIVO"}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = fg
+                            )
+                            if (selectedSlotCum != null) {
+                                val cSign = if (selectedSlotCum >= 0.0) "+" else ""
+                                Text(
+                                    text = "Acumulado hasta ese día: $cSign${"%.2f".format(Locale.US, selectedSlotCum)}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = fg.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
                         Text(
-                            text = "Día ${day.dayNumber} ${day.monthShort}: ${if (day.isPositive) "Cerró en POSITIVO" else "Cerró en NEGATIVO"}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = fg
-                        )
-                        Text(
-                            text = "${day.formattedPct()} vs apertura",
+                            text = "${day.formattedPct()} día",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = fg
                         )
@@ -338,7 +397,7 @@ private fun MonthlyCalendarCardBody(
             }
 
             Text(
-                text = "Verde = cerró arriba de apertura · Rojo = cerró abajo · Casillas vacías = días pendientes o festivos del mes (${summary.sourceNote}).",
+                text = "Días 1 al ${monthGridSlots.size} en línea horizontal · Verde = alza · Rojo = baja · Vacío = fin de semana o día futuro (${summary.sourceNote}).",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -347,145 +406,156 @@ private fun MonthlyCalendarCardBody(
 }
 
 @Composable
-private fun CumulativeMonthCurveCanvas(
-    days: List<DailyCloseDayItem>,
-    heightDp: Int
+private fun AlignedMonthCurveCanvas(
+    slots: List<MonthGridSlot>,
+    selectedDateKey: String?,
+    cellWidth: Dp,
+    cellGap: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier
 ) {
-    if (days.size < 2) return
-    val cumulative = remember(days) {
-        var acc = 0.0
-        days.map { d ->
-            acc += d.pctVsOpen
-            acc
+    val activePoints = remember(slots) {
+        slots.mapIndexedNotNull { idx, slot ->
+            val v = slot.cumulativePctAtSlot
+            if (slot.data != null && v != null) Triple(idx, v, slot.data) else null
         }
     }
-    val minV = minOf(0.0, cumulative.minOrNull() ?: 0.0)
-    val maxV = maxOf(0.0, cumulative.maxOrNull() ?: 0.0)
-    val span = (maxV - minV).coerceAtLeast(0.5)
-    val finalPos = (cumulative.lastOrNull() ?: 0.0) >= 0.0
+    if (activePoints.isEmpty()) return
+
+    val minV = minOf(0.0, activePoints.minOf { it.second })
+    val maxV = maxOf(0.0, activePoints.maxOf { it.second })
+    val span = (maxV - minV).coerceAtLeast(0.6)
+    val finalPos = activePoints.last().second >= 0.0
     val lineColor = if (finalPos) EmeraldPrimary else CrimsonBlocked
-    val zeroGrid = MaterialTheme.colorScheme.outlineVariant
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
+    Canvas(
+        modifier = modifier.height(height)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Curva acumulada día a día",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                val last = cumulative.lastOrNull() ?: 0.0
-                val s = if (last >= 0.0) "+" else ""
-                Text(
-                    text = "$s${"%.2f".format(Locale.US, last)}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = lineColor
-                )
-            }
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(heightDp.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val padY = 8f
-                val usableH = h - padY * 2f
-                fun mapY(v: Double): Float = padY + ((maxV - v) / span).toFloat() * usableH
+        val w = size.width
+        val h = size.height
+        val padY = 10.dp.toPx()
+        val usableH = (h - padY * 2f).coerceAtLeast(1f)
+        val cellPx = cellWidth.toPx()
+        val gapPx = cellGap.toPx()
+        val stepPx = cellPx + gapPx
 
-                val zeroY = mapY(0.0)
-                drawLine(
-                    color = zeroGrid.copy(alpha = 0.7f),
-                    start = Offset(0f, zeroY),
-                    end = Offset(w, zeroY),
-                    strokeWidth = 1.2f
-                )
+        fun centerX(slotIdx: Int): Float = slotIdx * stepPx + cellPx / 2f
+        fun mapY(v: Double): Float = padY + ((maxV - v) / span).toFloat() * usableH
 
-                val stepX = if (cumulative.size > 1) w / (cumulative.size - 1) else w
-                val linePath = Path()
-                val fillPath = Path()
-                cumulative.forEachIndexed { idx, v ->
-                    val x = idx * stepX
-                    val y = mapY(v)
-                    if (idx == 0) {
-                        linePath.moveTo(x, y)
-                        fillPath.moveTo(x, zeroY)
-                        fillPath.lineTo(x, y)
-                    } else {
-                        linePath.lineTo(x, y)
-                        fillPath.lineTo(x, y)
-                    }
-                }
-                fillPath.lineTo((cumulative.size - 1) * stepX, zeroY)
-                fillPath.close()
+        val zeroY = mapY(0.0)
 
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), Color.Transparent))
-                )
-                drawPath(
-                    path = linePath,
-                    color = lineColor,
-                    style = Stroke(width = 2.8f, cap = StrokeCap.Round)
-                )
+        // Subtle vertical tick grid aligned to every day 1..31
+        slots.forEachIndexed { idx, slot ->
+            val cx = centerX(idx)
+            val isSelected = slot.data != null && slot.data.dateKey == selectedDateKey
+            drawLine(
+                color = if (isSelected) CyanLab.copy(alpha = 0.65f) else gridColor.copy(alpha = 0.22f),
+                start = Offset(cx, 0f),
+                end = Offset(cx, h),
+                strokeWidth = if (isSelected) 2.2f else 1f
+            )
+        }
 
-                cumulative.forEachIndexed { idx, v ->
-                    val x = idx * stepX
-                    val y = mapY(v)
-                    val dotC = if (days[idx].isPositive) EmeraldPrimary else CrimsonBlocked
-                    drawCircle(color = dotC, radius = 3.5f, center = Offset(x, y))
+        // Zero baseline dashed line
+        drawLine(
+            color = gridColor.copy(alpha = 0.85f),
+            start = Offset(0f, zeroY),
+            end = Offset(w, zeroY),
+            strokeWidth = 1.4f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f))
+        )
+
+        if (activePoints.size >= 2) {
+            val linePath = Path()
+            val fillPath = Path()
+            activePoints.forEachIndexed { i, (slotIdx, cumVal, _) ->
+                val x = centerX(slotIdx)
+                val y = mapY(cumVal)
+                if (i == 0) {
+                    linePath.moveTo(x, y)
+                    fillPath.moveTo(x, zeroY)
+                    fillPath.lineTo(x, y)
+                } else {
+                    val prev = activePoints[i - 1]
+                    val prevX = centerX(prev.first)
+                    val prevY = mapY(prev.second)
+                    val ctrlX = (prevX + x) / 2f
+                    linePath.cubicTo(ctrlX, prevY, ctrlX, y, x, y)
+                    fillPath.cubicTo(ctrlX, prevY, ctrlX, y, x, y)
                 }
             }
+            val lastX = centerX(activePoints.last().first)
+            fillPath.lineTo(lastX, zeroY)
+            fillPath.close()
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(lineColor.copy(alpha = 0.30f), Color.Transparent),
+                    startY = padY,
+                    endY = h
+                )
+            )
+            drawPath(
+                path = linePath,
+                color = lineColor,
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        // Draw crisp colored nodes at every active day
+        activePoints.forEach { (slotIdx, cumVal, day) ->
+            val x = centerX(slotIdx)
+            val y = mapY(cumVal)
+            val isSelected = day.dateKey == selectedDateKey
+            val dotColor = if (day.isPositive) EmeraldPrimary else CrimsonBlocked
+            if (isSelected) {
+                drawCircle(color = CyanLab.copy(alpha = 0.35f), radius = 9.dp.toPx(), center = Offset(x, y))
+            }
+            drawCircle(color = dotColor, radius = if (isSelected) 5.dp.toPx() else 3.5.dp.toPx(), center = Offset(x, y))
+            drawCircle(color = Color.White, radius = 1.6.dp.toPx(), center = Offset(x, y))
         }
     }
 }
 
 @Composable
-private fun CompactMonthDayCell(
+private fun CompactHorizontalDayCell(
     slot: MonthGridSlot,
     isSelected: Boolean,
     expandedMode: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    cellWidth: Dp,
+    onClick: () -> Unit
 ) {
     val item = slot.data
     val bgColor = when {
-        item == null -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f)
+        item == null -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
         item.isPositive -> EmeraldPrimary
         else -> CrimsonBlocked
     }
     val borderColor = when {
-        isSelected -> MaterialTheme.colorScheme.onSurface
+        isSelected -> CyanLab
         item == null -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
         else -> Color.Transparent
     }
     val compactPct = item?.let {
         val sign = if (it.pctVsOpen >= 0.0) "+" else ""
         if (abs(it.pctVsOpen) < 10.0) "$sign${"%.1f".format(Locale.US, it.pctVsOpen)}" else "$sign${"%.0f".format(Locale.US, it.pctVsOpen)}"
-    } ?: "—"
+    } ?: "·"
 
     Surface(
-        modifier = modifier
-            .height(if (expandedMode) 52.dp else 40.dp)
-            .clip(RoundedCornerShape(8.dp))
+        modifier = Modifier
+            .width(cellWidth)
+            .height(if (expandedMode) 48.dp else 34.dp)
+            .clip(RoundedCornerShape(6.dp))
             .then(if (item != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag(item?.let { "day_bar_${it.dateKey}" } ?: "day_slot_${slot.dayNumber}"),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         color = bgColor,
         border = BorderStroke(if (isSelected) 2.dp else 0.7.dp, borderColor)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 1.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -493,7 +563,7 @@ private fun CompactMonthDayCell(
                 text = "${slot.dayNumber}",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = if (expandedMode) 11.sp else 9.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     lineHeight = 11.sp
                 ),
                 color = if (item != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -503,11 +573,11 @@ private fun CompactMonthDayCell(
             Text(
                 text = if (item != null) "$compactPct%" else "·",
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (expandedMode) 10.sp else 8.sp,
+                    fontSize = if (expandedMode) 9.sp else 7.sp,
                     fontWeight = FontWeight.SemiBold,
-                    lineHeight = 10.sp
+                    lineHeight = 9.sp
                 ),
-                color = if (item != null) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                color = if (item != null) Color.White.copy(alpha = 0.95f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 textAlign = TextAlign.Center
@@ -522,7 +592,11 @@ private fun buildMonthSlots(
     tz: TimeZone
 ): List<MonthGridSlot> {
     if (!onlyCurrentMonth) {
-        return days.takeLast(31).map { MonthGridSlot(dayNumber = it.dayNumber, data = it) }
+        var acc = 0.0
+        return days.takeLast(31).map { day ->
+            acc += day.pctVsOpen
+            MonthGridSlot(dayNumber = day.dayNumber, data = day, cumulativePctAtSlot = acc)
+        }
     }
     val cal = Calendar.getInstance(tz)
     val latest = days.lastOrNull()
@@ -533,7 +607,14 @@ private fun buildMonthSlots(
     val byDay = days
         .filter { it.year == targetYear && it.monthIndex == targetMonth }
         .associateBy { it.dayNumber }
+    var acc = 0.0
     return (1..maxDayInMonth).map { dayNum ->
-        MonthGridSlot(dayNumber = dayNum, data = byDay[dayNum])
+        val item = byDay[dayNum]
+        if (item != null) {
+            acc += item.pctVsOpen
+            MonthGridSlot(dayNumber = dayNum, data = item, cumulativePctAtSlot = acc)
+        } else {
+            MonthGridSlot(dayNumber = dayNum, data = null, cumulativePctAtSlot = null)
+        }
     }
 }

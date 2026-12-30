@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/scalping_mochila_pro_logo_1798571202860"
+        android:drawable="@drawable/ic_launcher_lion_shield"
         android:gravity="center" />
 </layer-list>

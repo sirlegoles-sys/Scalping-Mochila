@@ -942,6 +942,15 @@ class ScalpingViewModel @JvmOverloads constructor(
         if (tab == AppTab.INVERSION && _uiState.value.investmentBoard.globalInstruments.isEmpty()) {
             refreshInvestmentBoard()
         }
+        if (tab == AppTab.VOLATILIDAD && isMacroSnapshotStale()) {
+            refreshMacroNewsNow()
+        }
+    }
+
+    private fun isMacroSnapshotStale(): Boolean {
+        val snap = _uiState.value.macroSnapshot ?: return true
+        val checkedMs = runCatching { SessionCalendar.parseUtcMillis(snap.checkedAtUtc) }.getOrDefault(0L)
+        return checkedMs <= 0L || (System.currentTimeMillis() - checkedMs) >= 5L * 60_000L
     }
 
     fun navigateTo(screen: AppScreen) {
@@ -966,7 +975,7 @@ class ScalpingViewModel @JvmOverloads constructor(
         if ((screen == AppScreen.ACTIVIDAD || screen == AppScreen.MERCADOS) && _uiState.value.instrumentReports.isEmpty()) {
             refreshInstrumentReports()
         }
-        if (screen == AppScreen.NOTICIAS && _uiState.value.macroSnapshot == null) {
+        if ((screen == AppScreen.NOTICIAS || screen == AppScreen.VOLATILIDAD) && isMacroSnapshotStale()) {
             refreshMacroNewsNow()
         }
     }

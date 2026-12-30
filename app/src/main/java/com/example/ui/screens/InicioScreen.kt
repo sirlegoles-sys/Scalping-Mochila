@@ -83,6 +83,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -91,6 +93,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.MarketBar
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
 import com.example.domain.CountryProjectEngine
@@ -101,8 +104,18 @@ import com.example.domain.SessionWindowEvaluator
 import com.example.ui.AppScreen
 import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.CrimsonBlocked
+import com.example.ui.theme.CrimsonContainer
+import com.example.ui.theme.CrimsonOnContainer
+import com.example.ui.theme.CyanContainer
+import com.example.ui.theme.CyanLab
+import com.example.ui.theme.CyanOnContainer
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.io.File
@@ -189,291 +202,139 @@ fun InicioScreen(
             .take(5)
     }
 
-    val theme = state.themeStyle
-    val heroBrush = Brush.linearGradient(
-        colors = listOf(theme.heroGradientStart, theme.heroGradientEnd)
-    )
-
     val countryProfile = remember(state.countryCode) {
         CountryProjectEngine.profileFor(state.countryCode)
     }
-    val quickBubbles = listOf(
-        QuickBubbleItem(
-            label = "Top 8",
-            icon = Icons.Rounded.NotificationsActive,
-            tint = Color(0xFF7C6AE6),
-            bg = Color(0xFFECE8FF),
-            tag = "bubble_top8",
-            onClick = { onNavigate(AppScreen.AVISOS) }
-        ),
-        QuickBubbleItem(
-            label = "Noticias",
-            icon = Icons.Rounded.Newspaper,
-            tint = Color(0xFFF23645),
-            bg = Color(0xFFFFE4E6),
-            tag = "bubble_noticias",
-            onClick = { onNavigate(AppScreen.NOTICIAS) }
-        ),
-        QuickBubbleItem(
-            label = "Formación",
-            icon = Icons.Rounded.School,
-            tint = Color(0xFF2962FF),
-            bg = Color(0xFFE0E7FF),
-            tag = "bubble_formacion",
-            onClick = { onNavigate(AppScreen.FORMACION) }
-        ),
-        QuickBubbleItem(
-            label = countryProfile.nameEs,
-            icon = Icons.Rounded.Savings,
-            tint = Color(0xFF089981),
-            bg = Color(0xFFD9F6EC),
-            tag = "bubble_colombia",
-            onClick = { onNavigate(AppScreen.INVERSION) }
-        ),
+    val heroChartPairs = remember(countryProfile.fxPair) {
+        listOf("BTC/USD", "EUR/USD", "ETH/USD", "NVDA", countryProfile.fxPair).distinct()
+    }
+    var selectedChartPair by remember { mutableStateOf("BTC/USD") }
+    if (selectedChartPair !in heroChartPairs) {
+        selectedChartPair = heroChartPairs.first()
+    }
+
+    val secondaryActions = listOf(
         QuickBubbleItem(
             label = "Finanzas",
             icon = Icons.Rounded.AccountBalanceWallet,
-            tint = Color(0xFFF59E0B),
-            bg = Color(0xFFFFECE3),
+            tint = CyanLab,
+            bg = CyanContainer,
             tag = "bubble_finanzas",
             onClick = { onNavigate(AppScreen.BITACORA) }
         ),
         QuickBubbleItem(
             label = "Volatilidad",
             icon = Icons.Rounded.Bolt,
-            tint = Color(0xFFF59E0B),
-            bg = Color(0xFFFFF1D6),
+            tint = AmberOnContainer,
+            bg = AmberContainer,
             tag = "bubble_volatilidad",
             onClick = { onNavigate(AppScreen.VOLATILIDAD) }
         ),
         QuickBubbleItem(
             label = "Tendencias",
             icon = Icons.AutoMirrored.Rounded.TrendingUp,
-            tint = Color(0xFF38BDF8),
-            bg = Color(0xFFDFEEFF),
+            tint = EmeraldPrimary,
+            bg = EmeraldContainer,
             tag = "bubble_tendencias",
             onClick = { onNavigate(AppScreen.TENDENCIAS) }
         ),
         QuickBubbleItem(
             label = "Estrategias",
             icon = Icons.Rounded.AutoAwesome,
-            tint = Color(0xFFEC4899),
-            bg = Color(0xFFFCE6F2),
+            tint = CyanLab,
+            bg = CyanContainer,
             tag = "bubble_estrategias",
             onClick = { onNavigate(AppScreen.ESTRATEGIAS) }
         ),
         QuickBubbleItem(
             label = "Mercados",
             icon = Icons.Rounded.CurrencyExchange,
-            tint = Color(0xFF14B8A6),
-            bg = Color(0xFFDCF5F8),
+            tint = EmeraldPrimary,
+            bg = EmeraldContainer,
             tag = "bubble_mercados",
             onClick = { onNavigate(AppScreen.MERCADOS) }
         )
     )
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().testTag("home_lazy_column"),
-        contentPadding = PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .testTag("home_lazy_column"),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. SCULPTED FULL-BLEED GRADIENT FINTECH HERO HEADER
+        // 1. CLEAN DAYLIGHT INICIO HEADER ROW ("Inicio" + Motor Activo switch + refresh + avatar)
         item {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
-                    .background(heroBrush)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Soft ambient decorative orbs (organic depth, zero boxy lines)
-                Box(
-                    modifier = Modifier
-                        .size(180.dp)
-                        .align(Alignment.TopEnd)
-                        .offset(x = 50.dp, y = (-45).dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.12f))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(130.dp)
-                        .align(Alignment.BottomStart)
-                        .offset(x = (-40).dp, y = 40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.09f))
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Top status row inside Hero
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                color = Color.White.copy(alpha = 0.20f),
-                                shape = RoundedCornerShape(50)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(if (state.autoScanEnabled) Color(0xFF5CF2B8) else Color(0xFFFFD166))
-                                    )
-                                    Text(
-                                        text = SessionCalendar.formatCotTimeOnly12h(nowMs),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                            val hasUpdate = state.updateStatus?.isUpdateAvailable == true
-                            Surface(
-                                color = if (hasUpdate) Color(0xFF10B981) else Color.White.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable {
-                                        if (hasUpdate) onInstallUpdate() else onCheckUpdate()
-                                    }
-                                    .testTag("home_update_pill")
-                            ) {
-                                Text(
-                                    text = when {
-                                        state.isCheckingUpdate -> "Buscando..."
-                                        hasUpdate -> "↑ Actualizar ${state.updateStatus?.latestTag ?: "nueva"}"
-                                        else -> "v${BuildConfig.VERSION_NAME} · Actualizar"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (hasUpdate) Color(0xFF031F16) else Color.White,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-
-                        // Circular quick refresh button inside Hero
-                        Surface(
-                            color = Color.White.copy(alpha = 0.22f),
-                            shape = CircleShape,
-                            modifier = Modifier.size(48.dp)
-                        ) {
-                            IconButton(
-                                onClick = onTriggerLiveScan,
-                                enabled = !state.isScanning,
-                                modifier = Modifier.testTag("btn_live_scan")
-                            ) {
-                                if (state.isScanning) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.5.dp,
-                                        color = Color.White
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Escanear ahora",
-                                        tint = Color.White
-                                    )
-                                }
-                            }
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Inicio",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
+                        Text(
+                            text = if (firstName != null) {
+                                "Hola, $firstName · $activeWinSummary"
+                            } else {
+                                activeWinSummary
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
-                    // Prominent Update Available Banner right in the Main Menu when a newer version is ready
-                    if (state.updateStatus?.isUpdateAvailable == true) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onInstallUpdate() }
-                                .testTag("home_update_available_banner"),
-                            color = Color(0xFF10B981),
-                            shape = RoundedCornerShape(18.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Nueva actualización disponible (${state.updateStatus.latestTag ?: ""})",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF031F16)
-                                    )
-                                    Text(
-                                        text = "Toca aquí para descargar e instalar sin buscar en Ajustes.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF064E3B)
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = "Instalar actualización",
-                                    tint = Color(0xFF031F16)
-                                )
-                            }
-                        }
-                    }
-
-                    // Institutional Brand Row: Bold Scalping Mochila Shield + User Greeting + Avatar
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(15.dp),
-                            color = Color(0xFF05111F),
-                            border = BorderStroke(1.5.dp, Color(0xFFF59E0B).copy(alpha = 0.8f)),
-                            modifier = Modifier.size(48.dp)
+                        Text(
+                            text = if (state.autoScanEnabled) "Motor Activo" else "En pausa",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (state.autoScanEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Switch(
+                            checked = state.autoScanEnabled,
+                            onCheckedChange = onToggleAutoScan,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.testTag("switch_auto_scan")
+                        )
+                        IconButton(
+                            onClick = onTriggerLiveScan,
+                            enabled = !state.isScanning,
+                            modifier = Modifier.testTag("btn_live_scan")
                         ) {
-                            AsyncImage(
-                                model = R.drawable.scalping_mochila_pro_logo_1798571202860,
-                                contentDescription = "Escudo Scalping Mochila",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.dp)
-                        ) {
-                            val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
-                            Text(
-                                text = "Scalping Mochila",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (firstName != null) {
-                                    "Scalping & Swing · Hola, $firstName"
-                                } else {
-                                    "Scalping & Swing · $activeWinSummary"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF7AF0D8),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (state.isScanning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Escanear ahora",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         val avatarModel: Any? = remember(state.userAvatarPath, state.userPhotoUrl) {
                             if (state.userAvatarPath.isNotBlank() && File(state.userAvatarPath).exists()) {
@@ -486,35 +347,91 @@ fun InicioScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.16f))
                                 .clickable { onNavigate(AppScreen.AJUSTES) }
                                 .testTag("home_user_avatar"),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (avatarModel != null) {
-                                AsyncImage(
-                                    model = avatarModel,
-                                    contentDescription = "Perfil del usuario",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = "Perfil del usuario",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                            Surface(
+                                modifier = Modifier.size(36.dp),
+                                shape = CircleShape,
+                                color = CyanContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    if (avatarModel != null) {
+                                        AsyncImage(
+                                            model = avatarModel,
+                                            contentDescription = "Perfil del usuario",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = "Perfil del usuario",
+                                            tint = CyanOnContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
+                }
 
-                    // Institutional Trading Command Bar (Auto-Scan + Status)
+                // Compact Status + Version Update Pill Row
+                val hasUpdate = state.updateStatus?.isUpdateAvailable == true
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when {
+                            !state.autoScanEnabled -> "Motor en pausa · activa el interruptor"
+                            state.isScanning -> state.scanProgressText ?: "Leyendo velas en vivo..."
+                            else -> "Escaneo cada ${state.scanIntervalSeconds}s · Avisos ≥ 80%"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Color.White.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        color = if (hasUpdate) EmeraldContainer else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, if (hasUpdate) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                if (hasUpdate) onInstallUpdate() else onCheckUpdate()
+                            }
+                            .testTag("home_update_pill")
+                    ) {
+                        Text(
+                            text = when {
+                                state.isCheckingUpdate -> "Buscando..."
+                                hasUpdate -> "↑ Actualizar ${state.updateStatus?.latestTag ?: ""}"
+                                else -> "v${BuildConfig.VERSION_NAME} · Actualizar"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (hasUpdate) EmeraldOnContainer else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                if (hasUpdate) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onInstallUpdate() }
+                            .testTag("home_update_available_banner"),
+                        color = EmeraldContainer,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary)
                     ) {
                         Row(
                             modifier = Modifier
@@ -523,148 +440,155 @@ fun InicioScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (state.autoScanEnabled) "Motor Scalping & Swing ACTIVO" else "Motor en pausa",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White
+                                    text = "Nueva actualización disponible (${state.updateStatus?.latestTag ?: ""})",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldOnContainer
                                 )
                                 Text(
-                                    text = when {
-                                        !state.autoScanEnabled -> "Activa el interruptor para reanudar"
-                                        state.isScanning -> state.scanProgressText ?: "Leyendo velas en vivo..."
-                                        else -> "Cada ${state.scanIntervalSeconds}s · $activeWinSummary · Avisos ≥ 80%"
-                                    },
+                                    text = "Toca aquí para descargar e instalar directamente.",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.80f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = EmeraldOnContainer
                                 )
                             }
-                            Switch(
-                                checked = state.autoScanEnabled,
-                                onCheckedChange = onToggleAutoScan,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = Color(0xFF089981),
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = Color.White.copy(alpha = 0.28f)
-                                ),
-                                modifier = Modifier.testTag("switch_auto_scan")
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Instalar actualización",
+                                tint = EmeraldOnContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. HERO CLEAN CANDLESTICK CHART CARD (Matching the Shield Master Visual Guide!)
+        item {
+            val chartBars = remember(state.liveM5BySymbol, selectedChartPair) {
+                state.liveM5BySymbol[selectedChartPair].orEmpty().filter { it.isClosed }.takeLast(26)
+            }
+            val lastPrice = chartBars.lastOrNull()?.close
+                ?: state.fxReferenceRates.firstOrNull { it.symbol.equals(selectedChartPair, ignoreCase = true) }?.rate
+            val changePct = if (chartBars.size >= 2 && chartBars.first().open > 0.0) {
+                ((chartBars.last().close - chartBars.first().open) / chartBars.first().open) * 100.0
+            } else 0.0
+            val isUp = changePct >= 0.0
+            val chgColor = if (isUp) EmeraldPrimary else CrimsonBlocked
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("home_hero_candlestick_card"),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 2.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenAsset(selectedChartPair) },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = selectedChartPair,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = InstrumentCatalog.shortFullName(selectedChartPair),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (lastPrice != null) {
+                                val priceStr = when {
+                                    lastPrice >= 1000.0 -> String.format(Locale.US, "%,.0f", lastPrice)
+                                    lastPrice >= 10.0 -> String.format(Locale.US, "%.2f", lastPrice)
+                                    else -> String.format(Locale.US, "%.4f", lastPrice)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = priceStr,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Surface(
+                                        color = if (isUp) EmeraldContainer else CrimsonContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = String.format(Locale.US, "%+.2f%%", changePct),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = chgColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Abrir gráfica completa",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
 
-                    // 2 HERO PILL BUTTONS (TradingView/Delta dark-adapted institutional action tiles)
-                    val effBoard = state.effectivenessBoard
-                    val effSubtitle = if (effBoard != null && effBoard.global.evaluatedCount > 0) {
-                        "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ${effBoard.global.hitsCount}/${effBoard.global.evaluatedCount}"
-                    } else {
-                        "Meta ≥ $0.50 neto"
-                    }
-                    val heroTileBg = if (theme.isDark) Color(0xFF1E222D) else Color.White
-                    val heroTileTitle = if (theme.isDark) Color(0xFFE6E9F0) else Color(0xFF18162B)
-                    val heroTileSub = if (theme.isDark) Color(0xFF9598A1) else Color(0xFF5F5A7A)
-                    val heroTileBorder = if (theme.isDark) BorderStroke(1.dp, Color(0xFF2E3547)) else null
+                    // Crisp Clean Daylight Candlestick Canvas (Verde Jade #3FA37C & Coral #D96B6B)
+                    HeroDaylightCandlestickCanvas(
+                        bars = chartBars,
+                        onClick = { onOpenAsset(selectedChartPair) }
+                    )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    // Quick pair selector pills right below the chart (BTC/USD, EUR/USD, ...)
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("home_pair_selector_row")
                     ) {
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 58.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onNavigate(AppScreen.EFECTIVIDAD) }
-                                .testTag("btn_hero_resultados"),
-                            color = heroTileBg,
-                            shape = RoundedCornerShape(18.dp),
-                            border = heroTileBorder,
-                            shadowElevation = 3.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        items(heroChartPairs, key = { it }) { pair ->
+                            val active = pair == selectedChartPair
+                            Surface(
+                                modifier = Modifier
+                                    .heightIn(min = 36.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { selectedChartPair = pair }
+                                    .testTag("home_pair_pill_$pair"),
+                                color = if (active) CyanContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(50),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                )
                             ) {
                                 Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF089981).copy(alpha = if (theme.isDark) 0.20f else 0.14f)),
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.EmojiEvents,
-                                        contentDescription = "Resultados",
-                                        tint = Color(0xFF089981),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Resultados",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = heroTileTitle,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = effSubtitle,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                        color = heroTileSub,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 58.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable { onNavigate(AppScreen.COMPARADOR) }
-                                .testTag("btn_hero_comparador"),
-                            color = heroTileBg,
-                            shape = RoundedCornerShape(18.dp),
-                            border = heroTileBorder,
-                            shadowElevation = 3.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF2962FF).copy(alpha = if (theme.isDark) 0.22f else 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoGraph,
-                                        contentDescription = "Comparar gráficas",
-                                        tint = if (theme.isDark) Color(0xFF60A5FA) else Color(0xFF2962FF),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Comparar",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = heroTileTitle,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = if (state.comparatorSymbols.isEmpty()) "Gráficas en vivo"
-                                        else "${state.comparatorSymbols.size} en vivo",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = heroTileSub,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = pair,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (active) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -674,7 +598,231 @@ fun InicioScreen(
             }
         }
 
-        // 1B. WEBULL / INVESTING.COM LIVE MARKET TICKER TAPE (Real live prices + % pills in JetBrains Mono)
+        // 3. 2x2 ROUNDED SQUARE QUICK-ACCESS CARDS (Top 8 · Noticias · Formación · Colombia)
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ShieldSquareQuickCard(
+                        title = "Top 8",
+                        subtitle = "${state.folios.count { it.isActive }} activas",
+                        icon = Icons.Rounded.EmojiEvents,
+                        iconTint = AmberWarning,
+                        iconBg = AmberContainer,
+                        tag = "bubble_top8",
+                        onClick = { onNavigate(AppScreen.AVISOS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ShieldSquareQuickCard(
+                        title = "Noticias",
+                        subtitle = "Hoy y mañana",
+                        icon = Icons.Rounded.Newspaper,
+                        iconTint = MaterialTheme.colorScheme.onSurface,
+                        iconBg = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tag = "bubble_noticias",
+                        onClick = { onNavigate(AppScreen.NOTICIAS) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ShieldSquareQuickCard(
+                        title = "Formación",
+                        subtitle = "Escuela y guías",
+                        icon = Icons.Rounded.School,
+                        iconTint = CyanLab,
+                        iconBg = CyanContainer,
+                        tag = "bubble_formacion",
+                        onClick = { onNavigate(AppScreen.FORMACION) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ShieldSquareQuickCard(
+                        title = countryProfile.nameEs,
+                        subtitle = "${countryProfile.flag} Plan País",
+                        icon = Icons.Rounded.Savings,
+                        iconTint = EmeraldPrimary,
+                        iconBg = EmeraldContainer,
+                        tag = "bubble_colombia",
+                        onClick = { onNavigate(AppScreen.INVERSION) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // 4. RESULTS & COMPARATOR CLEAN ACTION TILES + SECONDARY SHORTCUTS
+        item {
+            val effBoard = state.effectivenessBoard
+            val effSubtitle = if (effBoard != null && effBoard.global.evaluatedCount > 0) {
+                "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ⚡${effBoard.global.rapidWinsCount}G/${effBoard.global.rapidLossesCount}P · 🏔️${effBoard.global.longWinsCount}G/${effBoard.global.longLossesCount}P"
+            } else {
+                "Rápidas 30m · Largo 16h"
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 58.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onNavigate(AppScreen.EFECTIVIDAD) }
+                        .testTag("btn_hero_resultados"),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EmojiEvents,
+                                contentDescription = "Resultados",
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Resultados",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = effSubtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 58.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onNavigate(AppScreen.COMPARADOR) }
+                        .testTag("btn_hero_comparador"),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(CyanContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoGraph,
+                                contentDescription = "Comparar gráficas",
+                                tint = CyanLab,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Comparar",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = if (state.comparatorSymbols.isEmpty()) "Gráficas en vivo"
+                                else "${state.comparatorSymbols.size} en vivo",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4B. SECONDARY MODULE SHORTCUTS STRIP
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(secondaryActions, key = { it.tag }) { item ->
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = item.onClick)
+                            .testTag(item.tag),
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(item.bg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.label,
+                                    tint = item.tint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4C. LIVE MARKET TICKER TAPE (Real live prices + % pills in JetBrains Mono)
         item {
             val tickerSymbols = remember(countryProfile.fxPair) {
                 listOf("BTC/USD", "ETH/USD", "EUR/USD", "XAU/USD", "NVDA", "TSLA", countryProfile.fxPair)
@@ -702,7 +850,8 @@ fun InicioScreen(
                 ) {
                     items(tickerQuotes, key = { it.first }) { (sym, price, chgPct) ->
                         val isUp = chgPct >= 0.0
-                        val chgColor = if (isUp) Color(0xFF089981) else Color(0xFFF23645)
+                        val chgColor = if (isUp) EmeraldPrimary else CrimsonBlocked
+                        val chgBg = if (isUp) EmeraldContainer else CrimsonContainer
                         val priceStr = when {
                             price >= 1000.0 -> String.format(Locale.US, "%,.0f", price)
                             price >= 10.0 -> String.format(Locale.US, "%.2f", price)
@@ -710,7 +859,7 @@ fun InicioScreen(
                         }
                         Surface(
                             modifier = Modifier
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = 50.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .clickable { onOpenAsset(sym) },
                             color = MaterialTheme.colorScheme.surface,
@@ -738,7 +887,7 @@ fun InicioScreen(
                                     )
                                 }
                                 Surface(
-                                    color = chgColor.copy(alpha = 0.16f),
+                                    color = chgBg,
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Text(
@@ -758,16 +907,16 @@ fun InicioScreen(
             }
         }
 
-        // 2. Notification Permission Pill (only if missing)
+        // Notification Permission Pill (only if missing)
         if (!state.notificationPermissionGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             item {
                 Button(
                     onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("btn_allow_notifications_home")
                 ) {
                     Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -776,16 +925,16 @@ fun InicioScreen(
             }
         }
 
-        // 3. One-tap APK Update Pill Banner
+        // One-tap APK Update Pill Banner
         state.updateStatus?.takeIf { it.isUpdateAvailable }?.let { upd ->
             item {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(24.dp),
-                    shadowElevation = 2.dp
+                    color = CyanContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -807,7 +956,7 @@ fun InicioScreen(
                                 }
                             },
                             enabled = state.updateProgressPct == null,
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().testTag("btn_update_apk_home")
                         ) {
                             Text(
@@ -819,60 +968,7 @@ fun InicioScreen(
                             LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
                         }
                         state.updateActionMessage?.let { msg ->
-                            Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. CIRCULAR QUICK-ACTION ICON BUBBLES (Revolut / Nubank style — ZERO boxy grids!)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "Accesos rápidos",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(quickBubbles, key = { it.tag }) { bubble ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .width(72.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .clickable(onClick = bubble.onClick)
-                                .padding(vertical = 4.dp)
-                                .testTag(bubble.tag)
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(56.dp),
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (theme.isDark) MaterialTheme.colorScheme.surface else bubble.bg,
-                                border = if (theme.isDark) BorderStroke(1.dp, bubble.tint.copy(alpha = 0.35f)) else null,
-                                shadowElevation = 2.dp
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = bubble.icon,
-                                        contentDescription = bubble.label,
-                                        tint = bubble.tint,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = bubble.label,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(msg, style = MaterialTheme.typography.labelSmall, color = CyanOnContainer)
                         }
                     }
                 }
@@ -1340,14 +1436,154 @@ fun InicioScreen(
 }
 
 @Composable
+private fun HeroDaylightCandlestickCanvas(
+    bars: List<MarketBar>,
+    onClick: () -> Unit
+) {
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(148.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        if (bars.size < 3) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Text(
+                    text = "Cargando velas en vivo… Toca para abrir gráfica",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+            ) {
+                val minP = bars.minOf { it.low }
+                val maxP = bars.maxOf { it.high }
+                val span = (maxP - minP).coerceAtLeast(1e-6)
+                val w = size.width
+                val h = size.height
+
+                // Subtle daylight gridlines (horizontal + vertical)
+                for (i in 1..3) {
+                    val y = h * (i / 4f)
+                    drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                }
+                for (i in 1..4) {
+                    val x = w * (i / 5f)
+                    drawLine(gridColor.copy(alpha = 0.35f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                }
+
+                val slotW = w / bars.size.coerceAtLeast(1)
+                val bodyW = (slotW * 0.58f).coerceIn(3f, 14f)
+                fun mapY(price: Double): Float = h - (((price - minP) / span).toFloat().coerceIn(0f, 1f) * h)
+
+                bars.forEachIndexed { idx, bar ->
+                    val cx = idx * slotW + slotW / 2f
+                    val bullish = bar.close >= bar.open
+                    val candleColor = if (bullish) EmeraldPrimary else CrimsonBlocked
+                    val yHigh = mapY(bar.high)
+                    val yLow = mapY(bar.low)
+                    val yOpen = mapY(bar.open)
+                    val yClose = mapY(bar.close)
+                    val top = minOf(yOpen, yClose)
+                    val bodyH = kotlin.math.abs(yClose - yOpen).coerceAtLeast(2.2f)
+
+                    // Wick
+                    drawLine(
+                        color = candleColor,
+                        start = Offset(cx, yHigh),
+                        end = Offset(cx, yLow),
+                        strokeWidth = 1.6f
+                    )
+                    // Body
+                    drawRect(
+                        color = candleColor,
+                        topLeft = Offset(cx - bodyW / 2f, top),
+                        size = Size(bodyW, bodyH)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShieldSquareQuickCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .heightIn(min = 96.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = iconTint,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun LiveSpotlightCard(
     folio: SignalFolio,
     onOpenFolio: () -> Unit,
     onOpenAsset: () -> Unit
 ) {
     val isUp = folio.direction == SignalDirection.LONG
-    val accent = if (isUp) Color(0xFF089981) else Color(0xFFF23645)
-    val badgeBg = accent.copy(alpha = 0.16f)
+    val accent = if (isUp) EmeraldPrimary else CrimsonBlocked
+    val badgeBg = if (isUp) EmeraldContainer else CrimsonContainer
     val score = folio.rankLive ?: folio.rankAtEmission ?: 75
     val entryPrice = folio.annotation.entryRefPrice
     val priceStr = when {

@@ -77,6 +77,8 @@ import com.example.domain.VerifiedSignalRecord
 import com.example.ui.AvisosFilter
 import com.example.ui.AvisosSubTab
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.AssetDeepDiveEntry
+import com.example.ui.components.AssetResultsDeepDiveDialog
 import com.example.ui.components.ExpandableVisualDialog
 import com.example.ui.components.RadarMessageCard
 import com.example.ui.components.SemanticPill
@@ -98,16 +100,18 @@ import java.util.TimeZone
 private enum class UnifiedHistoryCategory(val label: String) {
     TODOS("Todos"),
     EN_SEGUIMIENTO("Seguimiento 16h"),
-    VIABLES_GANADORAS("Viables ✅ Ganadoras"),
-    VIABLES_PERDEDORAS("Viables ❌ Perdidas"),
-    RAPIDAS_VENCIDAS("⚡ Rápidas vencidas"),
-    LARGO_PLAZO("🏔️ Largo plazo")
+    GANADA_RAPIDA("⚡ Ganada Rápida (30m)"),
+    PERDIDA_RAPIDA("⚡ Perdida Rápida (30m)"),
+    GANADA_LARGO("🏔️ Ganada Largo (16h)"),
+    PERDIDA_LARGO("🏔️ Perdida Largo (16h)")
 }
 
 private enum class ResultsOutcomeTab(val label: String) {
-    TODOS("Todos (Viables)"),
-    GANADORAS("Viables Ganadoras"),
-    PERDIDAS("Viables Perdidas")
+    TODOS("Todos"),
+    GANADA_RAPIDA("Ganada Rápida"),
+    PERDIDA_RAPIDA("Perdida Rápida"),
+    GANADA_LARGO("Ganada Largo"),
+    PERDIDA_LARGO("Perdida Largo")
 }
 
 private enum class ResultsPeriodFilter(val label: String, val daysWindow: Int) {
@@ -132,7 +136,12 @@ private data class ResultsItemRow(
     val timestampMs: Long,
     val isWinner: Boolean,
     val isLoser: Boolean,
-    val netUsd: Double
+    val netUsd: Double,
+    val isRapidWin: Boolean = false,
+    val isRapidLoss: Boolean = false,
+    val isLongWin: Boolean = false,
+    val isLongLoss: Boolean = false,
+    val isRapidToLongFollowUp: Boolean = false
 )
 
 private data class EvolutionPoint(
@@ -140,7 +149,8 @@ private data class EvolutionPoint(
     val wins: Int,
     val losses: Int,
     val efficiencyPct: Double,
-    val cumulativeScore: Double
+    val cumulativeScore: Double,
+    val cumulativeUsd: Double = 0.0
 )
 
 private data class TopInstrumentStat(
@@ -201,6 +211,7 @@ fun AvisosScreen(
     var resultsQtyMenuExpanded by remember { mutableStateOf(false) }
     var expandEvolutionDialog by remember { mutableStateOf(false) }
     var expandTop10Dialog by remember { mutableStateOf(false) }
+    var selectedResultSymbol by remember { mutableStateOf<String?>(null) }
 
     fun isViableFolio(f: SignalFolio): Boolean {
         val open = state.assetPolicies.firstOrNull { it.symbol == f.symbol }?.circuitBreakerOpen ?: false
@@ -233,19 +244,27 @@ fun AvisosScreen(
             .take(viablesLimit)
     }
 
-    val unifiedHistoryList = remember(state.folios, state.liveFolioIds, lifecycleById, historyCategory, historyLimit) {
+    val unifiedHistoryList = remember(state.folios, state.liveFolioIds, lifecycleById, verifiedMap, historyCategory, historyLimit) {
         state.folios
             .filter { f ->
                 val lc = lifecycleById[f.signalId] ?: return@filter false
-                val viable = isViableFolio(f)
+                val rec = verifiedMap[f.signalId]
+                val isRapidWin = rec?.rapid30mVerdict == com.example.domain.Rapid30mVerdict.GANADA_RAPIDA ||
+                    (rec == null && lc.category == SignalHorizonCategory.RAPIDA && lc.stage == SignalLifecycleStage.CERRADA_GANADORA)
+                val isRapidLoss = rec?.rapid30mVerdict == com.example.domain.Rapid30mVerdict.PERDIDA_RAPIDA ||
+                    (rec == null && lc.category == SignalHorizonCategory.RAPIDA && (lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA || lc.isSwing16hFollowUp))
+                val isLongWin = rec?.long16hVerdict == com.example.domain.Long16hVerdict.GANADA_LARGO ||
+                    (rec == null && lc.category == SignalHorizonCategory.LARGO_PLAZO && lc.stage == SignalLifecycleStage.CERRADA_GANADORA)
+                val isLongLoss = rec?.long16hVerdict == com.example.domain.Long16hVerdict.PERDIDA_LARGO ||
+                    (rec == null && lc.category == SignalHorizonCategory.LARGO_PLAZO && lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA)
                 when (historyCategory) {
                     UnifiedHistoryCategory.TODOS -> true
-                    UnifiedHistoryCategory.EN_SEGUIMIENTO -> lc.stage == SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS
-                    UnifiedHistoryCategory.VIABLES_GANADORAS -> viable && lc.stage == SignalLifecycleStage.CERRADA_GANADORA
-                    UnifiedHistoryCategory.VIABLES_PERDEDORAS -> viable && lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA
-                    UnifiedHistoryCategory.RAPIDAS_VENCIDAS -> lc.category == SignalHorizonCategory.RAPIDA &&
-                        lc.stage != SignalLifecycleStage.ACTIVA_ENTRAR
-                    UnifiedHistoryCategory.LARGO_PLAZO -> lc.category == SignalHorizonCategory.LARGO_PLAZO
+                    UnifiedHistoryCategory.EN_SEGUIMIENTO -> lc.stage == SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS ||
+                        rec?.long16hVerdict == com.example.domain.Long16hVerdict.SEGUIMIENTO_16H
+                    UnifiedHistoryCategory.GANADA_RAPIDA -> isRapidWin
+                    UnifiedHistoryCategory.PERDIDA_RAPIDA -> isRapidLoss
+                    UnifiedHistoryCategory.GANADA_LARGO -> isLongWin
+                    UnifiedHistoryCategory.PERDIDA_LARGO -> isLongLoss
                 }
             }
             .sortedWith(
@@ -284,12 +303,26 @@ fun AvisosScreen(
             val ts = anchorIso?.let { runCatching { SessionCalendar.parseUtcMillis(it) }.getOrNull() } ?: nowMs
             if (ts < cutoffMs) return@mapNotNull null
 
-            val isWinner = lc.stage == SignalLifecycleStage.CERRADA_GANADORA
-            val isLoser = lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA
+            val isRapidWin = verified?.rapid30mVerdict == com.example.domain.Rapid30mVerdict.GANADA_RAPIDA ||
+                (verified == null && lc.category == SignalHorizonCategory.RAPIDA && lc.stage == SignalLifecycleStage.CERRADA_GANADORA)
+            val isRapidLoss = verified?.rapid30mVerdict == com.example.domain.Rapid30mVerdict.PERDIDA_RAPIDA ||
+                (verified == null && lc.category == SignalHorizonCategory.RAPIDA && (lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA || lc.isSwing16hFollowUp))
+            val isLongWin = verified?.long16hVerdict == com.example.domain.Long16hVerdict.GANADA_LARGO ||
+                (verified == null && lc.category == SignalHorizonCategory.LARGO_PLAZO && lc.stage == SignalLifecycleStage.CERRADA_GANADORA)
+            val isLongLoss = verified?.long16hVerdict == com.example.domain.Long16hVerdict.PERDIDA_LARGO ||
+                (verified == null && lc.category == SignalHorizonCategory.LARGO_PLAZO && lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA)
+            val isRapidToLong = verified?.isRapidToLongFollowUp == true ||
+                (lc.category == SignalHorizonCategory.RAPIDA && lc.isSwing16hFollowUp)
+
+            val isWinner = lc.stage == SignalLifecycleStage.CERRADA_GANADORA || isRapidWin || isLongWin
+            val isLoser = !isWinner && (lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA || isLongLoss || isRapidLoss)
+
             val matchesOutcome = when (resultsSubTab) {
-                ResultsOutcomeTab.TODOS -> isWinner || isLoser
-                ResultsOutcomeTab.GANADORAS -> isWinner
-                ResultsOutcomeTab.PERDIDAS -> isLoser
+                ResultsOutcomeTab.TODOS -> isWinner || isLoser || isRapidWin || isRapidLoss || isLongWin || isLongLoss
+                ResultsOutcomeTab.GANADA_RAPIDA -> isRapidWin
+                ResultsOutcomeTab.PERDIDA_RAPIDA -> isRapidLoss
+                ResultsOutcomeTab.GANADA_LARGO -> isLongWin
+                ResultsOutcomeTab.PERDIDA_LARGO -> isLongLoss
             }
             if (!matchesOutcome) return@mapNotNull null
 
@@ -298,9 +331,26 @@ fun AvisosScreen(
                 lifecycle = lc,
                 verified = verified,
                 timestampMs = ts,
-                isWinner = isWinner,
-                isLoser = isLoser,
-                netUsd = verified?.netUtilityAfterSwapUsd ?: if (isWinner) 1.50 else -1.00
+                isWinner = when (resultsSubTab) {
+                    ResultsOutcomeTab.GANADA_RAPIDA -> true
+                    ResultsOutcomeTab.PERDIDA_RAPIDA -> false
+                    ResultsOutcomeTab.GANADA_LARGO -> true
+                    ResultsOutcomeTab.PERDIDA_LARGO -> false
+                    ResultsOutcomeTab.TODOS -> isWinner
+                },
+                isLoser = when (resultsSubTab) {
+                    ResultsOutcomeTab.GANADA_RAPIDA -> false
+                    ResultsOutcomeTab.PERDIDA_RAPIDA -> true
+                    ResultsOutcomeTab.GANADA_LARGO -> false
+                    ResultsOutcomeTab.PERDIDA_LARGO -> true
+                    ResultsOutcomeTab.TODOS -> isLoser
+                },
+                netUsd = verified?.netUtilityAfterSwapUsd ?: if (isWinner) 1.50 else -1.00,
+                isRapidWin = isRapidWin,
+                isRapidLoss = isRapidLoss,
+                isLongWin = isLongWin,
+                isLongLoss = isLongLoss,
+                isRapidToLongFollowUp = isRapidToLong
             )
         }.sortedByDescending { it.timestampMs }
 
@@ -313,14 +363,52 @@ fun AvisosScreen(
     val top10Instruments = remember(resultsDataset, resultsSubTab) {
         buildTop10Instruments(resultsDataset, resultsSubTab)
     }
+    val groupedAssetSummaries = remember(resultsDataset, resultsSubTab) {
+        buildGroupedAssetSummaries(resultsDataset, resultsSubTab)
+    }
+    // Complete historical closed viable dataset across ALL time for the Asset Deep-Dive Modal
+    val allClosedViableRows = remember(state.folios, lifecycleById, verifiedMap, nowMs / 60_000L) {
+        state.folios.mapNotNull { f ->
+            if (!isViableFolio(f)) return@mapNotNull null
+            val lc = lifecycleById[f.signalId] ?: return@mapNotNull null
+            val isW = lc.stage == SignalLifecycleStage.CERRADA_GANADORA
+            val isL = lc.stage == SignalLifecycleStage.CERRADA_PERDEDORA
+            if (!isW && !isL) return@mapNotNull null
+            val verified = verifiedMap[f.signalId]
+            val anchorIso = f.bars.lastOrNull()?.closeTimeUtc
+            val ts = anchorIso?.let { runCatching { SessionCalendar.parseUtcMillis(it) }.getOrNull() } ?: nowMs
+            AssetDeepDiveEntry(
+                folio = f,
+                lifecycle = lc,
+                verified = verified,
+                timestampMs = ts,
+                isWinner = isW,
+                isLoser = isL,
+                netUsd = verified?.netUtilityAfterSwapUsd ?: if (isW) 1.50 else -1.00
+            )
+        }
+    }
     val swing16hActiveCount = remember(lifecycleById) {
         lifecycleById.values.count { it.isSwing16hFollowUp || it.stage == SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS }
+    }
+
+    // Asset Deep-Dive Modal (Total summary + $ simulation + max 20 alerts)
+    selectedResultSymbol?.let { sym ->
+        val entriesForSymbol = remember(allClosedViableRows, sym) {
+            allClosedViableRows.filter { it.folio.symbol == sym }
+        }
+        AssetResultsDeepDiveDialog(
+            symbol = sym,
+            allEntriesForSymbol = entriesForSymbol,
+            onOpenFolio = onOpenFolio,
+            onDismiss = { selectedResultSymbol = null }
+        )
     }
 
     // Fullscreen dialogs for Resultados charts
     if (expandEvolutionDialog) {
         ExpandableVisualDialog(
-            title = "Evolución · ${resultsSubTab.label}",
+            title = "Evolución comparativa · ${resultsSubTab.label}",
             subtitle = "${resultsPeriod.label} · ${resultsAssetFilter.label} · ${resultsDataset.size} registros",
             onDismiss = { expandEvolutionDialog = false }
         ) {
@@ -336,7 +424,7 @@ fun AvisosScreen(
     if (expandTop10Dialog) {
         ExpandableVisualDialog(
             title = "Top 10 Instrumentos · ${resultsSubTab.label}",
-            subtitle = "${resultsPeriod.label} · ${resultsAssetFilter.label} · Rendimiento y eficiencia",
+            subtitle = "${resultsPeriod.label} · ${resultsAssetFilter.label} · Curva comparativa y tabla",
             onDismiss = { expandTop10Dialog = false }
         ) {
             Top10InstrumentsChartCard(
@@ -345,29 +433,33 @@ fun AvisosScreen(
                 onExpand = null,
                 onTapSymbol = { sym ->
                     expandTop10Dialog = false
-                    resultsDataset.firstOrNull { it.folio.symbol == sym }?.let { onOpenFolio(it.folio.signalId) }
+                    selectedResultSymbol = sym
                 }
             )
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = uiStrings.alertsTitle,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Top 8 activos · Viables · Informe Resultados · Histórico único",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Rápidas (30m) · Largo Plazo y Seguimiento (16h)",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -380,7 +472,10 @@ fun AvisosScreen(
             }
         }
 
-        TabRow(selectedTabIndex = state.avisosSubTab.ordinal) {
+        TabRow(
+            selectedTabIndex = state.avisosSubTab.ordinal,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
             AvisosSubTab.entries.forEach { tab ->
                 val tabLabel = when (tab) {
                     AvisosSubTab.VIGENTES -> "Top 8"
@@ -396,7 +491,9 @@ fun AvisosScreen(
                             text = tabLabel,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (state.avisosSubTab == tab) FontWeight.Bold else FontWeight.Medium
+                            )
                         )
                     },
                     modifier = Modifier.testTag("avisos_tab_${tab.name.lowercase()}")
@@ -413,9 +510,142 @@ fun AvisosScreen(
         ) {
             when (state.avisosSubTab) {
                 AvisosSubTab.VIGENTES -> {
+                    // Shield Hero Effectiveness Donut Ring Card (Jade #3FA37C + Amber #E5A93C + Coral #D96B6B)
+                    item {
+                        val globalEff = state.effectivenessBoard?.global
+                        val pct = globalEff?.hitRatePct ?: 0.0
+                        val winsCount = globalEff?.hitsCount ?: 0
+                        val pendingCount = globalEff?.pendingCount ?: swing16hActiveCount
+                        val failsCount = globalEff?.failsCount ?: 0
+                        val ringTotal = (winsCount + pendingCount + failsCount).coerceAtLeast(1)
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenEffectiveness)
+                                .testTag("avisos_hero_donut_card"),
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 2.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(96.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Canvas(modifier = Modifier.size(92.dp)) {
+                                            val strokeW = 13.dp.toPx()
+                                            val inset = strokeW / 2f
+                                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                                            val topLeft = Offset(inset, inset)
+                                            if (winsCount + pendingCount + failsCount == 0) {
+                                                drawArc(
+                                                    color = EmeraldPrimary,
+                                                    startAngle = -90f,
+                                                    sweepAngle = 250f,
+                                                    useCenter = false,
+                                                    topLeft = topLeft,
+                                                    size = arcSize,
+                                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                                )
+                                                drawArc(
+                                                    color = AmberWarning,
+                                                    startAngle = 160f,
+                                                    sweepAngle = 110f,
+                                                    useCenter = false,
+                                                    topLeft = topLeft,
+                                                    size = arcSize,
+                                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                                                )
+                                            } else {
+                                                val winSweep = 360f * (winsCount.toFloat() / ringTotal)
+                                                val pendSweep = 360f * (pendingCount.toFloat() / ringTotal)
+                                                val failSweep = (360f - winSweep - pendSweep).coerceAtLeast(0f)
+                                                var start = -90f
+                                                if (winSweep > 0f) {
+                                                    drawArc(EmeraldPrimary, start, winSweep, false, topLeft, arcSize, style = Stroke(strokeW))
+                                                    start += winSweep
+                                                }
+                                                if (pendSweep > 0f) {
+                                                    drawArc(AmberWarning, start, pendSweep, false, topLeft, arcSize, style = Stroke(strokeW))
+                                                    start += pendSweep
+                                                }
+                                                if (failSweep > 0f) {
+                                                    drawArc(CrimsonBlocked, start, failSweep, false, topLeft, arcSize, style = Stroke(strokeW))
+                                                }
+                                            }
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = if (globalEff != null && globalEff.evaluatedCount > 0) "${"%.0f".format(Locale.US, pct)}%" else "—",
+                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Acierto",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        DonutLegendRow("Ganadoras", "$winsCount", EmeraldPrimary)
+                                        DonutLegendRow("Seguimiento 16h", "$pendingCount", AmberWarning)
+                                        DonutLegendRow("Perdidas", "$failsCount", CrimsonBlocked)
+                                    }
+                                }
+
+                                if (globalEff != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = "⚡ Rápidas 30m: ${globalEff.rapidWinsCount}G / ${globalEff.rapidLossesCount}P",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = "🏔️ Largo 16h: ${globalEff.longWinsCount}G / ${globalEff.longLossesCount}P",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         Text(
-                            text = "Top ${top8List.size}/8 activos con mayor viabilidad (⚡ rápidas abiertas y 🏔️ largo plazo vigentes · rápidas fallidas pasan a seguimiento Swing 16h).",
+                            text = "Top ${top8List.size}/8 activos con mayor viabilidad (⚡ rápidas 30m y 🏔️ largo plazo 16h).",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -501,24 +731,22 @@ fun AvisosScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("avisos_results_summary_card"),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 2.dp
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text(
-                                    text = "Informe de Resultados Viables",
+                                    text = "Informe de Resultados · Rápidas (30m) y Largo Plazo (16h)",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
-                                // 3 Outcome Sub-tabs
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    ResultsOutcomeTab.entries.forEach { tab ->
+                                // 5 Outcome Sub-tabs: Todos | Ganada Rápida | Perdida Rápida | Ganada Largo | Perdida Largo
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(ResultsOutcomeTab.entries) { tab ->
                                         FilterChip(
                                             selected = resultsSubTab == tab,
                                             onClick = { resultsSubTab = tab },
@@ -526,13 +754,10 @@ fun AvisosScreen(
                                                 Text(
                                                     text = tab.label,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    maxLines = 1
                                                 )
                                             },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("results_subtab_${tab.name.lowercase()}")
+                                            modifier = Modifier.testTag("results_subtab_${tab.name.lowercase()}")
                                         )
                                     }
                                 }
@@ -606,12 +831,20 @@ fun AvisosScreen(
                                     }
                                 }
 
-                                // Executive KPI Summary row (Donut + Win/Loss/Swing16h)
+                                // Executive KPI Summary row (Donut + Ganada/Perdida Rápida 30m + Ganada/Perdida Largo 16h)
                                 val wins = resultsDataset.count { it.isWinner }
                                 val losses = resultsDataset.count { it.isLoser }
                                 val total = wins + losses
                                 val effPct = if (total > 0) (wins * 100.0 / total) else 0.0
                                 val netUsdTotal = resultsDataset.sumOf { it.netUsd }
+
+                                val rapidWins = resultsDataset.count { it.isRapidWin }
+                                val rapidLosses = resultsDataset.count { it.isRapidLoss }
+                                val rapidPct = if (rapidWins + rapidLosses > 0) rapidWins * 100.0 / (rapidWins + rapidLosses) else 0.0
+                                val longWins = resultsDataset.count { it.isLongWin }
+                                val longLosses = resultsDataset.count { it.isLongLoss }
+                                val longPct = if (longWins + longLosses > 0) longWins * 100.0 / (longWins + longLosses) else 0.0
+                                val rapidToLongCnt = resultsDataset.count { it.isRapidToLongFollowUp }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -677,9 +910,11 @@ fun AvisosScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        DonutLegendRow("Ganadoras ✅", "$wins", EmeraldPrimary)
-                                        DonutLegendRow("Perdidas ❌", "$losses", CrimsonBlocked)
-                                        DonutLegendRow("En Swing 16h ⏳", "$swing16hActiveCount", AmberWarning)
+                                        DonutLegendRow("Ganada Rápida (30m)", "$rapidWins", EmeraldPrimary)
+                                        DonutLegendRow("Perdida Rápida (30m)", "$rapidLosses", CrimsonBlocked)
+                                        DonutLegendRow("Ganada Largo (16h)", "$longWins", CyanLab)
+                                        DonutLegendRow("Perdida Largo (16h)", "$longLosses", CrimsonBlocked)
+                                        DonutLegendRow("Seg. Rápida → Largo 16h", "$swing16hActiveCount ($rapidToLongCnt eval.)", AmberWarning)
                                         val netSign = if (netUsdTotal >= 0.0) "+" else ""
                                         DonutLegendRow(
                                             "Neto (post-swap)",
@@ -687,6 +922,23 @@ fun AvisosScreen(
                                             if (netUsdTotal >= 0.0) EmeraldPrimary else CrimsonBlocked
                                         )
                                     }
+                                }
+
+                                // Dual Horizon Percentage Pills (Rápidas 30m vs Largo 16h)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    SemanticPill(
+                                        text = "⚡ Acierto Rápidas (30m): ${"%.0f".format(Locale.US, rapidPct)}% (${rapidWins}G / ${rapidLosses}P)",
+                                        containerColor = CyanContainer,
+                                        contentColor = CyanOnContainer
+                                    )
+                                    SemanticPill(
+                                        text = "🏔️ Acierto Largo (16h): ${"%.0f".format(Locale.US, longPct)}% (${longWins}G / ${longLosses}P)",
+                                        containerColor = EmeraldContainer,
+                                        contentColor = EmeraldOnContainer
+                                    )
                                 }
                             }
                         }
@@ -703,19 +955,17 @@ fun AvisosScreen(
                         )
                     }
 
-                    // Chart 2: Top 10 Instruments Chart — Expandable!
+                    // Chart 2: Top 10 Instruments Comparative Curve + Table — Expandable!
                     item {
                         Top10InstrumentsChartCard(
                             rows = top10Instruments,
                             subTab = resultsSubTab,
                             onExpand = { expandTop10Dialog = true },
-                            onTapSymbol = { sym ->
-                                resultsDataset.firstOrNull { it.folio.symbol == sym }?.let { onOpenFolio(it.folio.signalId) }
-                            }
+                            onTapSymbol = { sym -> selectedResultSymbol = sym }
                         )
                     }
 
-                    // Compact tappable records list (each row opens FichaScreen with marked alert point)
+                    // Grouped per-asset summary cards (NEVER repeat 50 individual rows of the same asset!)
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -723,22 +973,22 @@ fun AvisosScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Detalle filtrado (${resultsDataset.size} avisos · toca para abrir gráfica)",
+                                text = "Totalizado por activo (${groupedAssetSummaries.size} instrumentos · ${resultsDataset.size} avisos · toca para simular $ y ver detalle)",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    if (resultsDataset.isEmpty()) {
+                    if (groupedAssetSummaries.isEmpty()) {
                         item {
                             EmptyAvisosNote("Sin resultados cerrados en «${resultsSubTab.label}» para ${resultsPeriod.label} (${resultsAssetFilter.label}). Recuerda que las rápidas permanecen en seguimiento Swing 16h antes de declararse perdidas.")
                         }
                     } else {
-                        items(resultsDataset.take(40), key = { it.folio.signalId }) { row ->
-                            CompactResultFolioRow(
-                                row = row,
-                                onClick = { onOpenFolio(row.folio.signalId) }
+                        items(groupedAssetSummaries, key = { "grp_${it.symbol}" }) { stat ->
+                            GroupedAssetSummaryCard(
+                                stat = stat,
+                                onClick = { selectedResultSymbol = stat.symbol }
                             )
                         }
                     }
@@ -836,11 +1086,9 @@ private fun EvolutionCurveChartCard(
     chartHeightDp: Int,
     onExpand: (() -> Unit)?
 ) {
-    val lineColor = when (subTab) {
-        ResultsOutcomeTab.GANADORAS -> EmeraldPrimary
-        ResultsOutcomeTab.PERDIDAS -> CrimsonBlocked
-        ResultsOutcomeTab.TODOS -> CyanLab
-    }
+    val totalWins = series.sumOf { it.wins }
+    val totalLosses = series.sumOf { it.losses }
+    val lastUsd = series.lastOrNull()?.cumulativeUsd ?: 0.0
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -860,11 +1108,11 @@ private fun EvolutionCurveChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Evolución día / semana (${subTab.label})",
+                        text = "Curvas comparativas · ${subTab.label}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Periodo: $periodLabel · ${series.size} cortes analizados",
+                        text = "Periodo: $periodLabel · ✅ $totalWins gan. vs ❌ $totalLosses perd. · Neto: ${if (lastUsd >= 0) "+" else "-"}$${"%.2f".format(Locale.US, kotlin.math.abs(lastUsd))}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -885,21 +1133,15 @@ private fun EvolutionCurveChartCard(
 
             if (series.isEmpty()) {
                 Text(
-                    text = "Aún no hay suficientes avisos cerrados en este periodo para trazar la curva evolutiva.",
+                    text = "Aún no hay suficientes avisos cerrados en este periodo para trazar las curvas comparativas.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                val values = series.map {
-                    when (subTab) {
-                        ResultsOutcomeTab.GANADORAS -> it.wins.toDouble()
-                        ResultsOutcomeTab.PERDIDAS -> it.losses.toDouble()
-                        ResultsOutcomeTab.TODOS -> it.efficiencyPct
-                    }
-                }
-                val minV = minOf(0.0, values.minOrNull() ?: 0.0)
-                val maxV = maxOf(if (subTab == ResultsOutcomeTab.TODOS) 100.0 else 1.0, values.maxOrNull() ?: 1.0)
-                val span = (maxV - minV).coerceAtLeast(1.0)
+                val maxCnt = series.maxOf { maxOf(it.wins, it.losses) }.coerceAtLeast(1).toDouble()
+                val minUsd = minOf(0.0, series.minOf { it.cumulativeUsd })
+                val maxUsd = maxOf(1.0, series.maxOf { it.cumulativeUsd })
+                val usdSpan = (maxUsd - minUsd).coerceAtLeast(1.0)
                 val gridC = MaterialTheme.colorScheme.outlineVariant
 
                 Canvas(
@@ -910,54 +1152,80 @@ private fun EvolutionCurveChartCard(
                     val w = size.width
                     val h = size.height
                     val padY = 14f
-                    val usableH = h - padY * 2f
-                    fun mapY(v: Double) = padY + ((maxV - v) / span).toFloat() * usableH
+                    val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                    fun yCnt(v: Int) = padY + (1f - (v.toFloat() / maxCnt.toFloat()).coerceIn(0f, 1f)) * usableH
+                    fun yUsd(v: Double) = padY + ((maxUsd - v) / usdSpan).toFloat() * usableH
 
-                    drawLine(gridC.copy(alpha = 0.5f), Offset(0f, padY), Offset(w, padY), 1f)
-                    drawLine(gridC.copy(alpha = 0.6f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.2f)
-                    drawLine(gridC.copy(alpha = 0.5f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
+                    drawLine(gridC.copy(alpha = 0.45f), Offset(0f, padY), Offset(w, padY), 1f)
+                    drawLine(gridC.copy(alpha = 0.55f), Offset(0f, padY + usableH * 0.5f), Offset(w, padY + usableH * 0.5f), 1.1f)
+                    drawLine(gridC.copy(alpha = 0.45f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
 
-                    val stepX = if (values.size > 1) w / (values.size - 1) else w / 2f
-                    val path = Path()
-                    val fill = Path()
-                    values.forEachIndexed { idx, v ->
-                        val x = if (values.size == 1) w / 2f else idx * stepX
-                        val y = mapY(v)
+                    val stepX = if (series.size > 1) w / (series.size - 1) else w / 2f
+                    val winPath = Path()
+                    val lossPath = Path()
+                    val usdPath = Path()
+                    val usdFill = Path()
+
+                    series.forEachIndexed { idx, pt ->
+                        val x = if (series.size == 1) w / 2f else idx * stepX
+                        val yw = yCnt(pt.wins)
+                        val yl = yCnt(pt.losses)
+                        val yu = yUsd(pt.cumulativeUsd)
                         if (idx == 0) {
-                            path.moveTo(x, y)
-                            fill.moveTo(x, h - padY)
-                            fill.lineTo(x, y)
+                            winPath.moveTo(x, yw)
+                            lossPath.moveTo(x, yl)
+                            usdPath.moveTo(x, yu)
+                            usdFill.moveTo(x, h - padY)
+                            usdFill.lineTo(x, yu)
                         } else {
-                            path.lineTo(x, y)
-                            fill.lineTo(x, y)
+                            winPath.lineTo(x, yw)
+                            lossPath.lineTo(x, yl)
+                            usdPath.lineTo(x, yu)
+                            usdFill.lineTo(x, yu)
                         }
                     }
-                    if (values.size > 1) {
-                        fill.lineTo((values.size - 1) * stepX, h - padY)
-                        fill.close()
+                    if (series.size > 1) {
+                        usdFill.lineTo((series.size - 1) * stepX, h - padY)
+                        usdFill.close()
                         drawPath(
-                            path = fill,
-                            brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.25f), Color.Transparent))
+                            path = usdFill,
+                            brush = Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.22f), Color.Transparent))
                         )
-                        drawPath(path = path, color = lineColor, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                        if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
+                            drawPath(winPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                        }
+                        if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
+                            drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 3.0f, cap = StrokeCap.Round))
+                        }
+                        drawPath(usdPath, CyanLab, style = Stroke(width = 2.8f, cap = StrokeCap.Round))
                     }
-                    values.forEachIndexed { idx, v ->
-                        val x = if (values.size == 1) w / 2f else idx * stepX
-                        val y = mapY(v)
-                        drawCircle(color = lineColor, radius = 5.5f, center = Offset(x, y))
+                    series.forEachIndexed { idx, pt ->
+                        val x = if (series.size == 1) w / 2f else idx * stepX
+                        if (subTab != ResultsOutcomeTab.PERDIDA_RAPIDA && subTab != ResultsOutcomeTab.PERDIDA_LARGO) {
+                            drawCircle(EmeraldPrimary, radius = 4.5f, center = Offset(x, yCnt(pt.wins)))
+                        }
+                        if (subTab != ResultsOutcomeTab.GANADA_RAPIDA && subTab != ResultsOutcomeTab.GANADA_LARGO) {
+                            drawCircle(CrimsonBlocked, radius = 4.5f, center = Offset(x, yCnt(pt.losses)))
+                        }
+                        drawCircle(CyanLab, radius = 4.5f, center = Offset(x, yUsd(pt.cumulativeUsd)))
                     }
                 }
 
-                // Bottom axis ticks
+                // Legend & axis ticks
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(series.first().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (series.size >= 3) {
-                        Text(series[series.size / 2].label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(series.last().label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = "● Ganadoras  ● Perdidas  ● Saldo USD",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${series.first().label} → ${series.last().label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -975,13 +1243,13 @@ private fun Top10InstrumentsChartCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("results_top10_chart_card"),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -991,14 +1259,16 @@ private fun Top10InstrumentsChartCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (subTab) {
-                            ResultsOutcomeTab.GANADORAS -> "Top 10 instrumentos más ganadores"
-                            ResultsOutcomeTab.PERDIDAS -> "Top 10 instrumentos con más pérdidas"
-                            ResultsOutcomeTab.TODOS -> "Top 10 instrumentos más eficientes"
+                            ResultsOutcomeTab.GANADA_RAPIDA -> "Curva y tabla · Top 10 Ganada Rápida (30m)"
+                            ResultsOutcomeTab.PERDIDA_RAPIDA -> "Curva y tabla · Top 10 Perdida Rápida (30m)"
+                            ResultsOutcomeTab.GANADA_LARGO -> "Curva y tabla · Top 10 Ganada Largo (16h)"
+                            ResultsOutcomeTab.PERDIDA_LARGO -> "Curva y tabla · Top 10 Perdida Largo (16h)"
+                            ResultsOutcomeTab.TODOS -> "Curva y tabla · Top 10 instrumentos"
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Ranking real de aciertos y eficiencia (toca cualquiera para ver su ficha)",
+                        text = "Curva verde = % acierto · Curva roja = pérdidas · Toca cualquier activo para abrir su resumen y simulador $",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1024,64 +1294,114 @@ private fun Top10InstrumentsChartCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                val maxBarValue = rows.maxOf {
-                    when (subTab) {
-                        ResultsOutcomeTab.PERDIDAS -> it.losses.toDouble().coerceAtLeast(1.0)
-                        ResultsOutcomeTab.GANADORAS -> it.wins.toDouble().coerceAtLeast(1.0)
-                        ResultsOutcomeTab.TODOS -> it.efficiencyPct.coerceAtLeast(1.0)
+                // Real Multi-Curve Comparative Canvas (NO horizontal bars!)
+                val maxLosses = rows.maxOf { it.losses }.coerceAtLeast(1).toDouble()
+                val gridC = MaterialTheme.colorScheme.outlineVariant
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(145.dp)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val padY = 14f
+                    val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                    fun yEff(pct: Double) = padY + (1f - (pct / 100.0).toFloat().coerceIn(0f, 1f)) * usableH
+                    fun yLoss(l: Int) = padY + (1f - (l / maxLosses).toFloat().coerceIn(0f, 1f)) * usableH
+
+                    drawLine(gridC.copy(alpha = 0.5f), Offset(0f, yEff(50.0)), Offset(w, yEff(50.0)), 1.2f)
+                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
+
+                    val stepX = if (rows.size > 1) w / (rows.size - 1) else w / 2f
+                    val effPath = Path()
+                    val effFill = Path()
+                    val lossPath = Path()
+                    rows.forEachIndexed { idx, st ->
+                        val x = if (rows.size == 1) w / 2f else idx * stepX
+                        val ye = yEff(st.efficiencyPct)
+                        val yl = yLoss(st.losses)
+                        if (idx == 0) {
+                            effPath.moveTo(x, ye)
+                            effFill.moveTo(x, h - padY)
+                            effFill.lineTo(x, ye)
+                            lossPath.moveTo(x, yl)
+                        } else {
+                            effPath.lineTo(x, ye)
+                            effFill.lineTo(x, ye)
+                            lossPath.lineTo(x, yl)
+                        }
+                    }
+                    if (rows.size > 1) {
+                        effFill.lineTo((rows.size - 1) * stepX, h - padY)
+                        effFill.close()
+                        drawPath(effFill, Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.24f), Color.Transparent)))
+                        drawPath(effPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                        drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
+                    }
+                    rows.forEachIndexed { idx, st ->
+                        val x = if (rows.size == 1) w / 2f else idx * stepX
+                        drawCircle(EmeraldPrimary, radius = 5f, center = Offset(x, yEff(st.efficiencyPct)))
+                        drawCircle(CrimsonBlocked, radius = 4f, center = Offset(x, yLoss(st.losses)))
                     }
                 }
-                rows.forEachIndexed { idx, stat ->
-                    val fraction = when (subTab) {
-                        ResultsOutcomeTab.PERDIDAS -> (stat.losses / maxBarValue).toFloat().coerceIn(0.08f, 1f)
-                        ResultsOutcomeTab.GANADORAS -> (stat.wins / maxBarValue).toFloat().coerceIn(0.08f, 1f)
-                        ResultsOutcomeTab.TODOS -> (stat.efficiencyPct / 100.0).toFloat().coerceIn(0.08f, 1f)
-                    }
-                    val barColor = when (subTab) {
-                        ResultsOutcomeTab.PERDIDAS -> CrimsonBlocked
-                        ResultsOutcomeTab.GANADORAS -> EmeraldPrimary
-                        ResultsOutcomeTab.TODOS -> if (stat.efficiencyPct >= 50.0) EmeraldPrimary else CrimsonBlocked
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onTapSymbol(stat.symbol) }
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${idx + 1}. ${stat.name} (${stat.symbol})",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "${"%.0f".format(Locale.US, stat.efficiencyPct)}% · ${stat.wins}G/${stat.losses}P",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = barColor
-                            )
+
+                // Compact structured comparative table (# | Activo | G | P | % | Sim. USD)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                            Text("Activo", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.7f))
+                            Text("Gan.", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, modifier = Modifier.weight(0.5f))
+                            Text("Perd.", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CrimsonBlocked, modifier = Modifier.weight(0.55f))
+                            Text("%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CyanLab, modifier = Modifier.weight(0.55f))
+                            Text("Neto $", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.85f))
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        ) {
-                            Box(
+                        rows.forEachIndexed { idx, stat ->
+                            val netSign = if (stat.netUsd >= 0.0) "+" else "-"
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxWidth(fraction)
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(barColor)
-                            )
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onTapSymbol(stat.symbol) }
+                                    .padding(horizontal = 4.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. ${stat.name}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1.7f)
+                                )
+                                Text(
+                                    text = "${stat.wins}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    modifier = Modifier.weight(0.5f)
+                                )
+                                Text(
+                                    text = "${stat.losses}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CrimsonBlocked,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                                Text(
+                                    text = "${"%.0f".format(Locale.US, stat.efficiencyPct)}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (stat.efficiencyPct >= 50.0) EmeraldPrimary else CrimsonBlocked,
+                                    modifier = Modifier.weight(0.55f)
+                                )
+                                Text(
+                                    text = "$netSign$${"%.1f".format(Locale.US, kotlin.math.abs(stat.netUsd))}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (stat.netUsd >= 0.0) EmeraldPrimary else CrimsonBlocked,
+                                    modifier = Modifier.weight(0.85f)
+                                )
+                            }
                         }
                     }
                 }
@@ -1091,49 +1411,56 @@ private fun Top10InstrumentsChartCard(
 }
 
 @Composable
-private fun CompactResultFolioRow(
-    row: ResultsItemRow,
+private fun GroupedAssetSummaryCard(
+    stat: TopInstrumentStat,
     onClick: () -> Unit
 ) {
-    val bg = if (row.isWinner) EmeraldContainer.copy(alpha = 0.28f) else CrimsonContainer.copy(alpha = 0.28f)
-    val fg = if (row.isWinner) EmeraldOnContainer else CrimsonOnContainer
-    val timeLabel = remember(row.folio.cotDisplayTime) {
-        row.folio.cotDisplayTime
-    }
+    val isPositive = stat.wins >= stat.losses
+    val accentColor = if (isPositive) EmeraldPrimary else CrimsonBlocked
+    val netSign = if (stat.netUsd >= 0.0) "+" else "-"
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .testTag("grouped_asset_card_${stat.symbol}"),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(0.8.dp, fg.copy(alpha = 0.35f))
+        border = BorderStroke(0.9.dp, accentColor.copy(alpha = 0.42f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "${InstrumentCatalog.shortFullName(row.folio.symbol)} · ${row.folio.direction.name}",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                )
-                Text(
-                    text = "${com.example.domain.StrategyCatalog.cleanDisplayName(row.folio.strategyName, row.folio.engineId)} · $timeLabel",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "${stat.name} (${stat.symbol})",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = "${stat.total} avisos totalizados · ✅ ${stat.wins} ganadoras · ❌ ${stat.losses} perdidas · Toca para simular $ y ver últimos 20",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
             }
             Spacer(Modifier.width(8.dp))
-            SemanticPill(
-                text = if (row.isWinner) "✅ Ganadora" else "❌ Perdida",
-                containerColor = bg,
-                contentColor = fg
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SemanticPill(
+                    text = "${"%.0f".format(Locale.US, stat.efficiencyPct)}%",
+                    containerColor = if (isPositive) EmeraldContainer.copy(alpha = 0.72f) else CrimsonContainer.copy(alpha = 0.72f),
+                    contentColor = if (isPositive) EmeraldOnContainer else CrimsonOnContainer
+                )
+                Text(
+                    text = "$netSign$${"%.2f".format(Locale.US, kotlin.math.abs(stat.netUsd))}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (stat.netUsd >= 0.0) EmeraldPrimary else CrimsonBlocked
+                )
+            }
         }
     }
 }
@@ -1157,23 +1484,26 @@ private fun buildEvolutionSeries(
         }
         grouped.getOrPut(key) { mutableListOf() }.add(r)
     }
-    var running = 0.0
+    var runningScore = 0.0
+    var runningUsd = 0.0
     return grouped.entries.map { (label, bucket) ->
         val w = bucket.count { it.isWinner }
         val l = bucket.count { it.isLoser }
         val tot = (w + l).coerceAtLeast(1)
-        running += (w - l)
+        runningScore += (w - l)
+        runningUsd += bucket.sumOf { it.netUsd }
         EvolutionPoint(
             label = label,
             wins = w,
             losses = l,
             efficiencyPct = (w * 100.0 / tot),
-            cumulativeScore = running
+            cumulativeScore = runningScore,
+            cumulativeUsd = runningUsd
         )
     }
 }
 
-private fun buildTop10Instruments(
+private fun buildGroupedAssetSummaries(
     rows: List<ResultsItemRow>,
     subTab: ResultsOutcomeTab
 ): List<TopInstrumentStat> {
@@ -1193,10 +1523,20 @@ private fun buildTop10Instruments(
         )
     }
     return when (subTab) {
-        ResultsOutcomeTab.GANADORAS -> stats.sortedWith(compareByDescending<TopInstrumentStat> { it.wins }.thenByDescending { it.efficiencyPct })
-        ResultsOutcomeTab.PERDIDAS -> stats.sortedWith(compareByDescending<TopInstrumentStat> { it.losses }.thenBy { it.efficiencyPct })
-        ResultsOutcomeTab.TODOS -> stats.sortedWith(compareByDescending<TopInstrumentStat> { it.efficiencyPct }.thenByDescending { it.wins })
-    }.take(10)
+        ResultsOutcomeTab.GANADA_RAPIDA, ResultsOutcomeTab.GANADA_LARGO ->
+            stats.sortedWith(compareByDescending<TopInstrumentStat> { it.wins }.thenByDescending { it.efficiencyPct })
+        ResultsOutcomeTab.PERDIDA_RAPIDA, ResultsOutcomeTab.PERDIDA_LARGO ->
+            stats.sortedWith(compareByDescending<TopInstrumentStat> { it.losses }.thenBy { it.efficiencyPct })
+        ResultsOutcomeTab.TODOS ->
+            stats.sortedWith(compareByDescending<TopInstrumentStat> { it.total }.thenByDescending { it.efficiencyPct })
+    }
+}
+
+private fun buildTop10Instruments(
+    rows: List<ResultsItemRow>,
+    subTab: ResultsOutcomeTab
+): List<TopInstrumentStat> {
+    return buildGroupedAssetSummaries(rows, subTab).take(10)
 }
 
 @Composable

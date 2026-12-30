@@ -31,17 +31,26 @@ object ContentHygieneEngine {
     )
 
     private val structuralMacroTerms = listOf(
-        "FED", "RESERVA FEDERAL", "BCE", "BANREP", "BANCO DE LA REPÚBLICA", "TASAS DE INTERÉS",
-        "TASA DE INTERÉS", "INFLACIÓN", "IPC", "ARANCELES", "ARANCEL", "EMPLEO", "NÓMINAS",
-        "RECESIÓN", "TRM", "RESULTADOS", "GANANCIAS", "ETF", "BANCO CENTRAL"
+        "FED", "RESERVA FEDERAL", "FOMC", "POWELL", "BCE", "LAGARDE", "BANREP",
+        "BANCO DE LA REPÚBLICA", "BANCO DE LA REPUBLICA", "TASAS DE INTERÉS", "TASAS DE INTERES",
+        "TASA DE INTERÉS", "TASA DE INTERES", "TIPOS DE INTERÉS", "TIPO DE INTERÉS",
+        "POLÍTICA MONETARIA", "POLITICA MONETARIA", "INFLACIÓN", "INFLACION", "IPC",
+        "ARANCELES", "ARANCEL", "EMPLEO", "NÓMINAS", "NOMINAS", "PIB", "RECESIÓN", "RECESION",
+        "TRM", "RESULTADOS", "GANANCIAS", "ETF", "BANCO CENTRAL", "AGENDA ECONÓMICA",
+        "CALENDARIO ECONÓMICO", "BONOS", "TESORO", "PETRÓLEO", "PETROLEO", "ORO"
     )
 
     private val actionableImpactTerms = listOf(
-        "SUBE", "CAE", "BAJA", "ALZA", "DESPLOMA", "REPUNTA", "IMPULSO", "CAÍDA", "MÁXIMO", "MÍNIMO",
-        "VOLATILIDAD", "TENDENCIA", "PROYECCIÓN", "PROYECTA", "ESPERA", "ESPERAN", "ESTIMA",
-        "PODRÍA", "SUBIRÍA", "BAJARÍA", "RUPTURA", "REBOTE", "LIQUIDEZ", "SOPORTE", "RESISTENCIA",
-        "FORTALECE", "DEBILITA", "PRESIÓN", "RECORTE", "TASAS", "INFLACIÓN", "TRM", "CIERRA",
-        "APERTURA", "ESTABLE", "CALMA", "RESULTADOS", "ETF", "ARANCELES", "RESERVA FEDERAL", "BANREP"
+        "SUBE", "SUBIÓ", "SUBIO", "CAE", "CAYÓ", "CAYO", "BAJA", "BAJÓ", "BAJO", "ALZA",
+        "DESPLOMA", "REPUNTA", "IMPULSO", "CAÍDA", "CAIDA", "MÁXIMO", "MAXIMO", "MÍNIMO", "MINIMO",
+        "VOLATILIDAD", "TENDENCIA", "PROYECCIÓN", "PROYECCION", "PROYECTA", "ESPERA", "ESPERAN",
+        "ESTIMA", "ESTIMAN", "PREVÉ", "PREVE", "PODRÍA", "PODRIA", "SUBIRÍA", "BAJARÍA",
+        "RUPTURA", "REBOTE", "LIQUIDEZ", "SOPORTE", "RESISTENCIA", "FORTALECE", "DEBILITA",
+        "PRESIÓN", "PRESION", "RECORTE", "RECORTA", "AUMENTA", "MANTIENE", "MANTUVO", "PAUSA",
+        "DECIDE", "DECISIÓN", "DECISION", "HOY", "MAÑANA", "MANANA", "AGENDA", "CALENDARIO",
+        "TASAS", "TASA", "TIPOS", "INFLACIÓN", "INFLACION", "IPC", "TRM", "CIERRA", "APERTURA",
+        "ESTABLE", "CALMA", "RESULTADOS", "ETF", "ARANCELES", "RESERVA FEDERAL", "FOMC",
+        "POWELL", "BANREP", "DISPARA", "SACUDE", "IMPACTO", "ALERTA", "MERCADOS", "DÓLAR", "DOLAR"
     )
 
     fun filterHighValueNews(
@@ -172,9 +181,11 @@ object ContentHygieneEngine {
         upper.contains("COLOMBIA") || upper.contains("TRM") || upper.contains("BANREP") || upper.contains("PESO COLOMBIANO") -> "USD/COP"
         upper.contains("NVIDIA") || upper.contains("NVDA") -> "NVDA"
         upper.contains("TESLA") || upper.contains("TSLA") -> "TSLA"
+        upper.contains("TASAS DE INTERÉS") || upper.contains("TASA DE INTERÉS") || upper.contains("TASAS DE INTERES") || upper.contains("TIPOS DE INTERÉS") -> "TASAS"
+        upper.contains("MAÑANA") || upper.contains("AGENDA ECONÓMICA") || upper.contains("CALENDARIO ECONÓMICO") -> "AGENDA"
         upper.contains("EURO") || upper.contains("BCE") -> "EUR/USD"
         upper.contains("YEN") || upper.contains("JAPÓN") -> "USD/JPY"
-        upper.contains("FED") || upper.contains("RESERVA FEDERAL") -> "FED"
+        upper.contains("FED") || upper.contains("RESERVA FEDERAL") || upper.contains("FOMC") -> "FED"
         else -> fallbackCategory
     }
 

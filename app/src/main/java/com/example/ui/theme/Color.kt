@@ -2,62 +2,77 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Scalping Mochila — Soft Airy Pastel Daylight Palette (High-Contrast Accessible)
-val ObsidianBg = Color(0xFFF4F7FB)         // Soft mist daylight canvas
-val SlateSurface = Color(0xFFFFFFFF)       // Clean pure card surface
-val SlateCard = Color(0xFFFFFFFF)          // Elevated crisp white card
-val SlateElevated = Color(0xFFEEF3FA)      // Soft lavender-mist tinted surface
-val SlateBorder = Color(0xFFD8E1EE)        // Subtle pastel border
+/**
+ * Scalping Mochila — Sistema de Colores Oficial del Escudo del León Mochilero:
+ * Diseño limpio, claro y profesional (sin colores neón, fluorescentes ni tonos café claros).
+ */
 
-// Soft Pastel Mint / Sage Emerald (Positive / Viable / Alza)
-val EmeraldPrimary = Color(0xFF178B67)
-val EmeraldContainer = Color(0xFFDDF5EC)
-val EmeraldOnContainer = Color(0xFF0E5C43)
+// 1. Fondos y superficies (Blanco hielo suave + Tarjetas blanco puro)
+val IceWhiteBg = Color(0xFFF8FAFC)           // Fondo principal de la app (#F8FAFC)
+val PureWhiteCard = Color(0xFFFFFFFF)        // Tarjetas en blanco puro (#FFFFFF)
+val SoftIceElevated = Color(0xFFF1F5F9)      // Superficie secundaria sutil
+val SubtleSlateBorder = Color(0xFFE2E8F0)    // Bordes muy sutiles
 
-// Soft Pastel Sky / Periwinkle (Info / Analysis / Comparator)
-val CyanLab = Color(0xFF3E6AE1)
-val CyanContainer = Color(0xFFE4ECFF)
-val CyanOnContainer = Color(0xFF2142A6)
+// 2. Color primario de marca (Azul cerúleo del escudo)
+val CeruleanPrimary = Color(0xFF4A90B8)      // Navegación activa, interruptores, encabezados (#4A90B8)
+val CeruleanContainer = Color(0xFFE7F2F8)    // Contenedor suave azul cerúleo
+val CeruleanOnContainer = Color(0xFF23526E)  // Contraste legible sobre contenedor cerúleo
 
-// Soft Pastel Peach / Warm Amber (Caution / Follow-up)
-val AmberWarning = Color(0xFFD07A22)
-val AmberContainer = Color(0xFFFEF0DC)
-val AmberOnContainer = Color(0xFF8A4B08)
+// 3. Color alcista / positivo (Verde jade del escudo)
+val EmeraldPrimary = Color(0xFF3FA37C)       // Velas verdes, badges ALZA, métricas de éxito (#3FA37C)
+val EmeraldContainer = Color(0xFFE2F4EC)     // Contenedor jade suave
+val EmeraldOnContainer = Color(0xFF1D6247)   // Contraste profundo jade
 
-// Soft Pastel Coral / Rose (Invalidated / Baja / Risk)
-val CrimsonBlocked = Color(0xFFD44A64)
-val CrimsonContainer = Color(0xFFFDE6EB)
-val CrimsonOnContainer = Color(0xFF8F2238)
+// 4. Color de alerta / destaque / seguimiento (Ámbar dorado del león)
+val AmberWarning = Color(0xFFE5A93C)         // Anillo de efectividad, bandas de volatilidad, íconos clave (#E5A93C)
+val AmberContainer = Color(0xFFFDF3DC)       // Contenedor ámbar claro
+val AmberOnContainer = Color(0xFF8C600C)     // Contraste profundo ámbar
 
-// Crisp Slate Ink Typography
-val TextPrimary = Color(0xFF182234)
-val TextSecondary = Color(0xFF516078)
-val TextMuted = Color(0xFF7B8BA3)
-val SlateNeutral = Color(0xFF3A4960)
+// 5. Color bajista / invalidez (Coral suave apagado)
+val CrimsonBlocked = Color(0xFFD96B6B)       // Solo señales BAJA o velas bajistas (#D96B6B)
+val CrimsonContainer = Color(0xFFFCECEC)     // Contenedor coral muy suave
+val CrimsonOnContainer = Color(0xFF913333)   // Contraste legible coral
 
-// Additional Pastel Accents for Multi-Asset Comparator & Cards
-val PastelLavender = Color(0xFF7C6AE6)
-val PastelLavenderContainer = Color(0xFFEEEBFE)
-val PastelTeal = Color(0xFF1494A6)
-val PastelTealContainer = Color(0xFFDCF4F7)
-val PastelRose = Color(0xFFD95F87)
-val PastelRoseContainer = Color(0xFFFCE8F0)
-val PastelSage = Color(0xFF4B9E6D)
-val PastelSageContainer = Color(0xFFE3F5EA)
+// 6. Texto principal y contornos de contraste (Azul pizarra profundo)
+val TextPrimary = Color(0xFF263A4D)          // Texto principal y contornos (#263A4D)
+val TextSecondary = Color(0xFF53697D)        // Texto secundario limpio
+val TextMuted = Color(0xFF7D91A3)            // Etiquetas sutiles / timestamps
+val SlateNeutral = Color(0xFF3B5166)
 
-// Light mode crisp institutional tokens (aligned with pastel system)
-val LightBg = Color(0xFFF4F7FB)
-val LightSurface = Color(0xFFFFFFFF)
-val LightCard = Color(0xFFEEF3FA)
-val LightBorder = Color(0xFFD8E1EE)
-val LightPrimary = Color(0xFF3E6AE1)
-val LightTextPrimary = Color(0xFF182234)
-val LightTextSecondary = Color(0xFF516078)
+// Aliases semánticos de compatibilidad global (todos mapeados al sistema del Escudo)
+val ObsidianBg = IceWhiteBg
+val SlateSurface = PureWhiteCard
+val SlateCard = PureWhiteCard
+val SlateElevated = SoftIceElevated
+val SlateBorder = SubtleSlateBorder
 
-// Harmonious Soft Twilight Dark Fallback (if explicitly toggled)
-val TwilightBg = Color(0xFF121824)
-val TwilightSurface = Color(0xFF192233)
-val TwilightCard = Color(0xFF202B40)
-val TwilightBorder = Color(0xFF31405C)
-val TwilightTextPrimary = Color(0xFFF2F5FA)
-val TwilightTextSecondary = Color(0xFFAAB8CE)
+val CyanLab = CeruleanPrimary
+val CyanContainer = CeruleanContainer
+val CyanOnContainer = CeruleanOnContainer
+
+// Acentos secundarios sobrios del escudo para comparador multi-activo y categorías
+val PastelLavender = Color(0xFF5D7FA3)       // Azul acero sobrio
+val PastelLavenderContainer = Color(0xFFEBF1F7)
+val PastelTeal = Color(0xFF3B949E)           // Turquesa pizarra suave
+val PastelTealContainer = Color(0xFFE2F3F5)
+val PastelRose = Color(0xFFD96B6B)           // Coral apagado del escudo
+val PastelRoseContainer = Color(0xFFFCECEC)
+val PastelSage = Color(0xFF3FA37C)           // Verde jade del escudo
+val PastelSageContainer = Color(0xFFE2F4EC)
+
+// Tokens de modo claro institucional
+val LightBg = IceWhiteBg
+val LightSurface = PureWhiteCard
+val LightCard = SoftIceElevated
+val LightBorder = SubtleSlateBorder
+val LightPrimary = CeruleanPrimary
+val LightTextPrimary = TextPrimary
+val LightTextSecondary = TextSecondary
+
+// Modo noche opcional suave (azul pizarra profundo, cero neón)
+val TwilightBg = Color(0xFF16222E)
+val TwilightSurface = Color(0xFF1F2E3D)
+val TwilightCard = Color(0xFF263A4D)
+val TwilightBorder = Color(0xFF344B60)
+val TwilightTextPrimary = Color(0xFFF4F7FA)
+val TwilightTextSecondary = Color(0xFFB3C4D4)

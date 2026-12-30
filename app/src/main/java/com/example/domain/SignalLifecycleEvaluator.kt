@@ -32,16 +32,18 @@ data class SignalLifecycleStatus(
     val statusBadge: String,
     val statusExplanation: String,
     val canAppearInTop8: Boolean,
-    val isSwing16hFollowUp: Boolean = false
+    val isSwing16hFollowUp: Boolean = false,
+    val rapid30mBadge: String? = null,
+    val long16hBadge: String? = null
 )
 
 /**
- * Enforces the explicit alert lifecycle with 16-hour Swing & Swap protection:
- * 1) Classifies every alert as RAPIDA (strict 2–5 min max entry window) or LARGO_PLAZO (intraday/swing #4, #17, #19).
+ * Enforces the explicit alert lifecycle with 30-minute Rapid + 16-hour Swing & Swap protection:
+ * 1) Classifies every alert as RAPIDA (strict 2–5 min max entry window, evaluated at 30 min -> Ganada Rápida / Perdida Rápida)
+ *    or LARGO_PLAZO (intraday/swing #4, #17, #19, evaluated at 16 hours -> Ganada Largo / Perdida Largo).
  * 2) Once verified WINNER (VERDE / ACIERTO_5_USD net of overnight swap >= $0.50 USD), exits Top 8 -> Ganadoras.
- * 3) If a RAPIDA fails its fast scalp check BEFORE completing 16 hours (960 min), it is NOT declared 100% lost:
- *    it moves to "Rápida perdida → Seguimiento Swing 16h" with the explicit instruction to set Stop/TP
- *    and resist drawdown & swaps until trend reversal. Only after 16h without recovery is it marked 100% Perdedora.
+ * 3) If a RAPIDA passes into follow-up (or misses its 30m scalp check), it preserves its 30m verdict
+ *    (Rápida Ganada / Rápida Perdida) AND tracks Seguimiento Rápida → Largo (16h) -> Ganada Largo / Perdida Largo.
  */
 object SignalLifecycleEvaluator {
 
@@ -107,16 +109,59 @@ object SignalLifecycleEvaluator {
                 folio.outcomeLight == OutcomeTrafficLight.ROJO
             )
 
+        val rapidBadge: String? = if (!longTerm) {
+            when (verifiedRecord?.rapid30mVerdict) {
+                Rapid30mVerdict.GANADA_RAPIDA -> "⚡ Ganada Rápida (30m)"
+                Rapid30mVerdict.PERDIDA_RAPIDA -> "⚡ Perdida Rápida (30m)"
+                Rapid30mVerdict.EN_CURSO_30M -> "⚡ Rápida en curso (<30m)"
+                else -> when {
+                    isWinner -> "⚡ Ganada Rápida (30m)"
+                    isSwing16hHold || isFinalLoser -> "⚡ Perdida Rápida (30m)"
+                    else -> null
+                }
+            }
+        } else null
+
+        val longBadge: String? = when {
+            longTerm -> when (verifiedRecord?.long16hVerdict) {
+                Long16hVerdict.GANADA_LARGO -> "🏔️ Ganada Largo (16h)"
+                Long16hVerdict.PERDIDA_LARGO -> "🏔️ Perdida Largo (16h)"
+                Long16hVerdict.SEGUIMIENTO_16H -> "🏔️ Seguimiento Largo (${(elapsedMin / 60).coerceIn(0, 16)}h/16h)"
+                else -> when {
+                    isWinner -> "🏔️ Ganada Largo (16h)"
+                    isFinalLoser -> "🏔️ Perdida Largo (16h)"
+                    else -> "🏔️ Largo 16h en curso"
+                }
+            }
+            verifiedRecord?.isRapidToLongFollowUp == true -> when (verifiedRecord.long16hVerdict) {
+                Long16hVerdict.GANADA_LARGO -> "🔄 Rápida → Ganada Largo (16h)"
+                Long16hVerdict.PERDIDA_LARGO -> "🔄 Rápida → Perdida Largo (16h)"
+                else -> "🔄 Seguimiento Rápida → Largo (${(elapsedMin / 60).coerceIn(0, 16)}h/16h)"
+            }
+            isSwing16hHold -> "🔄 Seguimiento Rápida → Largo (${(elapsedMin / 60).coerceIn(0, 16)}h/16h)"
+            else -> null
+        }
+
         val categoryBadge = if (longTerm) {
             "🏔️ LARGO PLAZO / SWING · 16h"
         } else {
-            "⚡ RÁPIDA · Entrar máx. $maxEntryMin min (Swing 16h)"
+            "⚡ RÁPIDA (30m) · Entrar máx. $maxEntryMin min → Largo 16h"
         }
 
         if (isWinner) {
             val swapNote = if ((verifiedRecord?.crossedDays ?: 0) > 0) {
                 " (descontado swap nocturno de ${verifiedRecord?.crossedDays} día(s), utilidad neta ≥ $0.50 USD)."
             } else ""
+            val winBadge = when {
+                longTerm -> "✅ GANADA LARGO (16h)"
+                verifiedRecord?.rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA &&
+                    verifiedRecord.long16hVerdict == Long16hVerdict.GANADA_LARGO ->
+                    "⚡ RÁPIDA PERDIDA · ✅ GANADA LARGO (16h)"
+                verifiedRecord?.isRapidToLongFollowUp == true &&
+                    verifiedRecord.long16hVerdict == Long16hVerdict.GANADA_LARGO ->
+                    "✅ GANADA RÁPIDA (30m) · GANADA LARGO (16h)"
+                else -> "✅ GANADA RÁPIDA (30m)"
+            }
             return SignalLifecycleStatus(
                 category = category,
                 stage = SignalLifecycleStage.CERRADA_GANADORA,
@@ -125,10 +170,12 @@ object SignalLifecycleEvaluator {
                 elapsedMinutes = elapsedMin,
                 remainingEntrySeconds = 0,
                 categoryBadge = categoryBadge,
-                statusBadge = "✅ EFECTIVA (GANADORA)",
+                statusBadge = winBadge,
                 statusExplanation = (verifiedRecord?.detail
                     ?: "Resultado verificado: el análisis fue EFECTIVO y alcanzó utilidad neta ≥ $0.50 USD.") + swapNote,
-                canAppearInTop8 = false
+                canAppearInTop8 = false,
+                rapid30mBadge = rapidBadge,
+                long16hBadge = longBadge
             )
         }
 
@@ -142,14 +189,21 @@ object SignalLifecycleEvaluator {
                 elapsedMinutes = elapsedMin,
                 remainingEntrySeconds = 0,
                 categoryBadge = categoryBadge,
-                statusBadge = "🔄 RÁPIDA PERDIDA · Seguimiento Swing ${hoursElapsed}h/16h",
-                statusExplanation = "Perdida para rápida (no se declara 100% perdedora aún). $SWING_16H_OPERATIONAL_NOTE",
+                statusBadge = "⚡ PERDIDA RÁPIDA (30m) · 🔄 Seguimiento Largo ${hoursElapsed}h/16h",
+                statusExplanation = "Perdida en rápida (30m) → pasa a seguimiento de rápida a largo plazo (16h). $SWING_16H_OPERATIONAL_NOTE",
                 canAppearInTop8 = false,
-                isSwing16hFollowUp = true
+                isSwing16hFollowUp = true,
+                rapid30mBadge = rapidBadge ?: "⚡ Perdida Rápida (30m)",
+                long16hBadge = longBadge ?: "🔄 Seguimiento Rápida → Largo (${hoursElapsed}h/16h)"
             )
         }
 
         if (isFinalLoser) {
+            val lossBadge = when {
+                longTerm -> "❌ PERDIDA LARGO (16h)"
+                verifiedRecord?.isRapidToLongFollowUp == true -> "❌ PERDIDA RÁPIDA (30m) · PERDIDA LARGO (16h)"
+                else -> "❌ PERDIDA RÁPIDA (30m)"
+            }
             return SignalLifecycleStatus(
                 category = category,
                 stage = SignalLifecycleStage.CERRADA_PERDEDORA,
@@ -158,10 +212,12 @@ object SignalLifecycleEvaluator {
                 elapsedMinutes = elapsedMin,
                 remainingEntrySeconds = 0,
                 categoryBadge = categoryBadge,
-                statusBadge = "❌ NO EFECTIVA (PERDEDORA 16h)",
+                statusBadge = lossBadge,
                 statusExplanation = verifiedRecord?.detail
                     ?: "Resultado verificado tras ventana completa de 16h: el aviso no recuperó utilidad neta ≥ $0.50 USD tras swaps.",
-                canAppearInTop8 = false
+                canAppearInTop8 = false,
+                rapid30mBadge = rapidBadge,
+                long16hBadge = longBadge
             )
         }
 

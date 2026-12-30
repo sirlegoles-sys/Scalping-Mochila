@@ -103,24 +103,43 @@ import com.example.ui.screens.VentanasScreen
 import com.example.ui.screens.VolatilidadScreen
 import com.example.ui.screens.WelcomeAuthScreen
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.ui.theme.AppThemeStyle
+import com.example.ui.theme.CeruleanContainer
+import com.example.ui.theme.CeruleanPrimary
+import com.example.ui.theme.EmeraldContainer
+import com.example.ui.theme.EmeraldOnContainer
+import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.ScalpingMochilaTheme
+import com.example.ui.theme.SubtleSlateBorder
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 
 private data class NavDestination(
     val tab: AppTab,
     val icon: ImageVector
 )
 
-// Dynamic rounded fintech navigation items
+// Fixed 5-icon clean navigation matching the Lion Shield visual guide: Inicio, Avisos, Volatilidad, Inversión, Más
 private val destinations = listOf(
-    NavDestination(AppTab.RADAR, Icons.Rounded.Radar),
-    NavDestination(AppTab.AVISOS, Icons.Rounded.NotificationsActive),
-    NavDestination(AppTab.VOLATILIDAD, Icons.Rounded.Bolt),
-    NavDestination(AppTab.INVERSION, Icons.Rounded.Savings),
-    NavDestination(AppTab.MAS, Icons.Rounded.GridView)
+    NavDestination(AppTab.RADAR, Icons.Rounded.Home),
+    NavDestination(AppTab.AVISOS, Icons.Rounded.Notifications),
+    NavDestination(AppTab.VOLATILIDAD, Icons.Rounded.ShowChart),
+    NavDestination(AppTab.INVERSION, Icons.Rounded.TrendingUp),
+    NavDestination(AppTab.MAS, Icons.Rounded.Menu)
 )
 
 @Composable
@@ -150,7 +169,8 @@ fun ScalpingApp(
         }
     }
 
-    val isSignedIn = localAccount.isSignedIn || (currentFirebaseUser != null && localAccount.hasLegalAndDataConsent)
+    val isSignedIn = localAccount.isSignedIn && localAccount.isEmailVerificationUpToDate
+    val needsEmailReverification = localAccount.isSignedIn && !localAccount.isEmailVerificationUpToDate
 
     // Cold-start Mandatory Update Gate: if the app was closed and a newer release exists,
     // block entry completely until the user updates!
@@ -212,7 +232,7 @@ fun ScalpingApp(
         return
     }
 
-    // Always require user login & legal/privacy consents on first entry (both Firebase & standalone APK!)
+    // Always require user login, mandatory email verification confirmation, & legal/privacy consents
     if (!isSignedIn) {
         val appPrefs = remember(context) {
             context.applicationContext.getSharedPreferences("scalping_mochila_prefs", android.content.Context.MODE_PRIVATE)
@@ -220,6 +240,7 @@ fun ScalpingApp(
         ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
             WelcomeAuthScreen(
                 firebaseAvailable = firebaseAvailable,
+                requireEmailReverification = needsEmailReverification,
                 initialCountryCode = appPrefs.getString("country_code", "CO") ?: "CO",
                 onSelectCountry = { code ->
                     appPrefs.edit().putString("country_code", code).apply()
@@ -327,10 +348,34 @@ private fun AuthenticatedScalpingShell(
             val useRail = maxWidth >= 600.dp
 
             var showAdBandPreview by remember { mutableStateOf(true) }
+            var headerNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    delay(15_000L)
+                    headerNowMs = System.currentTimeMillis()
+                }
+            }
+            val showGlobalHeader = state.currentScreen in setOf(
+                AppScreen.INICIO,
+                AppScreen.AVISOS,
+                AppScreen.VOLATILIDAD,
+                AppScreen.INVERSION,
+                AppScreen.MAS
+            )
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    if (showGlobalHeader) {
+                        GlobalShieldHeaderBar(
+                            nowMs = headerNowMs,
+                            autoScanEnabled = state.autoScanEnabled,
+                            isScanning = state.isScanning,
+                            onToggleAutoScan = viewModel::toggleAutoScan
+                        )
+                    }
+                },
                 bottomBar = {
                     if (!useRail) {
                         Column(
@@ -431,6 +476,8 @@ private fun AuthenticatedScalpingShell(
                                 state = state,
                                 onTriggerLiveScan = viewModel::triggerLiveScan,
                                 onOpenAsset = viewModel::openAssetSheet,
+                                onRefreshMacro = viewModel::refreshMacroNewsNow,
+                                onOpenNews = { viewModel.navigateTo(AppScreen.NOTICIAS) },
                                 modifier = contentModifier
                             )
                             AppScreen.INVERSION -> InvestmentPlansScreen(
@@ -762,8 +809,120 @@ private fun AdBannerPreviewStrip(
 }
 
 /**
- * Floating Capsule Bottom Navigation Dock (TradingView / Delta layered dark aesthetic:
- * crisp 1dp border, soft shadow, rounded capsule, active emerald glow pill).
+ * Global Top Brand Header matching the Lion Backpack Shield master guide:
+ * - Left: Unforgettable Lion Backpack Shield emblem + "Scalping Mochila" (Swing & Scalping)
+ * - Right: Live Colombia (COT) clock pill + "Motor Activo" status indicator (Jade / Cerulean)
+ */
+@Composable
+private fun GlobalShieldHeaderBar(
+    nowMs: Long,
+    autoScanEnabled: Boolean,
+    isScanning: Boolean,
+    onToggleAutoScan: (Boolean) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("global_shield_header"),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    AsyncImage(
+                        model = R.drawable.ic_lion_shield_logo,
+                        contentDescription = "Escudo León Mochilero Scalping Mochila",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "Scalping Mochila",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Swing & Scalping",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // Live Colombia COT clock pill
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Text(
+                            text = SessionCalendar.formatCotTimeOnly12h(nowMs),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+
+                    // Motor Activo status pill (tappable, 48dp accessible height via min padding)
+                    Surface(
+                        onClick = { onToggleAutoScan(!autoScanEnabled) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (autoScanEnabled) EmeraldContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (autoScanEnabled) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.testTag("global_header_motor_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (autoScanEnabled) EmeraldPrimary else MaterialTheme.colorScheme.outline)
+                            )
+                            Text(
+                                text = when {
+                                    isScanning -> "Leyendo..."
+                                    autoScanEnabled -> "Motor Activo"
+                                    else -> "En pausa"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (autoScanEnabled) EmeraldOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        }
+    }
+}
+
+/**
+ * Clean Fixed 5-Icon Bottom Navigation Bar matching the Lion Backpack Shield guide:
+ * Pure white surface, Cerulean (#4A90B8) active tint & subtle sky indicator pill, crisp 1dp top border.
  */
 @Composable
 private fun FloatingFintechBottomDock(
@@ -772,27 +931,21 @@ private fun FloatingFintechBottomDock(
     labelForTab: (AppTab) -> String,
     onSelectTab: (AppTab) -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 4.dp
     ) {
-        Surface(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 10.dp,
-            tonalElevation = 3.dp
+                .navigationBarsPadding()
         ) {
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -811,7 +964,7 @@ private fun FloatingFintechBottomDock(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 50.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(pillBg)
                             .clickable { onSelectTab(dest.tab) }
                             .padding(vertical = 6.dp)

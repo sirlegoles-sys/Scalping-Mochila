@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,8 +11,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,11 +31,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.OutcomeTrafficLight
 import com.example.data.SignalDirection
 import com.example.data.SignalFolio
 import com.example.domain.InstrumentCatalog
@@ -45,19 +54,21 @@ import com.example.domain.TechnicalIndicatorsEngine
 import com.example.domain.VerifiedSignalRecord
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.CyanContainer
+import com.example.ui.theme.CyanLab
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import com.example.ui.theme.EmeraldPrimary
 import java.util.Locale
 
 /**
- * Clean, WhatsApp-simple radar message card.
- * One quick glance tells the user: WHICH asset (full XTB name), UP/DOWN suggestion, WHY (strategy),
- * RAPIDA vs LARGO PLAZO timing, live entry countdown or stamped EFECTIVA / NO EFECTIVA verdict,
- * WHEN (Colombia 12h), 3/3 green checks, and budget fit ($2–$10 FX / <=$25 Crypto).
+ * Clean Shield-styled Radar Signal Card:
+ * Pure white card (#FFFFFF), subtle border, crisp ALZA (#3FA37C) / BAJA (#D96B6B) pill,
+ * mini-trend sparkline preview, dual 30m Rápida + 16h Largo badges, and Colombia 12h timestamp.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -70,23 +81,26 @@ fun RadarMessageCard(
     verifiedRecord: VerifiedSignalRecord? = null,
     nowMillis: Long = System.currentTimeMillis()
 ) {
-    val (avatarBg, avatarFg, dirLabel, dirIcon) = when (folio.direction) {
-        SignalDirection.LONG -> Quad(
-            EmeraldContainer.copy(alpha = 0.85f),
+    val (avatarBg, avatarFg, solidBadgeBg, dirShortLabel, dirIcon) = when (folio.direction) {
+        SignalDirection.LONG -> Quint(
+            EmeraldContainer,
             EmeraldOnContainer,
-            "ENTRADA AL ALZA ↑",
+            EmeraldPrimary,
+            "ALZA",
             Icons.Filled.ArrowUpward
         )
-        SignalDirection.SHORT -> Quad(
-            CrimsonContainer.copy(alpha = 0.85f),
+        SignalDirection.SHORT -> Quint(
+            CrimsonContainer,
             CrimsonOnContainer,
-            "ENTRADA A LA BAJA ↓",
+            CrimsonBlocked,
+            "BAJA",
             Icons.Filled.ArrowDownward
         )
-        SignalDirection.NEUTRAL -> Quad(
+        SignalDirection.NEUTRAL -> Quint(
             MaterialTheme.colorScheme.surfaceContainerHigh,
             MaterialTheme.colorScheme.onSurfaceVariant,
-            "EN OBSERVACIÓN ↔",
+            CyanLab,
+            "NEUTRAL",
             Icons.Filled.Remove
         )
     }
@@ -94,7 +108,7 @@ fun RadarMessageCard(
     val viable = remember(folio.signalId, folio.outcomeLight, folio.rankLive) {
         RiskGate.assessViableSpot(folio)
     }
-    val lifecycle = remember(folio.signalId, folio.outcomeLight, folio.isActive, verifiedRecord?.verdict, nowMillis / 10_000L) {
+    val lifecycle = remember(folio.signalId, folio.outcomeLight, folio.isActive, verifiedRecord?.verdict, verifiedRecord?.rapid30mVerdict, verifiedRecord?.long16hVerdict, nowMillis / 10_000L) {
         SignalLifecycleEvaluator.evaluate(folio, verifiedRecord, nowMillis)
     }
     val simpleExplain = remember(folio.signalId, folio.bars.size, folio.outcomeDetail) {
@@ -103,25 +117,24 @@ fun RadarMessageCard(
     val passedChecks = viable.threeWayChecks.count { it.passed }
     val displayTitle = InstrumentCatalog.displayName(folio.symbol)
     val timeLabel = formatShortCot(folio)
+    val miniCloses = remember(folio.bars) { folio.bars.takeLast(14).map { it.close } }
 
     val (stageBg, stageFg) = when (lifecycle.stage) {
-        SignalLifecycleStage.ACTIVA_ENTRAR -> EmeraldContainer.copy(alpha = 0.82f) to EmeraldOnContainer
-        SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> AmberContainer.copy(alpha = 0.78f) to AmberOnContainer
+        SignalLifecycleStage.ACTIVA_ENTRAR -> EmeraldContainer to EmeraldOnContainer
+        SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> AmberContainer to AmberOnContainer
         SignalLifecycleStage.CERRADA_GANADORA -> EmeraldContainer to EmeraldOnContainer
-        SignalLifecycleStage.CERRADA_PERDEDORA -> CrimsonContainer.copy(alpha = 0.82f) to CrimsonOnContainer
+        SignalLifecycleStage.CERRADA_PERDEDORA -> CrimsonContainer to CrimsonOnContainer
     }
     val (catBg, catFg) = when (lifecycle.category) {
-        SignalHorizonCategory.RAPIDA -> CyanContainer.copy(alpha = 0.72f) to CyanOnContainer
-        SignalHorizonCategory.LARGO_PLAZO -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f) to MaterialTheme.colorScheme.onTertiaryContainer
+        SignalHorizonCategory.RAPIDA -> CyanContainer to CyanOnContainer
+        SignalHorizonCategory.LARGO_PLAZO -> AmberContainer to AmberOnContainer
     }
 
     val borderColor = when {
         isSelected -> MaterialTheme.colorScheme.primary
-        lifecycle.stage == SignalLifecycleStage.CERRADA_GANADORA -> EmeraldOnContainer.copy(alpha = 0.65f)
-        lifecycle.stage == SignalLifecycleStage.CERRADA_PERDEDORA -> CrimsonOnContainer.copy(alpha = 0.55f)
-        lifecycle.stage == SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> AmberOnContainer.copy(alpha = 0.50f)
-        viable.isViableSpot -> EmeraldOnContainer.copy(alpha = 0.45f)
-        isLive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        lifecycle.stage == SignalLifecycleStage.CERRADA_GANADORA -> EmeraldPrimary.copy(alpha = 0.45f)
+        lifecycle.stage == SignalLifecycleStage.CERRADA_PERDEDORA -> CrimsonBlocked.copy(alpha = 0.40f)
+        lifecycle.stage == SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> AmberOnContainer.copy(alpha = 0.32f)
         else -> MaterialTheme.colorScheme.outlineVariant
     }
 
@@ -130,160 +143,225 @@ fun RadarMessageCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("radar_msg_${folio.signalId}"),
-        color = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
         border = BorderStroke(
-            width = if (isSelected || lifecycle.stage != SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS) 1.15.dp else 0.85.dp,
+            width = if (isSelected) 1.5.dp else 1.dp,
             color = borderColor
-        )
+        ),
+        shadowElevation = 2.dp
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(avatarBg),
-                contentAlignment = Alignment.Center
+            // Top Row: Emblem + Asset Name + Solid ALZA/BAJA Badge + Mini Trend Curve (matching Shield visual guide)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = dirIcon,
-                    contentDescription = dirLabel,
-                    tint = avatarFg,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(avatarBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = dirIcon,
+                        contentDescription = dirShortLabel,
+                        tint = avatarFg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = displayTitle,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = timeLabel,
+                        text = "${com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)} · $timeLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 6.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Prominent ALZA/BAJA + Live Entry / Stamped Effectiveness Status row
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Column(
+                    horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    SemanticPill(
-                        text = dirLabel,
-                        containerColor = avatarBg,
-                        contentColor = avatarFg
-                    )
-                    SemanticPill(
-                        text = lifecycle.statusBadge,
-                        containerColor = stageBg,
-                        contentColor = stageFg
+                    Surface(
+                        color = solidBadgeBg,
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = dirShortLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                    // Clean Mini-Trend Sparkline matching the Shield Mockup
+                    MiniSignalSparkline(
+                        closes = miniCloses,
+                        lineColor = solidBadgeBg,
+                        isUpBias = folio.direction != SignalDirection.SHORT
                     )
                 }
+            }
 
-                // Explicit RAPIDA vs LARGO PLAZO classification badge
+            // Status + Dual Evaluation (Rápida 30m + Largo 16h) Pills
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                SemanticPill(
+                    text = lifecycle.statusBadge,
+                    containerColor = stageBg,
+                    contentColor = stageFg
+                )
                 SemanticPill(
                     text = lifecycle.categoryBadge,
                     containerColor = catBg,
                     contentColor = catFg
                 )
-
-                Text(
-                    text = com.example.domain.StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId),
-                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = when (lifecycle.stage) {
-                        SignalLifecycleStage.CERRADA_GANADORA,
-                        SignalLifecycleStage.CERRADA_PERDEDORA,
-                        SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> lifecycle.statusExplanation
-                        SignalLifecycleStage.ACTIVA_ENTRAR -> simpleExplain.whatHappened
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    SemanticPill(
-                        text = if (viable.meetsNotificationThreshold) "AVISO ≥80% ✓" else "${viable.scorePct}% · $passedChecks/3",
-                        containerColor = if (viable.meetsNotificationThreshold) EmeraldContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = if (viable.meetsNotificationThreshold) EmeraldOnContainer else MaterialTheme.colorScheme.onSurface
-                    )
-                    if (viable.meetsNotificationThreshold) {
+                lifecycle.rapid30mBadge?.let { rb ->
+                    if (!lifecycle.statusBadge.contains("RÁPIDA", ignoreCase = true)) {
                         SemanticPill(
-                            text = "${viable.scorePct}% · $passedChecks/3",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
+                            text = rb,
+                            containerColor = if (rb.contains("Ganada")) EmeraldContainer else CrimsonContainer,
+                            contentColor = if (rb.contains("Ganada")) EmeraldOnContainer else CrimsonOnContainer
                         )
                     }
+                }
+                lifecycle.long16hBadge?.let { lb ->
+                    if (!lifecycle.statusBadge.contains("LARGO", ignoreCase = true) && !lifecycle.statusBadge.contains("Seguimiento", ignoreCase = true)) {
+                        SemanticPill(
+                            text = lb,
+                            containerColor = when {
+                                lb.contains("Ganada") -> EmeraldContainer
+                                lb.contains("Perdida") -> CrimsonContainer
+                                else -> AmberContainer
+                            },
+                            contentColor = when {
+                                lb.contains("Ganada") -> EmeraldOnContainer
+                                lb.contains("Perdida") -> CrimsonOnContainer
+                                else -> AmberOnContainer
+                            }
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = when (lifecycle.stage) {
+                    SignalLifecycleStage.CERRADA_GANADORA,
+                    SignalLifecycleStage.CERRADA_PERDEDORA,
+                    SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS -> lifecycle.statusExplanation
+                    SignalLifecycleStage.ACTIVA_ENTRAR -> simpleExplain.whatHappened
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            // Compact footer KPIs + open arrow
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SemanticPill(
+                        text = if (viable.meetsNotificationThreshold) "AVISO ≥80% · ${viable.scorePct}%" else "${viable.scorePct}% · $passedChecks/3",
+                        containerColor = if (viable.meetsNotificationThreshold) EmeraldContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentColor = if (viable.meetsNotificationThreshold) EmeraldOnContainer else MaterialTheme.colorScheme.onSurface
+                    )
                     SemanticPill(
                         text = "Est. $${"%.0f".format(Locale.US, viable.estimatedCostUsd)} · R:R ${"%.1f".format(Locale.US, viable.rrEstimate)}",
-                        containerColor = if (viable.withinBudget) EmeraldContainer.copy(alpha = 0.65f) else AmberContainer.copy(alpha = 0.65f),
-                        contentColor = if (viable.withinBudget) EmeraldOnContainer else AmberOnContainer
+                        containerColor = if (viable.withinBudget) CyanContainer else AmberContainer,
+                        contentColor = if (viable.withinBudget) CyanOnContainer else AmberOnContainer
                     )
                     if (verifiedRecord != null && verifiedRecord.peakUtilityUsd > 0.0) {
                         SemanticPill(
                             text = "Pico +$${"%.2f".format(Locale.US, verifiedRecord.peakUtilityUsd)}",
-                            containerColor = EmeraldContainer.copy(alpha = 0.55f),
+                            containerColor = EmeraldContainer,
                             contentColor = EmeraldOnContainer
                         )
                     }
-                    simpleExplain.indicatorsUsed.firstOrNull()?.let { primaryInd ->
-                        SemanticPill(
-                            text = primaryInd,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
                 }
-
-                Text(
-                    text = "✨ Toca para proyección +30m, explicación y consulta IA →",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = "Abrir ficha",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-
-            Icon(
-                imageVector = Icons.Filled.ChevronRight,
-                contentDescription = "Abrir ficha",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
         }
+    }
+}
+
+@Composable
+private fun MiniSignalSparkline(
+    closes: List<Double>,
+    lineColor: Color,
+    isUpBias: Boolean
+) {
+    val pts = if (closes.size >= 3) closes else if (isUpBias) {
+        listOf(1.0, 1.04, 1.02, 1.07, 1.06, 1.12, 1.16)
+    } else {
+        listOf(1.16, 1.11, 1.13, 1.08, 1.09, 1.03, 1.0)
+    }
+    Canvas(modifier = Modifier.width(68.dp).height(24.dp)) {
+        val minV = pts.minOrNull() ?: 0.0
+        val maxV = pts.maxOrNull() ?: 1.0
+        val span = (maxV - minV).coerceAtLeast(1e-6)
+        val pad = 3f
+        val usableH = (size.height - pad * 2f).coerceAtLeast(1f)
+        val linePath = Path()
+        val fillPath = Path()
+        pts.forEachIndexed { idx, v ->
+            val x = (idx.toFloat() / (pts.size - 1).coerceAtLeast(1)) * size.width
+            val y = pad + (1f - ((v - minV) / span).toFloat()) * usableH
+            if (idx == 0) {
+                linePath.moveTo(x, y)
+                fillPath.moveTo(x, size.height)
+                fillPath.lineTo(x, y)
+            } else {
+                linePath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(size.width, size.height)
+        fillPath.close()
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(listOf(lineColor.copy(alpha = 0.22f), Color.Transparent))
+        )
+        drawPath(
+            path = linePath,
+            color = lineColor,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        val lastY = pad + (1f - ((pts.last() - minV) / span).toFloat()) * usableH
+        drawCircle(color = lineColor, radius = 2.5.dp.toPx(), center = Offset(size.width - 2f, lastY))
     }
 }
 
@@ -300,4 +378,4 @@ private fun formatShortCot(folio: SignalFolio): String {
     return folio.cotDisplayTime.substringAfter(" ").ifBlank { folio.cotDisplayTime }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+private data class Quint<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)

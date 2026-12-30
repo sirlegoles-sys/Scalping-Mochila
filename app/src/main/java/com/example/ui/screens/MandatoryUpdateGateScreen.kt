@@ -35,19 +35,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.network.AppUpdateStatus
+import com.example.ui.theme.CeruleanPrimary
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.IceWhiteBg
+import com.example.ui.theme.PureWhiteCard
+import com.example.ui.theme.SoftIceElevated
+import com.example.ui.theme.SubtleSlateBorder
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 
 /**
  * Mandatory Full-Screen Blocking Update Gate shown when the app is launched from closed
- * and a newer release is already published. Does NOT allow bypassing or entering the app
- * until the update is installed.
+ * and a newer release is already published. Styled in official Shield Daylight palette.
  */
 @Composable
 fun MandatoryUpdateGateScreen(
@@ -65,11 +75,7 @@ fun MandatoryUpdateGateScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF090E1C), Color(0xFF101C36), Color(0xFF080C17))
-                )
-            )
+            .background(IceWhiteBg)
             .safeDrawingPadding()
             .testTag("mandatory_update_gate_screen"),
         contentAlignment = Alignment.Center
@@ -80,40 +86,33 @@ fun MandatoryUpdateGateScreen(
                 .widthIn(max = 480.dp)
                 .padding(20.dp),
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF131D33),
-            border = BorderStroke(1.2.dp, Color(0xFF10B981).copy(alpha = 0.55f))
+            color = PureWhiteCard,
+            shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, SubtleSlateBorder)
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF10B981).copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = "Actualización obligatoria",
-                        tint = Color(0xFF34D399),
-                        modifier = Modifier.size(38.dp)
-                    )
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.ic_lion_shield_logo),
+                    contentDescription = "Escudo Scalping Mochila",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(84.dp)
+                )
 
                 Text(
                     text = "Actualización obligatoria disponible",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
                     text = "Tu versión actual es v${status.currentVersionName} y ya existe la nueva versión ${status.latestTag ?: "reciente"}. Para continuar usando Scalping Mochila debes actualizar primero.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFCBD5E1),
+                    color = TextSecondary,
                     textAlign = TextAlign.Center
                 )
 
@@ -128,13 +127,13 @@ fun MandatoryUpdateGateScreen(
                                 .fillMaxWidth()
                                 .height(8.dp)
                                 .clip(RoundedCornerShape(4.dp)),
-                            color = Color(0xFF10B981),
-                            trackColor = Color(0xFF1E293B)
+                            color = EmeraldPrimary,
+                            trackColor = SoftIceElevated
                         )
                         Text(
                             text = "Descargando actualización: ${downloadProgressPct ?: 0}%",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF6EE7B7),
+                            color = EmeraldPrimary,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center
                         )
@@ -145,13 +144,13 @@ fun MandatoryUpdateGateScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFF0B1325),
-                        border = BorderStroke(1.dp, Color(0xFF334155))
+                        color = SoftIceElevated,
+                        border = BorderStroke(1.dp, SubtleSlateBorder)
                     ) {
                         Text(
                             text = actionMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFE2E8F0),
+                            color = TextPrimary,
                             modifier = Modifier.padding(12.dp),
                             textAlign = TextAlign.Center
                         )
@@ -167,14 +166,14 @@ fun MandatoryUpdateGateScreen(
                         .testTag("btn_mandatory_update_install"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF10B981),
-                        contentColor = Color(0xFF031F16)
+                        containerColor = CeruleanPrimary,
+                        contentColor = Color.White
                     )
                 ) {
                     if (isDownloading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
-                            color = Color(0xFF031F16),
+                            color = Color.White,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(Modifier.width(10.dp))
@@ -194,16 +193,16 @@ fun MandatoryUpdateGateScreen(
                         .height(48.dp)
                         .testTag("btn_mandatory_update_recheck"),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFF475569))
+                    border = BorderStroke(1.dp, SubtleSlateBorder)
                 ) {
                     if (isRechecking) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CeruleanPrimary)
                         Spacer(Modifier.width(8.dp))
                     } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color(0xFFCBD5E1), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("Comprobar de nuevo", color = Color(0xFFCBD5E1))
+                    Text("Comprobar de nuevo", color = TextPrimary)
                 }
 
                 OutlinedButton(
@@ -214,11 +213,11 @@ fun MandatoryUpdateGateScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFF334155))
+                    border = BorderStroke(1.dp, SubtleSlateBorder)
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Abrir página de descargas", color = Color(0xFF94A3B8))
+                    Text("Abrir página de descargas", color = TextSecondary)
                 }
             }
         }

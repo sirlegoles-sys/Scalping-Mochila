@@ -19,11 +19,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -62,18 +64,20 @@ import com.example.ui.theme.EmeraldOnContainer
 
 private enum class NewsMarketFilter(val label: String) {
     TODOS("Todos"),
+    HOY("Hoy"),
+    MANANA("Mañana / Agenda"),
+    TASAS("Tasas y Macro"),
     PAIS("Mi País"),
     ACCIONES("Acciones CFD"),
     CRIPTO("Cripto"),
-    DIVISAS("Divisas"),
-    MACRO("Macro Global")
+    DIVISAS("Divisas")
 }
 
 /**
- * Dedicated "Noticias y Tendencias" screen (100% Spanish, adapts to user's selected country):
- * - Weekly & Next-Week Outlook Card (Alza / Baja / Alta Volatilidad / Mercado Tranquilo)
- * - Prioritizes news & instruments relevant to the user's selected country (Proyecto País)
- * - Real-time Asset Event Bulletins + 1-tap jump to interactive live chart.
+ * Real-Time Macro & Financial News Impact Screen (100% Spanish):
+ * - Separates WHAT HAPPENED TODAY vs WHAT COMES TOMORROW (Agenda Económica).
+ * - Explains in plain Spanish WHAT each event means (interest rates, FED, BanRep, CPI, Wall Street, Crypto),
+ *   WHY it drives volatility, and shows clickable chips for EVERY affected stock, currency, gold, or crypto.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,7 +89,7 @@ fun NoticiasTendenciasScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf(NewsMarketFilter.TODOS) }
-    var viewTab by remember { mutableStateOf(0) } // 0 = Noticias dedicadas, 1 = Eventos en vivo por activo
+    var viewTab by remember { mutableStateOf(0) } // 0 = Motor de noticias HOY/MAÑANA, 1 = Qué hizo cada activo
     val countryProfile = remember(state.countryCode) { CountryProjectEngine.profileFor(state.countryCode) }
 
     val report = remember(state.macroSnapshot, state.liveM5BySymbol) {
@@ -95,27 +99,45 @@ fun NoticiasTendenciasScreen(
         )
     }
 
+    val (todayItems, tomorrowItems) = remember(state.macroSnapshot) {
+        MarketNewsTrendEngine.todayAndTomorrowDrivers(state.macroSnapshot)
+    }
+
     fun matchesSelectedCountry(item: DedicatedInstrumentNewsItem): Boolean {
-        val hay = "${item.title} ${item.plainImpactNote} ${item.impactedSymbol.orEmpty()} ${item.marketGroup}".lowercase()
+        val hay = "${item.title} ${item.whatItMeansEs} ${item.plainImpactNote} ${item.affectedSymbols.joinToString(" ")} ${item.marketGroup}".lowercase()
         val kwMatch = countryProfile.newsKeywords.any { kw -> hay.contains(kw.lowercase()) }
-        val symMatch = item.impactedSymbol != null && countryProfile.trackedSymbols.any {
-            it.equals(item.impactedSymbol, ignoreCase = true)
+        val symMatch = item.affectedSymbols.any { sym ->
+            countryProfile.trackedSymbols.any { it.equals(sym, ignoreCase = true) } ||
+                sym.equals(countryProfile.fxPair, ignoreCase = true)
         }
         return kwMatch || symMatch || (countryProfile.code == "CO" && item.marketGroup == "Colombia / LatAm")
     }
 
     val prioritizedNews = remember(report.dedicatedNews, countryProfile.code) {
-        report.dedicatedNews.sortedByDescending { matchesSelectedCountry(it) }
+        report.dedicatedNews.sortedWith(
+            compareBy<DedicatedInstrumentNewsItem> {
+                when (it.horizonTag) {
+                    "HOY" -> 0
+                    "MAÑANA / AGENDA" -> 1
+                    else -> 2
+                }
+            }.thenByDescending { it.marketGroup == "Macro / Tasas" }
+                .thenByDescending { matchesSelectedCountry(it) }
+        )
     }
 
     val filteredNews = remember(prioritizedNews, selectedFilter, countryProfile.code) {
         when (selectedFilter) {
             NewsMarketFilter.TODOS -> prioritizedNews
+            NewsMarketFilter.HOY -> prioritizedNews.filter { it.horizonTag == "HOY" }
+            NewsMarketFilter.MANANA -> prioritizedNews.filter { it.horizonTag == "MAÑANA / AGENDA" }
+            NewsMarketFilter.TASAS -> prioritizedNews.filter {
+                it.marketGroup == "Macro / Tasas" || it.marketGroup == "Macro Global"
+            }
             NewsMarketFilter.PAIS -> prioritizedNews.filter(::matchesSelectedCountry)
             NewsMarketFilter.ACCIONES -> prioritizedNews.filter { it.marketGroup == "Acciones CFD" }
             NewsMarketFilter.CRIPTO -> prioritizedNews.filter { it.marketGroup == "Cripto" }
             NewsMarketFilter.DIVISAS -> prioritizedNews.filter { it.marketGroup == "Divisas" }
-            NewsMarketFilter.MACRO -> prioritizedNews.filter { it.marketGroup == "Macro Global" }
         }
     }
 
@@ -125,7 +147,7 @@ fun NoticiasTendenciasScreen(
                 b.symbol.equals(countryProfile.fxPair, ignoreCase = true)
         }
         when (selectedFilter) {
-            NewsMarketFilter.TODOS -> prioritized
+            NewsMarketFilter.TODOS, NewsMarketFilter.HOY, NewsMarketFilter.MANANA, NewsMarketFilter.TASAS -> prioritized
             NewsMarketFilter.PAIS -> prioritized.filter { b ->
                 countryProfile.trackedSymbols.any { it.equals(b.symbol, ignoreCase = true) } ||
                     b.symbol.equals(countryProfile.fxPair, ignoreCase = true) ||
@@ -134,7 +156,6 @@ fun NoticiasTendenciasScreen(
             NewsMarketFilter.ACCIONES -> prioritized.filter { it.marketGroup == "Acciones CFD" }
             NewsMarketFilter.CRIPTO -> prioritized.filter { it.marketGroup == "Cripto" }
             NewsMarketFilter.DIVISAS -> prioritized.filter { it.marketGroup == "Divisas" }
-            NewsMarketFilter.MACRO -> prioritized
         }
     }
 
@@ -169,11 +190,11 @@ fun NoticiasTendenciasScreen(
                     }
                     Column {
                         Text(
-                            text = "Noticias y Tendencias",
+                            text = "Motor de Noticias en Vivo",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Solo noticias útiles y vigentes · filtro anti-ruido activo",
+                            text = "Qué pasó HOY · Qué viene MAÑANA · Qué activos toca",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -200,7 +221,7 @@ fun NoticiasTendenciasScreen(
             }
         }
 
-        // Weekly / Next-Week Outlook Hero Card
+        // HOY & MAÑANA Macro Briefing Hero Card
         item {
             val (bg, fg) = biasColors(report.overallBias)
             Surface(
@@ -232,7 +253,7 @@ fun NoticiasTendenciasScreen(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "Panorama semanal y próxima semana",
+                                text = "Resumen HOY y Agenda de MAÑANA",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = fg
                             )
@@ -255,6 +276,54 @@ fun NoticiasTendenciasScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+
+                    // Today vs Tomorrow quick briefing chips
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SemanticPill(
+                            text = "HOY: ${todayItems.size} catalizadores",
+                            containerColor = CrimsonContainer.copy(alpha = 0.85f),
+                            contentColor = CrimsonOnContainer
+                        )
+                        SemanticPill(
+                            text = "MAÑANA / AGENDA: ${tomorrowItems.size} eventos",
+                            containerColor = CyanContainer.copy(alpha = 0.85f),
+                            contentColor = CyanOnContainer
+                        )
+                        SemanticPill(
+                            text = "Total activos: ${report.dedicatedNews.size}",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    val topToday = todayItems.firstOrNull() ?: report.dedicatedNews.firstOrNull()
+                    if (topToday != null && topToday.whatItMeansEs.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, fg.copy(alpha = 0.28f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Foco principal (${topToday.horizonTag}): ${topToday.title}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Qué implica: ${topToday.whatItMeansEs}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
 
                     HorizontalDivider(color = fg.copy(alpha = 0.2f))
 
@@ -292,7 +361,7 @@ fun NoticiasTendenciasScreen(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "Prioridad país: ${countryProfile.flag} ${countryProfile.nameEs} · Última lectura: $lastUpdatedCot",
+                            text = "Prioridad país: ${countryProfile.flag} ${countryProfile.nameEs} · Lectura en vivo: $lastUpdatedCot",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -301,7 +370,7 @@ fun NoticiasTendenciasScreen(
             }
         }
 
-        // View Switcher (Noticias dedicadas vs Boletín en vivo por instrumento)
+        // View Switcher (Motor de Noticias vs Qué hizo cada activo)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -310,7 +379,7 @@ fun NoticiasTendenciasScreen(
                 FilterChip(
                     selected = viewTab == 0,
                     onClick = { viewTab = 0 },
-                    label = { Text("Noticias por mercado (${report.dedicatedNews.size})") },
+                    label = { Text("Noticias e impacto (${report.dedicatedNews.size})") },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("tab_noticias_feed")
@@ -318,7 +387,7 @@ fun NoticiasTendenciasScreen(
                 FilterChip(
                     selected = viewTab == 1,
                     onClick = { viewTab = 1 },
-                    label = { Text("Qué hizo cada activo (${report.liveAssetBulletins.size})") },
+                    label = { Text("Pulso por activo (${report.liveAssetBulletins.size})") },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("tab_noticias_activos")
@@ -326,19 +395,21 @@ fun NoticiasTendenciasScreen(
             }
         }
 
-        // Market filter row
+        // Market / Time Horizon filter row
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(NewsMarketFilter.entries) { filter ->
-                    val chipText = if (filter == NewsMarketFilter.PAIS) {
-                        "${countryProfile.flag} ${countryProfile.nameEs}"
-                    } else {
-                        filter.label
+                    val chipText = when (filter) {
+                        NewsMarketFilter.PAIS -> "${countryProfile.flag} ${countryProfile.nameEs}"
+                        NewsMarketFilter.HOY -> "Hoy (${todayItems.size})"
+                        NewsMarketFilter.MANANA -> "Mañana (${tomorrowItems.size})"
+                        else -> filter.label
                     }
                     FilterChip(
                         selected = selectedFilter == filter,
                         onClick = { selectedFilter = filter },
-                        label = { Text(chipText) }
+                        label = { Text(chipText) },
+                        modifier = Modifier.testTag("news_filter_${filter.name.lowercase()}")
                     )
                 }
             }
@@ -357,12 +428,12 @@ fun NoticiasTendenciasScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Sin noticias que aporten soporte técnico aquí",
+                                text = "Sin noticias en este filtro en este corte",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
                                 text = state.macroSnapshot?.note?.takeIf { it.isNotBlank() }
-                                    ?: "El motor de limpieza descartó noticias viejas o sin impacto real en el precio. Si aparecen catalizadores de valor, se mostrarán aquí (máx. 2 por activo).",
+                                    ?: "Pulsa el botón de actualizar arriba para consultar los feeds de hoy (tasas de interés, FED, BanRep, IPC, acciones y cripto).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -412,6 +483,12 @@ private fun DedicatedNewsCard(
     onOpenAsset: (String) -> Unit
 ) {
     val (bg, fg) = biasColors(item.expectedBias)
+    val (horizonBg, horizonFg) = when (item.horizonTag) {
+        "HOY" -> CrimsonContainer to CrimsonOnContainer
+        "MAÑANA / AGENDA" -> CyanContainer to CyanOnContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -434,9 +511,9 @@ private fun DedicatedNewsCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SemanticPill(
-                    text = item.impactedInstrumentName,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    text = item.horizonTag,
+                    containerColor = horizonBg,
+                    contentColor = horizonFg
                 )
                 SemanticPill(
                     text = item.expectedBias.label,
@@ -445,8 +522,8 @@ private fun DedicatedNewsCard(
                 )
                 SemanticPill(
                     text = item.marketGroup,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
 
@@ -469,11 +546,100 @@ private fun DedicatedNewsCard(
                 )
             }
 
-            Text(
-                text = item.plainImpactNote,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            // Plain-Spanish explanation of WHAT IT MEANS
+            if (item.whatItMeansEs.isNotBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "¿Qué significa esta noticia?",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = item.whatItMeansEs,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // Explicit Volatility Impact Box
+            if (item.volatilityImpactEs.isNotBlank()) {
+                Surface(
+                    color = AmberContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = null,
+                            tint = AmberOnContainer,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(15.dp)
+                        )
+                        Text(
+                            text = item.volatilityImpactEs,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = AmberOnContainer
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = item.plainImpactNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Exact list of affected instruments (clickable chips -> jump to live curve)
+            if (item.affectedSymbols.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Activos e instrumentos que toca (toca para abrir curva):",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        item.affectedSymbols.forEach { sym ->
+                            AssistChip(
+                                onClick = { onOpenAsset(sym) },
+                                label = {
+                                    Text(
+                                        text = sym,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ShowChart,
+                                        contentDescription = "Ver curva de $sym",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

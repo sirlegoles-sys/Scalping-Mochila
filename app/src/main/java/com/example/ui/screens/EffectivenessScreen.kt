@@ -122,7 +122,7 @@ fun EffectivenessScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Meta mín. ≥ $0.50 USD (50¢) · Rápidas 30–45m · Largo plazo 8–12h",
+                            text = "Rápidas a 30 min · Largo plazo y seguimiento a 16 h · Meta ≥ $0.50 neto",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -138,7 +138,7 @@ fun EffectivenessScreen(
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(18.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
@@ -155,9 +155,14 @@ fun EffectivenessScreen(
                 SummaryBoardHeroCard(
                     summary = board.global,
                     accent = CyanLab,
-                    containerBg = CyanContainer.copy(alpha = 0.55f),
+                    containerBg = CyanContainer.copy(alpha = 0.65f),
                     onBestClick = { sym -> onOpenAsset(sym) }
                 )
+            }
+
+            // 1B. Dual-Horizon Evaluation Card: Rápidas (30 min) vs Largo Plazo (16h) + Seguimiento Rápida → Largo (16h)
+            item {
+                DualHorizonEffectivenessCard(summary = board.global)
             }
 
             // 2. Side-by-Side Divisas vs Cripto Summary Cards
@@ -175,7 +180,7 @@ fun EffectivenessScreen(
                     CompactCategoryCard(
                         title = "General Cripto",
                         summary = board.crypto,
-                        accent = PastelLavender,
+                        accent = CyanLab,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -199,7 +204,7 @@ fun EffectivenessScreen(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Text(
-                        text = "Toca cualquier divisa o cripto para revisar todas sus viabilidades y si lograron ≥ $0.50 USD.",
+                        text = "Toca cualquier divisa o cripto para revisar Ganada/Perdida Rápida (30m) y Ganada/Perdida Largo (16h).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -225,6 +230,115 @@ fun EffectivenessScreen(
                     },
                     onOpenAsset = { onOpenAsset(row.symbol) },
                     onOpenFolio = onOpenFolio
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DualHorizonEffectivenessCard(
+    summary: CategoryEffectivenessSummary
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dual_horizon_effectiveness_card"),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Evaluación separada: Rápidas (30m) vs Largo Plazo (16h)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Rápidas 30 min
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, CyanLab.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "⚡ Rápidas (30 min)",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = CyanOnContainer
+                        )
+                        Text(
+                            text = "${"%.0f".format(Locale.US, summary.rapidHitRatePct)}% acierto",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (summary.rapidHitRatePct >= 50.0) EmeraldPrimary else CrimsonBlocked
+                        )
+                        Text(
+                            text = "Ganada Rápida: ${summary.rapidWinsCount}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = EmeraldOnContainer
+                        )
+                        Text(
+                            text = "Perdida Rápida: ${summary.rapidLossesCount}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = CrimsonOnContainer
+                        )
+                    }
+                }
+                // Largo Plazo 16 horas
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "🏔️ Largo Plazo (16 h)",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = EmeraldOnContainer
+                        )
+                        Text(
+                            text = "${"%.0f".format(Locale.US, summary.longHitRatePct)}% acierto",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (summary.longHitRatePct >= 50.0) EmeraldPrimary else CrimsonBlocked
+                        )
+                        Text(
+                            text = "Ganada Largo: ${summary.longWinsCount}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = EmeraldOnContainer
+                        )
+                        Text(
+                            text = "Perdida Largo: ${summary.longLossesCount}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = CrimsonOnContainer
+                        )
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = AmberContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = "🔄 Seguimiento Rápida → Largo (16h): ${summary.rapidToLongFollowUpCount} señales · Ganada Largo: ${summary.rapidToLongWinsCount} · Perdida Largo: ${summary.rapidToLongLossesCount} · En curso 16h: ${summary.longFollowUpPendingCount}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = AmberOnContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
         }
@@ -348,40 +462,86 @@ private fun WeightedEffectivenessBarChart(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "Gráfica ponderada de efectividad (%)",
+                text = "Curva comparativa de efectividad (%)",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
             )
-            val barsData = buildList {
-                add(Triple("Total Global", globalPct, CyanLab))
-                add(Triple("Divisas FX", fxPct, EmeraldPrimary))
+            val points = buildList {
+                add(Triple("Global", globalPct, CyanLab))
+                add(Triple("Divisas", fxPct, EmeraldPrimary))
                 add(Triple("Cripto", cryptoPct, PastelLavender))
-                topAssets.take(3).forEach { a ->
+                topAssets.take(4).forEach { a ->
                     add(Triple(a.symbol, a.hitRatePct, if (a.hitRatePct >= 60.0) EmeraldPrimary else AmberOnContainer))
                 }
             }
-            barsData.forEach { (label, pct, color) ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
-                        Text("${"%.0f".format(Locale.US, pct)}%", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = color)
+            val gridC = MaterialTheme.colorScheme.outlineVariant
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(135.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val padY = 14f
+                val usableH = (h - padY * 2f).coerceAtLeast(1f)
+                fun mapY(pct: Double) = padY + (1f - (pct / 100.0).toFloat().coerceIn(0f, 1f)) * usableH
+
+                drawLine(gridC.copy(alpha = 0.5f), Offset(0f, mapY(50.0)), Offset(w, mapY(50.0)), 1.2f)
+                drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
+
+                val stepX = if (points.size > 1) w / (points.size - 1) else w / 2f
+                val path = androidx.compose.ui.graphics.Path()
+                val fill = androidx.compose.ui.graphics.Path()
+                points.forEachIndexed { idx, (_, pct, _) ->
+                    val x = if (points.size == 1) w / 2f else idx * stepX
+                    val y = mapY(pct)
+                    if (idx == 0) {
+                        path.moveTo(x, y)
+                        fill.moveTo(x, h - padY)
+                        fill.lineTo(x, y)
+                    } else {
+                        path.lineTo(x, y)
+                        fill.lineTo(x, y)
                     }
-                    Canvas(modifier = Modifier.fillMaxWidth().height(10.dp)) {
-                        drawRoundRect(
-                            color = Color(0xFFE2E8F0),
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = CornerRadius(12f, 12f)
+                }
+                if (points.size > 1) {
+                    fill.lineTo((points.size - 1) * stepX, h - padY)
+                    fill.close()
+                    drawPath(
+                        fill,
+                        androidx.compose.ui.graphics.Brush.verticalGradient(listOf(CyanLab.copy(alpha = 0.25f), Color.Transparent))
+                    )
+                    drawPath(
+                        path,
+                        CyanLab,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 3.2f,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round
                         )
-                        val fillW = (size.width * (pct / 100.0).toFloat().coerceIn(0f, 1f))
-                        if (fillW > 0f) {
-                            drawRoundRect(
-                                color = color,
-                                topLeft = Offset.Zero,
-                                size = Size(fillW, size.height),
-                                cornerRadius = CornerRadius(12f, 12f)
+                    )
+                }
+                points.forEachIndexed { idx, (_, pct, color) ->
+                    val x = if (points.size == 1) w / 2f else idx * stepX
+                    drawCircle(color, radius = 5.5f, center = Offset(x, mapY(pct)))
+                }
+            }
+
+            // Compact structured table beneath curve
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    points.forEach { (label, pct, color) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                text = "${"%.0f".format(Locale.US, pct)}% acierto",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = color
                             )
                         }
                     }
@@ -432,7 +592,7 @@ private fun AssetEffectivenessCard(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Text(
-                        text = "${row.hitsCount} cumplidas (≥$0.50) · ${row.failsCount} fallidas · ${row.pendingCount} en curso · pico prom. +$${"%.2f".format(Locale.US, row.avgPeakUtilityUsd)}",
+                        text = "⚡ Rápidas 30m: ${row.rapidWinsCount}G/${row.rapidLossesCount}P · 🏔️ Largo 16h: ${row.longWinsCount}G/${row.longLossesCount}P · Pico prom. +$${"%.2f".format(Locale.US, row.avgPeakUtilityUsd)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -493,7 +653,15 @@ private fun AssetEffectivenessCard(
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                         modifier = Modifier.weight(1f)
                                     )
-                                    SemanticPill(rec.verdict.label, vBg, vFg)
+                                    SemanticPill(
+                                        text = when {
+                                            rec.isLongTermSignal -> rec.long16hVerdict.shortLabel
+                                            rec.isRapidToLongFollowUp -> "${rec.rapid30mVerdict.shortLabel} → ${rec.long16hVerdict.shortLabel}"
+                                            else -> rec.rapid30mVerdict.shortLabel
+                                        },
+                                        containerColor = vBg,
+                                        contentColor = vFg
+                                    )
                                 }
                                 Text(
                                     text = "${rec.strategyName} · ${rec.horizonTypeLabel}",
