@@ -28,7 +28,8 @@ data class DedicatedInstrumentNewsItem(
     val volatilityImpactEs: String = "",
     val publishedEpochMs: Long = 0L,
     val timeShortCot: String = "", // e.g. "11:00"
-    val dayBucketLabel: String = "Hoy" // "Hoy" | "Ayer" | "Esta semana"
+    val dayBucketLabel: String = "Hoy", // "Hoy" | "Ayer" | "Esta semana"
+    val sourceLink: String = ""
 )
 
 data class LiveAssetEventBulletin(
@@ -304,7 +305,8 @@ object MarketNewsTrendEngine {
             volatilityImpactEs = h.volatilityDriverNoteEs,
             publishedEpochMs = h.publishedEpochMs,
             timeShortCot = timeShortCot,
-            dayBucketLabel = dayBucketLabel
+            dayBucketLabel = dayBucketLabel,
+            sourceLink = h.link
         )
     }
 

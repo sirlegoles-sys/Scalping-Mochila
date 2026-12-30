@@ -185,14 +185,15 @@ fun VolatilidadScreen(
     }
     if (expandMonthlyTopChart) {
         ExpandableVisualDialog(
-            title = "Activos Más Volátiles (${rollingWindow.label})",
-            subtitle = "Solo gráfica interactiva · Rango % vs % Acierto · ${assetFilter.label}",
+            title = "Curva Individual · Activos Más Volátiles (${rollingWindow.label})",
+            subtitle = "Escoge un activo arriba para inspeccionar su oscilación real · ${assetFilter.label}",
             enableInternalZoom = false,
             onDismiss = { expandMonthlyTopChart = false }
         ) {
             MostVolatileCurveOnly(
                 rows = mostVolatileMonth,
-                chartHeightDp = 320
+                liveM5BySymbol = state.liveM5BySymbol,
+                chartHeightDp = 310
             )
         }
     }
@@ -275,6 +276,61 @@ fun VolatilidadScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Mandatory User Clarification Card: Volatility ≠ General Trend
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("card_volatility_vs_trend_notice"),
+                    color = AmberContainer.copy(alpha = 0.42f),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = "Aclaración de volatilidad",
+                                tint = AmberOnContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Aclaración: Volatilidad no es lo mismo que Tendencia",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = AmberOnContainer
+                            )
+                        }
+                        Text(
+                            text = "En este aplicativo, la volatilidad identifica momentos puntuales de fuerte oscilación o impulso donde se puede aprovechar un movimiento del momento. En cambio, una tendencia (en Noticias y Tendencias) es la dirección general del día para ese instrumento: así tenga rebotes o impulsos temporales en contra, su recorrido general demuestra que el día va a la baja o al alza.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = onOpenNews,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_open_trends_from_volatility_notice")
+                            ) {
+                                Text(
+                                    text = "Ir a Noticias y Tendencias →",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Strict Asset Class Selector: Todos | Divisas | Acciones | Cripto
             item {
                 FlowRow(
@@ -293,53 +349,18 @@ fun VolatilidadScreen(
                 }
             }
 
-            // Universal Open-Catalog Search Bar (100% open database)
+            // Universal Open-Catalog Search Bar (150+ instruments with symbol + name + category suggestions)
             item {
-                val volOpenMatches = remember(volSearchQuery) {
-                    val q = volSearchQuery.trim().uppercase()
-                    if (q.isBlank()) {
-                        emptyList()
-                    } else {
-                        val merged = linkedMapOf<String, String>()
-                        InstrumentCatalog.allInstruments().forEach { merged[it.symbol.uppercase()] = it.fullName }
-                        InvestmentPortfolioEngine.allOpenCatalogAssets().forEach {
-                            merged.putIfAbsent(it.ticker.uppercase(), it.name)
-                        }
-                        merged.entries
-                            .filter { (sym, name) -> sym.contains(q) || name.uppercase().contains(q) }
-                            .take(6)
-                            .map { it.key to it.value }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        value = volSearchQuery,
-                        onValueChange = { volSearchQuery = it },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        label = { Text("Buscar cualquier instrumento (ej. NVDA, BTC, USD/COP, ORO)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("input_vol_open_search")
-                    )
-                    if (volOpenMatches.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            volOpenMatches.forEach { (sym, name) ->
-                                AssistChip(
-                                    onClick = {
-                                        volSearchQuery = ""
-                                        onOpenAsset(sym)
-                                    },
-                                    label = { Text("$name ($sym)", style = MaterialTheme.typography.labelSmall) },
-                                    modifier = Modifier.testTag("chip_vol_open_$sym")
-                                )
-                            }
-                        }
-                    }
-                }
+                com.example.ui.components.UniversalInstrumentSearchBox(
+                    query = volSearchQuery,
+                    onQueryChange = { volSearchQuery = it },
+                    onSelectInstrument = { picked ->
+                        volSearchQuery = ""
+                        onOpenAsset(picked.symbol)
+                    },
+                    label = "Buscar instrumento (ej. Coca-Cola, KO, NVDA, BTC, Oro)",
+                    testTagPrefix = "vol_open_search"
+                )
             }
 
             if (mainTab == 0) {
@@ -573,6 +594,7 @@ fun VolatilidadScreen(
                 item {
                     MostVolatileMonthCard(
                         rows = mostVolatileMonth,
+                        liveM5BySymbol = state.liveM5BySymbol,
                         onExpand = { expandMonthlyTopChart = true },
                         onOpenAsset = onOpenAsset
                     )
@@ -708,46 +730,102 @@ private fun VolatilityEffectivenessCurveOnly(
         yAxisTitle = "Cantidad / Acierto",
         xAxisTitle = "Tiempo",
         chartHeightDp = chartHeightDp,
-        valueFormatter = { v -> "%.1f".format(Locale.US, v) }
+        valueFormatter = { v -> "%.1f".format(Locale.US, v) },
+        explanation = "Muestra cómo evolucionan en el tiempo las sugerencias de volatilidad: la curva verde son alertas cumplidas, la roja son fallidas y la ámbar proyecta el ritmo de acierto (÷10) para validar si el mercado responde bien a las bandas actuales."
     )
 }
 
 @Composable
 private fun MostVolatileCurveOnly(
     rows: List<MonthlyMostVolatileRow>,
+    liveM5BySymbol: Map<String, List<com.example.data.MarketBar>>,
     chartHeightDp: Int
 ) {
     if (rows.isEmpty()) return
-    val labels = rows.map { it.symbol.substringBefore("/") }
-    val series = listOf(
-        SmoothCurveSeries(
-            name = "Rango %",
-            color = CyanLab,
-            values = rows.map { it.avgRangePct },
-            fillGradient = true
-        ),
-        SmoothCurveSeries(
-            name = "% Acierto (÷10)",
-            color = EmeraldPrimary,
-            values = rows.map { row ->
-                val hitPct = if (row.totalCount > 0) row.fulfilledCount * 100.0 / row.totalCount else 0.0
-                hitPct / 10.0
+    var selectedSymbol by remember(rows) { mutableStateOf(rows.first().symbol) }
+    val activeRow = rows.firstOrNull { it.symbol == selectedSymbol } ?: rows.first()
+    val bars = liveM5BySymbol[activeRow.symbol].orEmpty().filter { it.close > 0.0 }.takeLast(36)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Per-asset chip selector — NEVER connect unrelated assets into one misleading flat line!
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(rows.size, key = { idx -> "vol_pick_${rows[idx].symbol}" }) { idx ->
+                val row = rows[idx]
+                FilterChip(
+                    selected = row.symbol == activeRow.symbol,
+                    onClick = { selectedSymbol = row.symbol },
+                    label = {
+                        Text(
+                            text = "${row.symbol.substringBefore("/")} (${"%.1f".format(Locale.US, row.avgRangePct)}%)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                )
             }
-        )
-    )
-    InteractiveSmoothCurveChart(
-        xLabels = labels,
-        seriesList = series,
-        yAxisTitle = "Rango % / Acierto",
-        xAxisTitle = "Instrumentos más volátiles",
-        chartHeightDp = chartHeightDp,
-        valueFormatter = { v -> "%.2f".format(Locale.US, v) }
-    )
+        }
+
+        if (bars.size >= 3) {
+            val baseOpen = bars.first().open.takeIf { it > 0.0 } ?: bars.first().close
+            val pctSeries = bars.map { ((it.close - baseOpen) / baseOpen) * 100.0 }
+            val highEnv = bars.map { ((it.high - baseOpen) / baseOpen) * 100.0 }
+            val lowEnv = bars.map { ((it.low - baseOpen) / baseOpen) * 100.0 }
+            val labels = bars.map { b ->
+                val cot = com.example.domain.SessionCalendar.formatCotFromUtcIso(b.closeTimeUtc)
+                val hhmm = Regex("""\d{2}:\d{2}""").find(cot)?.value
+                hhmm ?: b.closeTimeUtc.takeLast(9).take(5)
+            }
+            val hitPct = if (activeRow.totalCount > 0) activeRow.fulfilledCount * 100.0 / activeRow.totalCount else 0.0
+            InteractiveSmoothCurveChart(
+                xLabels = labels,
+                seriesList = listOf(
+                    SmoothCurveSeries(
+                        name = "${activeRow.displayName} (% vs inicio)",
+                        color = CyanLab,
+                        values = pctSeries,
+                        fillGradient = true,
+                        strokeWidthPx = 4.4f
+                    ),
+                    SmoothCurveSeries(
+                        name = "Techo vela (%)",
+                        color = EmeraldPrimary.copy(alpha = 0.72f),
+                        values = highEnv,
+                        strokeWidthPx = 2.2f
+                    ),
+                    SmoothCurveSeries(
+                        name = "Piso vela (%)",
+                        color = CrimsonBlocked.copy(alpha = 0.72f),
+                        values = lowEnv,
+                        strokeWidthPx = 2.2f
+                    )
+                ),
+                yAxisTitle = "Oscilación % de ${activeRow.symbol}",
+                xAxisTitle = "Hora (COT) · ${bars.size} velas M5",
+                chartHeightDp = chartHeightDp,
+                valueFormatter = { v -> "${if (v >= 0) "+" else ""}${"%.2f".format(Locale.US, v)}%" },
+                explanation = "Curva individual de ${activeRow.displayName} (${activeRow.symbol}): compara su variación porcentual real vela a vela junto con sus techos (verde) y pisos (rojo). Su rango promedio es ${"%.2f".format(Locale.US, activeRow.avgRangePct)}% con ${"%.0f".format(Locale.US, hitPct)}% de acierto auditado."
+            )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Cargando velas individuales de ${activeRow.displayName} (${activeRow.symbol})… Rango promedio registrado: ${"%.2f".format(Locale.US, activeRow.avgRangePct)}%. Toca el activo en la tabla inferior para hidratar su historial inmediato.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+    }
 }
 
 @Composable
 private fun MostVolatileMonthCard(
     rows: List<MonthlyMostVolatileRow>,
+    liveM5BySymbol: Map<String, List<com.example.data.MarketBar>>,
     onExpand: (() -> Unit)?,
     onOpenAsset: (String) -> Unit
 ) {
@@ -771,11 +849,11 @@ private fun MostVolatileMonthCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Curva y tabla · Activos más volátiles del mes",
+                        text = "Curva individual · Activos más volátiles",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Curva azul = Rango % · Curva verde = % Acierto · Toca un activo para ver su gráfica",
+                        text = "Escoge un activo arriba para ver su propia curva de oscilación · Toca la tabla para abrir detalle",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -799,7 +877,8 @@ private fun MostVolatileMonthCard(
             } else {
                 MostVolatileCurveOnly(
                     rows = rows,
-                    chartHeightDp = 175
+                    liveM5BySymbol = liveM5BySymbol,
+                    chartHeightDp = 180
                 )
 
                 // Clean structured comparison table (Activo | Rango % | Gan. | Perd. | %)

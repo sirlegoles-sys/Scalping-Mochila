@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.data.NotificationDedupeStore
+import com.example.data.NotificationPreferencesStore
 import com.example.data.network.LocalNotifier
 import com.example.data.network.configureAppCheck
 import com.example.ui.NotificationDeepLink
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NotificationDedupeStore.init(this)
+        NotificationPreferencesStore.init(this)
         configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),

@@ -223,6 +223,10 @@ class ScalpingRepository(
     private val cachedStockM5BySymbol = mutableMapOf<String, List<MarketBar>>()
     private val cachedStockTrends = mutableMapOf<String, IntradayTrendSnapshot>()
     private val cachedStockVolatility = mutableMapOf<String, DailyVolatilityItem>()
+    private val cachedExtendedM5BySymbol = mutableMapOf<String, List<MarketBar>>()
+    private var newsRotationBatchIndex: Int = 0
+    private var extendedCatalogCursor: Int = 0
+
     suspend fun refreshMacroSnapshotNow(): MacroRiskSnapshot = withContext(Dispatchers.IO) {
         val nowMs = System.currentTimeMillis()
         val fetched = MacroEventEngine.fetchLiveMacroSnapshot(nowMillis = nowMs)
@@ -233,27 +237,107 @@ class ScalpingRepository(
         merged
     }
 
+    /**
+     * 30-Second Global News Harvester Tick:
+     * Rotates through global regions & major financial publications (Bloomberg, Forbes, Reuters,
+     * Europe, Asia, Latam), deduplicates semantically, and dispatches:
+     * 1) Urgent high-volatility shock news (strictly deduplicated, <= 8h fresh)
+     * 2) Clock-aligned 30-minute conclusion (:00 / :30 COT) summarizing bullish/bearish/neutral impact.
+     */
+    suspend fun pollGlobalNews30sTick(alertsPaused: Boolean = false): MacroRiskSnapshot = withContext(Dispatchers.IO) {
+        val nowMs = System.currentTimeMillis()
+        val existing = lastMacroSnapshot?.headlines ?: NotificationDedupeStore.loadPersistedHeadlines(nowMs)
+        val batchIdx = newsRotationBatchIndex++
+        val fetched = MacroEventEngine.fetchRotatingGlobalBatch(
+            batchIndex = batchIdx,
+            existingHeadlines = existing,
+            nowMillis = nowMs
+        )
+        NotificationDedupeStore.saveRecentHeadlines(fetched.headlines, nowMs)
+        val merged = mergePersistedMacroHeadlines(fetched, nowMs)
+        lastMacroSnapshot = merged
+        lastMacroFetchMs = nowMs
+
+        if (!alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
+            // 1) Urgent high-volatility/panic shock headline (semantically deduplicated)
+            val urgent = merged.headlines.firstOrNull { headline ->
+                com.example.domain.SirenNotificationFormatter.isHighImpactOrPanicHeadline(headline, merged.level) &&
+                    NotificationDedupeStore.tryAcquireNewsNotification(headline, nowMs)
+            }
+            if (urgent != null) {
+                val (nTitle, nBody) = com.example.domain.SirenNotificationFormatter.formatHighImpactNewsAlert(urgent)
+                notifier.dispatchAlert(
+                    notificationId = ("news_${NotificationDedupeStore.normalizeHeadlineKey(urgent.title)}").hashCode(),
+                    title = nTitle,
+                    body = nBody,
+                    targetScreen = LocalNotifier.TARGET_NOTICIAS,
+                    newsTitle = urgent.title,
+                    category = NotificationCategory.HIGH_IMPACT_NEWS
+                )
+            }
+
+            // 2) Clock-aligned 30-minute Global Conclusion (:00 and :30 COT)
+            val c30 = merged.conclusion30m
+            if (c30 != null && c30.headlinesAnalyzed > 0 &&
+                NotificationDedupeStore.tryAcquireNews30mSummary(c30.windowKey, nowMs)
+            ) {
+                val leadTitle = merged.headlines.firstOrNull()?.title
+                notifier.dispatchAlert(
+                    notificationId = ("news30m_${c30.windowKey}").hashCode(),
+                    title = "Resumen Mundial 30m · ${c30.windowLabelCot}",
+                    body = c30.executiveSummary,
+                    targetScreen = LocalNotifier.TARGET_NOTICIAS,
+                    newsTitle = leadTitle,
+                    category = NotificationCategory.NEWS_30M_SUMMARY
+                )
+            }
+        }
+        merged
+    }
+
+    /**
+     * On-Demand 100%-Catalog History Hydration:
+     * Ensures searching or opening ANY instrument outside the default 10+10+10 packs (e.g. Coca-Cola KO,
+     * ETFs, commodities, indices) immediately fetches, stores, and returns real historical candles.
+     */
+    suspend fun hydrateSymbolHistoryOnDemand(symbol: String): Triple<List<MarketBar>, IntradayTrendSnapshot?, DailyVolatilityItem?> =
+        withContext(Dispatchers.IO) {
+            val clean = symbol.trim().uppercase()
+            val nowMs = System.currentTimeMillis()
+            val res = feedClient.fetchUniversalSymbolCandles(clean, limit = 72, nowMillis = nowMs)
+            val bars = if (res.bars.isNotEmpty()) {
+                dao.insertBarsIgnoreDuplicates(res.bars.map { it.toEntity() })
+                cachedExtendedM5BySymbol[clean] = res.bars
+                res.bars
+            } else {
+                dao.getClosedM5Asc(clean).map { it.toDomain() }.takeLast(72)
+            }
+            val trend = if (bars.size >= 4) {
+                IntradayTrendAnalyzer.analyze(
+                    symbol = clean,
+                    closedM5 = bars,
+                    closedM1 = emptyList(),
+                    liveTickerPrice = bars.lastOrNull()?.close
+                )
+            } else null
+            val vol = if (bars.size >= 6) {
+                VolatilityAnalyzer.analyzeInstrument(
+                    symbol = clean,
+                    closedM5 = bars,
+                    closedM1 = emptyList()
+                )
+            } else null
+            Triple(bars, trend, vol)
+        }
+
     private fun mergePersistedMacroHeadlines(
         liveSnap: MacroRiskSnapshot,
         nowMs: Long
     ): MacroRiskSnapshot {
         val persisted = NotificationDedupeStore.loadPersistedHeadlines(nowMs)
-        if (persisted.isEmpty()) return liveSnap
-        val combined = LinkedHashMap<String, com.example.domain.MacroHeadline>()
-        (liveSnap.headlines + persisted)
-            .sortedByDescending { it.publishedEpochMs }
-            .forEach { h ->
-                val key = NotificationDedupeStore.normalizeHeadlineKey(h.title)
-                if (key.isNotBlank() && !combined.containsKey(key)) {
-                    combined[key] = h
-                }
-            }
-        val mergedList = combined.values.take(30).toList()
-        return if (mergedList.size == liveSnap.headlines.size && mergedList.firstOrNull()?.title == liveSnap.headlines.firstOrNull()?.title) {
-            liveSnap
-        } else {
-            liveSnap.copy(headlines = mergedList)
-        }
+        val combined = MacroEventEngine.semanticallyDeduplicateHeadlines(liveSnap.headlines + persisted).take(36)
+        val conclusion = MacroEventEngine.build30MinuteGlobalConclusion(combined, nowMs)
+        return liveSnap.copy(headlines = combined, conclusion30m = conclusion)
     }
 
     suspend fun loadAllStoredM5BySymbol(): Map<String, List<MarketBar>> = withContext(Dispatchers.IO) {
@@ -1345,10 +1429,14 @@ class ScalpingRepository(
 
         val combinedFxM5 = if (liveFxM5BySymbol.isNotEmpty()) liveFxM5BySymbol else cachedFxM5BySymbol
         val combinedStockM5 = if (liveStockM5BySymbol.isNotEmpty()) liveStockM5BySymbol else cachedStockM5BySymbol
-        val allLiveM5 = HashMap<String, List<MarketBar>>(liveM5BySymbol.size + combinedFxM5.size + combinedStockM5.size).apply {
+        // 3d. Full-Catalog Rotating Background Refresh (keeps 100% of extended stocks/ETFs/commodities like KO alive!)
+        refreshExtendedCatalogBatch(policies, nowMs, trendSnapshots, volatilityItems)
+
+        val allLiveM5 = HashMap<String, List<MarketBar>>(liveM5BySymbol.size + combinedFxM5.size + combinedStockM5.size + cachedExtendedM5BySymbol.size).apply {
             putAll(liveM5BySymbol)
             putAll(combinedFxM5)
             putAll(combinedStockM5)
+            putAll(cachedExtendedM5BySymbol)
         }
         val basketDiv = StrategyDetectors.analyzeMultiAnchorDivergenceM15(
             cryptoM5BySymbol = liveM5BySymbol,
@@ -1376,66 +1464,11 @@ class ScalpingRepository(
                 .thenByDescending { it.volatilityScore }
         )
 
-        // 5. Controlled Persistent Notifications (4h Volatility cooldown, 1/day Session bells, Fresh <=8h High-Volatility News ONLY)
-        if (!alertsPaused && notifier != null && notifier.hasNotificationPermission()) {
-            // 5a. New high-volatility instrument entering Top 5 / recommended zone (normal notification, NO 🚨 siren, 4h persistent cooldown per symbol)
-            sortedVolatility
-                .filter { it.recommendedToStart && it.volatilityScore >= 68 }
-                .take(2)
-                .forEach { vol ->
-                    if (NotificationDedupeStore.tryAcquireVolatilityNotification(vol.symbol, nowMs)) {
-                        val (vTitle, vBody) = com.example.domain.SirenNotificationFormatter.formatNewHighVolatilityAlert(
-                            symbol = vol.symbol,
-                            displayName = vol.displayName,
-                            rangePct = vol.dayRangePct,
-                            patternLabel = vol.pattern.labelEs
-                        )
-                        val r = notifier.dispatchAlert(
-                            notificationId = ("vol_${vol.symbol}").hashCode(),
-                            title = vTitle,
-                            body = vBody,
-                            targetScreen = LocalNotifier.TARGET_VOLATILIDAD,
-                            targetSymbol = vol.symbol
-                        )
-                        if (r.acceptedByOs) alertsAccepted++
-                        if (r.shownInStatusBar) alertsShown++
-                    }
-                }
-
-            // 5b. Market session open/close bells (COT, persistent 1/day dedupe, normal bell without 🚨)
-            com.example.domain.SirenNotificationFormatter.detectActiveSessionBell(nowMs)?.let { bell ->
-                if (NotificationDedupeStore.tryAcquireSessionBell(bell.dedupeKey, nowMs)) {
-                    val (bTitle, bBody) = com.example.domain.SirenNotificationFormatter.formatMarketSessionBell(bell)
-                    val r = notifier.dispatchAlert(
-                        notificationId = ("bell_${bell.dedupeKey}").hashCode(),
-                        title = bTitle,
-                        body = bBody,
-                        targetScreen = LocalNotifier.TARGET_VOLATILIDAD
-                    )
-                    if (r.acceptedByOs) alertsAccepted++
-                    if (r.shownInStatusBar) alertsShown++
-                }
-            }
-
-            // 5c. REAL High-Volatility / Panic macro news alert (🚨 siren ONLY here + <=8h fresh + 7-day dedupe + persisted for Noticias!)
-            lastMacroSnapshot?.let { snap ->
-                val urgent = snap.headlines.firstOrNull { headline ->
-                    com.example.domain.SirenNotificationFormatter.isHighImpactOrPanicHeadline(headline, snap.level) &&
-                        NotificationDedupeStore.tryAcquireNewsNotification(headline, nowMs)
-                }
-                if (urgent != null) {
-                    val (nTitle, nBody) = com.example.domain.SirenNotificationFormatter.formatHighImpactNewsAlert(urgent)
-                    val r = notifier.dispatchAlert(
-                        notificationId = ("news_${NotificationDedupeStore.normalizeHeadlineKey(urgent.title)}").hashCode(),
-                        title = nTitle,
-                        body = nBody,
-                        targetScreen = LocalNotifier.TARGET_NOTICIAS,
-                        newsTitle = urgent.title
-                    )
-                    if (r.acceptedByOs) alertsAccepted++
-                    if (r.shownInStatusBar) alertsShown++
-                }
-            }
+        // 5. Controlled Persistent Notifications (category & quiet-hours enforced)
+        if (!alertsPaused) {
+            val (accDelta, shownDelta) = dispatchPostScanNotifications(sortedVolatility, nowMs)
+            alertsAccepted += accDelta
+            alertsShown += shownDelta
         }
 
         val summary = ScanCutSummary(
@@ -1463,6 +1496,114 @@ class ScalpingRepository(
         } finally {
             LiveRadarBus.scanMutex.unlock()
         }
+    }
+
+    private suspend fun refreshExtendedCatalogBatch(
+        policies: List<AssetPolicy>,
+        nowMs: Long,
+        trendSnapshots: MutableList<IntradayTrendSnapshot>,
+        volatilityItems: MutableList<DailyVolatilityItem>
+    ) {
+        runCatching {
+            val coreSymbols = policies.map { it.symbol.uppercase() }.toSet()
+            val extendedPool = com.example.domain.InvestmentPortfolioEngine.allOpenCatalogAssets()
+                .map { it.ticker.trim().uppercase() }
+                .distinct()
+                .filter { it !in coreSymbols }
+            if (extendedPool.isEmpty()) return
+            val batchSize = 6.coerceAtMost(extendedPool.size)
+            val start = Math.floorMod(extendedCatalogCursor, extendedPool.size)
+            extendedCatalogCursor = (start + batchSize) % extendedPool.size
+            val batchTickers = (0 until batchSize).map { i -> extendedPool[(start + i) % extendedPool.size] }
+            batchTickers.forEach { extSym ->
+                val extRes = feedClient.fetchUniversalSymbolCandles(extSym, limit = 48, nowMillis = nowMs)
+                if (extRes.bars.isNotEmpty()) {
+                    dao.insertBarsIgnoreDuplicates(extRes.bars.map { it.toEntity() })
+                    cachedExtendedM5BySymbol[extSym] = extRes.bars
+                    IntradayTrendAnalyzer.analyze(
+                        symbol = extSym,
+                        closedM5 = extRes.bars,
+                        closedM1 = emptyList(),
+                        liveTickerPrice = extRes.bars.lastOrNull()?.close
+                    )?.let { trendSnapshots.add(it) }
+                    VolatilityAnalyzer.analyzeInstrument(
+                        symbol = extSym,
+                        closedM5 = extRes.bars,
+                        closedM1 = emptyList()
+                    )?.let { volatilityItems.add(it) }
+                }
+            }
+        }
+    }
+
+    private fun dispatchPostScanNotifications(
+        sortedVolatility: List<DailyVolatilityItem>,
+        nowMs: Long
+    ): Pair<Int, Int> {
+        val activeNotifier = notifier ?: return 0 to 0
+        if (!activeNotifier.hasNotificationPermission()) return 0 to 0
+        var accepted = 0
+        var shown = 0
+
+        sortedVolatility
+            .filter { it.recommendedToStart && it.volatilityScore >= 68 }
+            .take(2)
+            .forEach { vol ->
+                if (NotificationDedupeStore.tryAcquireVolatilityNotification(vol.symbol, nowMs)) {
+                    val (vTitle, vBody) = com.example.domain.SirenNotificationFormatter.formatNewHighVolatilityAlert(
+                        symbol = vol.symbol,
+                        displayName = vol.displayName,
+                        rangePct = vol.dayRangePct,
+                        patternLabel = vol.pattern.labelEs
+                    )
+                    val r = activeNotifier.dispatchAlert(
+                        notificationId = ("vol_${vol.symbol}").hashCode(),
+                        title = vTitle,
+                        body = vBody,
+                        targetScreen = LocalNotifier.TARGET_VOLATILIDAD,
+                        targetSymbol = vol.symbol,
+                        category = NotificationCategory.VOLATILITY
+                    )
+                    if (r.acceptedByOs) accepted++
+                    if (r.shownInStatusBar) shown++
+                }
+            }
+
+        com.example.domain.SirenNotificationFormatter.detectActiveSessionBell(nowMs)?.let { bell ->
+            if (NotificationDedupeStore.tryAcquireSessionBell(bell.dedupeKey, nowMs)) {
+                val (bTitle, bBody) = com.example.domain.SirenNotificationFormatter.formatMarketSessionBell(bell)
+                val r = activeNotifier.dispatchAlert(
+                    notificationId = ("bell_${bell.dedupeKey}").hashCode(),
+                    title = bTitle,
+                    body = bBody,
+                    targetScreen = LocalNotifier.TARGET_VOLATILIDAD,
+                    category = NotificationCategory.SESSION_BELL
+                )
+                if (r.acceptedByOs) accepted++
+                if (r.shownInStatusBar) shown++
+            }
+        }
+
+        lastMacroSnapshot?.let { snap ->
+            val urgent = snap.headlines.firstOrNull { headline ->
+                com.example.domain.SirenNotificationFormatter.isHighImpactOrPanicHeadline(headline, snap.level) &&
+                    NotificationDedupeStore.tryAcquireNewsNotification(headline, nowMs)
+            }
+            if (urgent != null) {
+                val (nTitle, nBody) = com.example.domain.SirenNotificationFormatter.formatHighImpactNewsAlert(urgent)
+                val r = activeNotifier.dispatchAlert(
+                    notificationId = ("news_${NotificationDedupeStore.normalizeHeadlineKey(urgent.title)}").hashCode(),
+                    title = nTitle,
+                    body = nBody,
+                    targetScreen = LocalNotifier.TARGET_NOTICIAS,
+                    newsTitle = urgent.title,
+                    category = NotificationCategory.HIGH_IMPACT_NEWS
+                )
+                if (r.acceptedByOs) accepted++
+                if (r.shownInStatusBar) shown++
+            }
+        }
+        return accepted to shown
     }
 
     suspend fun sendDiagnosticTestNotification(): String = withContext(Dispatchers.IO) {

@@ -39,6 +39,19 @@ data class WeeklyVolatilityWatchItem(
     val reason: String
 )
 
+data class Global30mNewsConclusion(
+    val windowKey: String,          // e.g. "2026-12-30_10:00"
+    val windowLabelCot: String,     // e.g. "10:00 – 10:30 COT"
+    val nextCutoffMinutes: Int,     // minutes remaining until :00 or :30
+    val headlinesAnalyzed: Int,
+    val regionsCovered: List<String>,
+    val bullishOutlook: String,     // Qué apunta a subir
+    val bearishOutlook: String,     // Qué apunta a bajar / riesgo
+    val neutralOutlook: String,     // Qué tiende a quedar lateral
+    val panicOrCorporateNote: String,
+    val executiveSummary: String
+)
+
 data class MacroRiskSnapshot(
     val level: MacroRiskLevel,
     val headlines: List<MacroHeadline>,
@@ -46,7 +59,8 @@ data class MacroRiskSnapshot(
     val checkedAtUtc: String,
     val note: String,
     val weeklyOutlookSummary: String = "",
-    val weeklyWatchList: List<WeeklyVolatilityWatchItem> = emptyList()
+    val weeklyWatchList: List<WeeklyVolatilityWatchItem> = emptyList(),
+    val conclusion30m: Global30mNewsConclusion? = null
 )
 
 /**
@@ -143,6 +157,50 @@ object MacroEventEngine {
             "Panorama Macro Semanal (7 días)",
             "Macro Global",
             "https://news.google.com/rss/search?q=(%22Reserva+Federal%22+OR+%22tasas+de+interes%22+OR+inflacion+OR+Bitcoin+OR+Nasdaq)+when:7d&hl=es-419&gl=CO&ceid=CO:es-419"
+        )
+    )
+
+    /**
+     * Global rotating financial & geopolitical feed batches (polled every 30 seconds in rotation,
+     * consolidated every 30 minutes at :00 and :30 COT) covering major financial publications
+     * (Bloomberg, Forbes, Reuters, CNBC, Expansión, Investing) and world regions.
+     */
+    private val globalRotatingFeedBatches: List<List<Triple<String, String, String>>> = listOf(
+        // Batch 0: Top Financial Press & US/Institutional Panic/Conferences
+        listOf(
+            Triple("Bloomberg · Forbes · Reuters Mercados", "Macro Global",
+                "https://news.google.com/rss/search?q=(Bloomberg+OR+Forbes+OR+Reuters+OR+CNBC)+(bolsa+OR+mercados+OR+acciones+OR+tasas+OR+dolar)+when:1d&hl=es-419&gl=CO&ceid=CO:es-419"),
+            Triple("Conferencias Bancos Centrales y Pánico", "Macro / Tasas",
+                "https://news.google.com/rss/search?q=(Powell+OR+Lagarde+OR+%22banco+central%22+OR+panico+financiero+OR+crisis+bancaria+OR+desplome+bolsas)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"),
+            Triple("Wall Street · Semiconductores · Tech", "Acciones CFD",
+                "https://news.google.com/rss/search?q=(Nvidia+OR+Tesla+OR+Apple+OR+Microsoft+OR+Amazon+OR+Meta+OR+AMD+OR+Coca-Cola)+bolsa+when:2d&hl=es-419&gl=CO&ceid=CO:es-419")
+        ),
+        // Batch 1: Europe (Spain, Italy, France, Germany, UK, Sweden, Russia)
+        listOf(
+            Triple("Europa · España, Francia e Italia", "Índices",
+                "https://news.google.com/rss/search?q=(IBEX+OR+%22bolsa+de+Madrid%22+OR+Francia+CAC+OR+Italia+bolsa+OR+BCE+Europa)+mercados+when:2d&hl=es-419&gl=ES&ceid=ES:es"),
+            Triple("Alemania, Reino Unido y Suecia", "Índices",
+                "https://news.google.com/rss/search?q=(DAX+Alemania+OR+FTSE+Londres+OR+%22Banco+de+Inglaterra%22+OR+empresas+alemanas+OR+Suecia+economia)+when:2d&hl=es-419&gl=ES&ceid=ES:es"),
+            Triple("Rusia · Energía · Geopolítica", "Materias Primas",
+                "https://news.google.com/rss/search?q=(Rusia+petroleo+OR+gas+natural+OR+sanciones+mercados+OR+OPEP+OR+Brent)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419")
+        ),
+        // Batch 2: Asia-Pacific & Africa (China, Japan, South Korea, Australia, South Africa)
+        listOf(
+            Triple("China, Japón y Corea del Sur", "Índices",
+                "https://news.google.com/rss/search?q=(China+economia+bolsa+OR+Nikkei+Japon+OR+yen+OR+Corea+del+Sur+Samsung+KOSPI)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"),
+            Triple("Australia y Sudáfrica · Minería y Oro", "Materias Primas",
+                "https://news.google.com/rss/search?q=(Australia+economia+dolar+OR+Sudafrica+oro+mineria+OR+cobre+OR+oro+record)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"),
+            Triple("Cripto Global · Bitcoin · ETFs", "Divisas/Cripto",
+                "https://news.google.com/rss/search?q=(Bitcoin+OR+Ethereum+OR+Solana+OR+XRP+OR+ETF+cripto)+mercado+when:1d&hl=es-419&gl=CO&ceid=CO:es-419")
+        ),
+        // Batch 3: Latin America (Colombia, Mexico, Brazil, Argentina, Chile)
+        listOf(
+            Triple("Colombia · BanRep · TRM · Ecopetrol", "Colombia",
+                "https://news.google.com/rss/search?q=(Colombia+TRM+dolar+OR+%22Banco+de+la+Republica%22+OR+Ecopetrol+OR+BVC)+when:2d&hl=es-419&gl=CO&ceid=CO:es-419"),
+            Triple("México y Brasil · Divisas y Bolsas", "Divisas/Cripto",
+                "https://news.google.com/rss/search?q=(Mexico+Banxico+peso+OR+Brasil+Bovespa+real+OR+bolsas+Latinoamerica)+when:2d&hl=es-419&gl=MX&ceid=MX:es-419"),
+            Triple("Argentina y Chile · Bonos y Cobre", "Materias Primas",
+                "https://news.google.com/rss/search?q=(Argentina+mercados+dolar+bonos+OR+Chile+cobre+IPSA+banco+central)+when:2d&hl=es-419&gl=AR&ceid=AR:es-419")
         )
     )
 
@@ -602,10 +660,182 @@ object MacroEventEngine {
 
         val all = results.flatMap { it.first }
         val errors = results.sumOf { it.second }
-        val deduped = all
-            .sortedByDescending { it.publishedEpochMs }
-            .distinctBy { it.title.lowercase().take(48) }
-        classifySnapshot(deduped, SessionCalendar.formatUtcIso(nowMillis), errors)
+        val deduped = semanticallyDeduplicateHeadlines(all)
+        val snap = classifySnapshot(deduped, SessionCalendar.formatUtcIso(nowMillis), errors)
+        snap.copy(conclusion30m = build30MinuteGlobalConclusion(snap.headlines, nowMillis))
+    }
+
+    /**
+     * Fast 30-second rotating global harvester: polls ONE regional/media batch per tick and merges
+     * semantically deduplicated headlines with [existingHeadlines], updating the 30-minute clock-aligned
+     * conclusion (at :00 and :30 COT) without overloading network/battery.
+     */
+    suspend fun fetchRotatingGlobalBatch(
+        batchIndex: Int,
+        existingHeadlines: List<MacroHeadline>,
+        nowMillis: Long = System.currentTimeMillis(),
+        httpClient: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+    ): MacroRiskSnapshot = withContext(Dispatchers.IO) {
+        val batch = globalRotatingFeedBatches[Math.floorMod(batchIndex, globalRotatingFeedBatches.size)]
+        val results: List<Pair<List<MacroHeadline>, Int>> = coroutineScope {
+            batch.map { (source, category, url) ->
+                async {
+                    try {
+                        val req = Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "ScalpingMochilaAndroid/355")
+                            .header("Accept", "application/rss+xml, application/xml, text/xml")
+                            .get()
+                            .build()
+                        httpClient.newCall(req).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                val xml = resp.body?.string().orEmpty()
+                                Pair(
+                                    extractHeadlinesFromXml(
+                                        source = source,
+                                        xml = xml,
+                                        maxItems = 5,
+                                        categoryTag = category,
+                                        nowMillis = nowMillis,
+                                        strictLast7Days = true
+                                    ),
+                                    0
+                                )
+                            } else Pair(emptyList<MacroHeadline>(), 1)
+                        }
+                    } catch (_: Exception) {
+                        Pair(emptyList<MacroHeadline>(), 1)
+                    }
+                }
+            }.awaitAll()
+        }
+
+        val fresh = results.flatMap { it.first }
+        val errors = results.sumOf { it.second }
+        val merged = semanticallyDeduplicateHeadlines(fresh + existingHeadlines).take(36)
+        val snap = classifySnapshot(merged, SessionCalendar.formatUtcIso(nowMillis), errors)
+        snap.copy(conclusion30m = build30MinuteGlobalConclusion(snap.headlines, nowMillis))
+    }
+
+    /**
+     * Deduplicates similar headlines from multiple publishers (e.g. Reuters vs Forbes vs Bloomberg)
+     * keeping the freshest & most informative single item.
+     */
+    fun semanticallyDeduplicateHeadlines(items: List<MacroHeadline>): List<MacroHeadline> {
+        val sorted = items.sortedByDescending { it.publishedEpochMs }
+        val kept = mutableListOf<MacroHeadline>()
+        for (candidate in sorted) {
+            val isDup = kept.any { existing ->
+                com.example.data.NotificationDedupeStore.areSemanticallySimilar(existing.title, candidate.title)
+            }
+            if (!isDup) {
+                kept.add(candidate)
+            }
+        }
+        return kept
+    }
+
+    /**
+     * Builds the clock-aligned 30-minute Global News Conclusion (e.g. 10:00–10:30 COT / 10:30–11:00 COT)
+     * detailing what points UP, what points DOWN, what stays lateral, and any corporate/panic alerts.
+     */
+    fun build30MinuteGlobalConclusion(
+        headlines: List<MacroHeadline>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Global30mNewsConclusion {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Bogota")).apply {
+            timeInMillis = nowMillis
+        }
+        val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val min = cal.get(java.util.Calendar.MINUTE)
+        val slotStartMin = if (min < 30) 0 else 30
+        val nextCutoffMin = if (min < 30) (30 - min) else (60 - min)
+        val endHour = if (slotStartMin == 0) hour else (hour + 1) % 24
+        val endMin = if (slotStartMin == 0) 30 else 0
+        val dateKey = String.format(
+            java.util.Locale.US, "%04d-%02d-%02d",
+            cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH)
+        )
+        val windowKey = String.format(java.util.Locale.US, "%s_%02d:%02d", dateKey, hour, slotStartMin)
+        val windowLabel = String.format(java.util.Locale.US, "%02d:%02d – %02d:%02d COT", hour, slotStartMin, endHour, endMin)
+
+        val recent = headlines.filter { h ->
+            h.publishedEpochMs == 0L || (nowMillis - h.publishedEpochMs) <= 24L * 60L * 60L * 1000L
+        }.ifEmpty { headlines.take(12) }
+
+        val bullSymbols = linkedSetOf<String>()
+        val bearSymbols = linkedSetOf<String>()
+        val neutralSymbols = linkedSetOf<String>()
+        val panicTitles = mutableListOf<String>()
+        val regions = linkedSetOf<String>()
+
+        recent.forEach { h ->
+            val u = h.title.uppercase(java.util.Locale.ROOT)
+            val srcU = h.source.uppercase(java.util.Locale.ROOT)
+            when {
+                srcU.contains("COLOMBIA") || u.contains("COLOMBIA") || u.contains("TRM") -> regions.add("Colombia")
+                srcU.contains("MÉXICO") || srcU.contains("BRASIL") || srcU.contains("ARGENTINA") || srcU.contains("CHILE") -> regions.add("Latam")
+                srcU.contains("EUROPA") || srcU.contains("ALEMANIA") || srcU.contains("RUSIA") || u.contains("BCE") || u.contains("DAX") -> regions.add("Europa")
+                srcU.contains("CHINA") || srcU.contains("JAPÓN") || srcU.contains("AUSTRALIA") || u.contains("NIKKEI") -> regions.add("Asia-Pacífico")
+                else -> regions.add("EE.UU. / Global")
+            }
+
+            val isBull = u.contains("SUBE") || u.contains("ALZA") || u.contains("REPUNTA") || u.contains("RÉCORD") ||
+                u.contains("RECORD") || u.contains("IMPULSO") || u.contains("RECORTE DE TASAS") || u.contains("GANANCIAS")
+            val isBear = u.contains("CAE") || u.contains("BAJA") || u.contains("DESPLOMA") || u.contains("PÁNICO") ||
+                u.contains("PANICO") || u.contains("CRISIS") || u.contains("ARANCEL") || u.contains("GUERRA") || u.contains("RECESIÓN")
+
+            if (u.contains("PÁNICO") || u.contains("PANICO") || u.contains("CRISIS") || u.contains("DESPLOME") ||
+                u.contains("GUERRA") || u.contains("EMERGENCIA") || u.contains("BANCO CENTRAL") || u.contains("FED")
+            ) {
+                if (panicTitles.size < 2) panicTitles.add(h.title.take(85))
+            }
+
+            val syms = h.affectedSymbols.ifEmpty { listOf(h.categoryTag) }
+            when {
+                isBull && !isBear -> bullSymbols.addAll(syms.take(2))
+                isBear && !isBull -> bearSymbols.addAll(syms.take(2))
+                else -> neutralSymbols.addAll(syms.take(1))
+            }
+        }
+
+        val bullTxt = if (bullSymbols.isNotEmpty()) {
+            "Sesgo alcista en: ${bullSymbols.take(5).joinToString(", ")}."
+        } else {
+            "Sin catalizador alcista dominante en este corte."
+        }
+        val bearTxt = if (bearSymbols.isNotEmpty()) {
+            "Presión bajista / cautela en: ${bearSymbols.take(5).joinToString(", ")}."
+        } else {
+            "Sin presión de venta masiva reportada en este bloque."
+        }
+        val neutralTxt = if (neutralSymbols.isNotEmpty()) {
+            "En espera / rango lateral: ${neutralSymbols.take(4).joinToString(", ")}."
+        } else {
+            "Mercado atento a próximos datos de la agenda económica."
+        }
+        val panicTxt = if (panicTitles.isNotEmpty()) {
+            "Foco de alto impacto: ${panicTitles.joinToString(" · ")}"
+        } else {
+            "Sin alertas de pánico institucional activo en los últimos 30 minutos."
+        }
+        val exec = "Corte $windowLabel (${recent.size} noticias mundiales consolidadas): $bullTxt $bearTxt $panicTxt"
+
+        return Global30mNewsConclusion(
+            windowKey = windowKey,
+            windowLabelCot = windowLabel,
+            nextCutoffMinutes = nextCutoffMin,
+            headlinesAnalyzed = recent.size,
+            regionsCovered = regions.toList().ifEmpty { listOf("Global") },
+            bullishOutlook = bullTxt,
+            bearishOutlook = bearTxt,
+            neutralOutlook = neutralTxt,
+            panicOrCorporateNote = panicTxt,
+            executiveSummary = exec
+        )
     }
 
     /** Replaces common English macro headline phrases so 100% Spanish is preserved even on fallback tests. */

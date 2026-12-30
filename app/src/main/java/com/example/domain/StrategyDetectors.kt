@@ -1830,6 +1830,7 @@ object StrategyDetectors {
 
         val indicators = TechnicalIndicatorsEngine.compute(closedM5)
 
+        val isFxAsset = policy.basket == BasketBlock.TRAD_10
         val rawDetections = listOfNotNull(
             detectMotor5RangeVolatility(closedM5),
             detectLiquiditySweep11(closedM5),
@@ -1844,7 +1845,9 @@ object StrategyDetectors {
             detectMacroShockExhaustion15(closedM5, macroLevel),
             OpeningPercentTrendEngine.detectEngine17(closedM5),
             detectPanicBlowoff18(closedM5, indicators),
-            detectPersistentMultiSessionTrend19(closedM5, indicators)
+            detectPersistentMultiSessionTrend19(closedM5, indicators),
+            SwingProductionEngine.detectSwingSustainedOpenS1(policy.symbol, closedM5, indicators, isFxAsset),
+            SwingProductionEngine.detectSwingOverextensionReversalS2(policy.symbol, closedM5, indicators, isFxAsset)
         ) + InternetStrategiesEngine.detectAllInternetStrategies(closedM5, indicators)
         if (rawDetections.isEmpty()) return emptyList()
 
@@ -1900,7 +1903,7 @@ object StrategyDetectors {
             val stretchFromEma20Atr = ((lastM5.close - ema20Last) * dirSign) / atrAbs
 
             // 2) Anti-late vertical spike & overextension guard (catches entries EARLY, never at the exhausted extreme!)
-            val isShockOrPanicFade = det.engineId == 15 || det.engineId == 18
+            val isShockOrPanicFade = det.engineId == 15 || det.engineId == 18 || det.engineId == 21
             val isLongTermMulti = det.engineId == 19
             if (!isShockOrPanicFade && burstInDir > avgBarPct * 3.2) return@filter false
 
@@ -1969,14 +1972,45 @@ object StrategyDetectors {
         val displayBars = closedM5.takeLast(24)
         val anchorIdx = (displayBars.size - 2).coerceAtLeast(0)
 
-        return detections.map { detection ->
+        // Consolidate overlapping/similar strategies per (direction, isSwing) so one candle NEVER spams
+        // 3–5 near-identical alerts for the same instrument; keep the primary unified strategy and note confirmations.
+        val groupedByDirectionAndHorizon = detections.groupBy { det ->
+            val spec = UnifiedStrategyCatalog.resolveCanonical(det.engineId, det.strategyName)
+            det.direction to spec.isSwing
+        }
+        val unifiedDetections = groupedByDirectionAndHorizon.values.map { group ->
+            val sortedGroup = group.sortedByDescending { det ->
+                val spec = UnifiedStrategyCatalog.resolveCanonical(det.engineId, det.strategyName)
+                // Prefer dedicated Swing S1/S2/S3 and higher-priority unified engines
+                when {
+                    det.engineId == 21 -> 100
+                    det.engineId == 17 || det.engineId == 19 -> 95
+                    spec.isSwing -> 90
+                    det.engineId in setOf(1, 3, 5, 11, 15) -> 80
+                    else -> 70
+                }
+            }
+            val primary = sortedGroup.first()
+            val canonicalSpec = UnifiedStrategyCatalog.resolveCanonical(primary.engineId, primary.strategyName)
+            val extraConfirmers = sortedGroup
+                .drop(1)
+                .map { UnifiedStrategyCatalog.resolveCanonical(it.engineId, it.strategyName).displayName }
+                .distinct()
+                .filter { it != canonicalSpec.displayName }
+            val extraNote = if (extraConfirmers.isNotEmpty()) {
+                " [Confirmada también por: ${extraConfirmers.joinToString(", ")}]"
+            } else ""
+            Triple(primary, canonicalSpec, extraNote)
+        }
+
+        return unifiedDetections.map { (detection, canonicalSpec, extraNote) ->
             val (episode, _) = ScalpingEngine.evaluateBarGate(
                 bar = lastM5,
                 policy = policy,
-                engineId = detection.engineId,
+                engineId = canonicalSpec.canonicalEngineId,
                 familyId = detection.familyId,
                 closedM1SinceAnchor = closedM1.takeLast(5),
-                detectorKey = detection.detectorKey,
+                detectorKey = "${canonicalSpec.id}_${detection.direction.name}",
                 bypassLegacySessionGate = true
             )
             val riskDist = abs(detection.entryRefPrice - detection.invalidationPrice)
@@ -1994,18 +2028,23 @@ object StrategyDetectors {
                 riskReward = rr,
                 macroLevel = macroLevel
             )
+            // Boost confluence modestly (+4%) when multiple unified setups confirmed the same move
+            val boostedScore = if (extraNote.isNotBlank()) (scoreReport.totalScore + 4).coerceAtMost(98) else scoreReport.totalScore
             val confIdx = if (episode.state != GovernanceState.BLOQUEA) displayBars.size - 1 else null
-            // Freshly emitted live folios start as BLANCO ("En seguimiento") until HorizonVerifier checks subsequent M5 bars!
             val light = OutcomeTrafficLight.BLANCO
             val formattedStrategyName = if (InstrumentCatalog.isColombiaCurrency(policy.symbol)) {
-                "Radar País · ${detection.strategyName}"
+                "Radar País · ${canonicalSpec.displayName}"
             } else {
-                detection.strategyName
+                canonicalSpec.displayName
             }
-            val actualSourceLabel = if (isFx) {
-                "YAHOO_FX_REF (divisas en vivo)"
-            } else {
-                "COINBASE_SPOT (en vivo)"
+            val actualSourceLabel = when (policy.basket) {
+                BasketBlock.TRAD_10 -> "YAHOO_FX_REF (divisas en vivo)"
+                BasketBlock.STOCKS_10 -> "YAHOO_EQUITY (acciones en vivo)"
+                else -> "COINBASE_SPOT (en vivo)"
+            }
+            val productionBand = when {
+                boostedScore >= 82 -> ConfidenceBand.VERIFIED
+                else -> ConfidenceBand.PRIMARY
             }
             SignalFolio(
                 signalId = "LIVE-${episode.episodeId.takeLast(6).uppercase()}",
@@ -2013,29 +2052,23 @@ object StrategyDetectors {
                 symbol = policy.symbol,
                 basket = policy.basket,
                 strategyName = formattedStrategyName,
-                engineId = detection.engineId,
+                engineId = canonicalSpec.canonicalEngineId,
                 direction = detection.direction,
                 sessionName = "${sessionEval.sessionLabel} · Vivo",
                 cotDisplayTime = cotLabel,
                 validityLabel = if (episode.state == GovernanceState.BLOQUEA) {
                     "Bloqueado (${episode.reasonCode})"
                 } else {
-                    "Confluencia ${scoreReport.totalScore}% · Activo"
+                    "Confluencia ${boostedScore}% · ${if (canonicalSpec.isSwing) "Swing Activa" else "Rápida Activa"}"
                 },
-                horizonLabel = when (detection.engineId) {
-                    4 -> "Largo plazo intradía (aguantar retroceso)"
-                    17 -> "Largo plazo % Apertura (45–60 min+)"
-                    19 -> "Largo plazo Multi-Sesión / 9 Días"
-                    3, 11, 15, 18 -> "Rápida · Entrar máx. 2–3 min (análisis 30m)"
-                    else -> "Rápida · Entrar máx. 5 min (análisis 30m)"
-                },
-                rankLive = scoreReport.totalScore,
-                rankAtEmission = scoreReport.totalScore,
+                horizonLabel = canonicalSpec.horizonLabel,
+                rankLive = boostedScore,
+                rankAtEmission = boostedScore,
                 rankExclusionReason = if (episode.state == GovernanceState.BLOQUEA) episode.reasonCode else scoreReport.bandLabel,
                 governanceState = episode.state,
-                confidenceBand = ConfidenceBand.LAB,
+                confidenceBand = productionBand,
                 outcomeLight = light,
-                outcomeDetail = "${detection.ruleSummary} | $mtfAuditTag | ${scoreReport.summary} | $consistencyNote",
+                outcomeDetail = "${detection.ruleSummary}$extraNote | $mtfAuditTag | ${scoreReport.summary} | $consistencyNote",
                 lateRecoveryNote = "Fuente: $actualSourceLabel (velas cerradas). No es cotización CFD de tu bróker ni orden.",
                 sourceLabel = actualSourceLabel,
                 isActive = episode.state != GovernanceState.BLOQUEA,
@@ -2049,7 +2082,7 @@ object StrategyDetectors {
                     invalidationPrice = detection.invalidationPrice,
                     anchorBarIndex = anchorIdx,
                     confirmationBarIndex = confIdx,
-                    ruleSummary = "${detection.ruleSummary} ($mtfAuditTag)",
+                    ruleSummary = "${detection.ruleSummary}$extraNote ($mtfAuditTag)",
                     levelsExplanation = "Niveles congelados sobre velas M5 reales cerradas ($actualSourceLabel). $mtfAuditTag · ${scoreReport.summary}"
                 )
             )

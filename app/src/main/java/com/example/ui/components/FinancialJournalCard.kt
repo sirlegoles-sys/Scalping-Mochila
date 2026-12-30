@@ -713,34 +713,22 @@ fun FinancialJournalSection(
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = formSymbol,
-                        onValueChange = { formSymbol = it },
-                        label = { Text("Instrumento (busca en base abierta o escribe cualquiera)") },
-                        placeholder = { Text("Ej: BTC/USD, NVDA, Oro, Ecopetrol, EUR/USD...") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("input_journal_open_symbol")
-                    )
                     if (formAccount != JournalAccountType.DEPOSITO && formAccount != JournalAccountType.RETIRO) {
-                        val openAssets = remember { InvestmentPortfolioEngine.allOpenCatalogAssets() }
-                        val suggestedAssets = remember(openAssets, formSymbol) {
-                            val q = formSymbol.trim()
-                            if (q.isEmpty()) openAssets.take(12)
-                            else openAssets.filter {
-                                it.ticker.contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true)
-                            }.take(12)
-                        }
-                        if (suggestedAssets.isNotEmpty()) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(suggestedAssets, key = { "j_${it.ticker}" }) { asset ->
-                                    FilterChip(
-                                        selected = formSymbol.equals(asset.ticker, ignoreCase = true),
-                                        onClick = { formSymbol = asset.ticker },
-                                        label = { Text(asset.ticker, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                        }
+                        UniversalInstrumentSearchBox(
+                            query = formSymbol,
+                            onQueryChange = { formSymbol = it },
+                            onSelectInstrument = { picked -> formSymbol = picked.symbol },
+                            label = "Instrumento (busca por nombre o abreviatura y escoge)",
+                            testTagPrefix = "journal_open_symbol"
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = formSymbol,
+                            onValueChange = { formSymbol = it },
+                            label = { Text("Moneda / cuenta (ej. USD, COP)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("input_journal_open_symbol")
+                        )
                     }
                     if (formAccount != JournalAccountType.DEPOSITO && formAccount != JournalAccountType.RETIRO) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

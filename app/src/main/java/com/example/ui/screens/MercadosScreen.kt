@@ -76,11 +76,11 @@ fun MercadosScreen(
             }
             Column {
                 Text(
-                    text = "Mercados y Canasta 10+10+10",
+                    text = "Mercados y Canasta Dinámica (Top 10)",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
                 )
                 Text(
-                    text = "Toca cualquier activo (Cripto, Divisas o Acciones CFD · ${state.selectedBroker}) para ver su curva e indicadores.",
+                    text = "Cripto, Divisas, Acciones CFD, Índices, Materias Primas y ETFs (${state.selectedBroker}).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -97,13 +97,13 @@ fun MercadosScreen(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Categorías monitoreadas en paralelo", style = MaterialTheme.typography.labelMedium)
+                Text("Todos los mercados disponibles en Scalping Mochila", style = MaterialTheme.typography.labelMedium)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SemanticPill("Acciones CFD 10", EmeraldContainer.copy(alpha = 0.7f), EmeraldOnContainer)
-                    listOf("Divisas 10 (en vivo)", "Cripto 10 (Spot)", "Colombia USD/COP", "Real Brasileño", "Peso Mexicano").forEach { cat ->
+                    SemanticPill("Cripto (Top 10)", EmeraldContainer.copy(alpha = 0.7f), EmeraldOnContainer)
+                    listOf("Divisas (Top 10)", "Acciones CFD (Top 10)", "Índices", "Materias Primas", "ETFs / Otros").forEach { cat ->
                         SemanticPill(cat, CyanContainer.copy(alpha = 0.6f), CyanOnContainer)
                     }
                 }

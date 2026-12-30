@@ -379,8 +379,21 @@ fun AvisosScreen(
         if (resultsQtyLimit == Int.MAX_VALUE) base else base.take(resultsQtyLimit)
     }
 
-    val evolutionSeries = remember(resultsDataset, resultsPeriod) {
-        buildEvolutionSeries(resultsDataset, resultsPeriod)
+    var selectedEvolutionSymbol by remember { mutableStateOf<String?>(null) }
+    val availableResultSymbols = remember(resultsDataset) {
+        resultsDataset
+            .groupBy { it.folio.symbol }
+            .entries
+            .sortedByDescending { it.value.size }
+            .map { it.key }
+    }
+    val effectiveEvolutionSymbol = if (selectedEvolutionSymbol in availableResultSymbols) selectedEvolutionSymbol else null
+    val evolutionDataset = remember(resultsDataset, effectiveEvolutionSymbol) {
+        if (effectiveEvolutionSymbol == null) resultsDataset
+        else resultsDataset.filter { it.folio.symbol == effectiveEvolutionSymbol }
+    }
+    val evolutionSeries = remember(evolutionDataset, resultsPeriod) {
+        buildEvolutionSeries(evolutionDataset, resultsPeriod)
     }
     val top10Instruments = remember(resultsDataset, resultsSubTab) {
         buildTop10Instruments(resultsDataset, resultsSubTab)
@@ -429,8 +442,9 @@ fun AvisosScreen(
 
     // Fullscreen dialog showing ONLY the interactive curve (Cantidad de aciertos vs Tiempo: Ganadora, Perdedora, Ponderado)
     if (expandEvolutionDialog) {
+        val scopeName = effectiveEvolutionSymbol?.let { InstrumentCatalog.shortFullName(it) } ?: "Todos los activos"
         ExpandableVisualDialog(
-            title = "Cantidad de aciertos vs Tiempo",
+            title = "Evolución de Aciertos · $scopeName",
             subtitle = "Solo gráfica interactiva · Ganadora (verde), Perdedora (rojo) y Ponderado (ámbar) · ${resultsPeriod.label}",
             onDismiss = { expandEvolutionDialog = false },
             enableInternalZoom = false
@@ -438,6 +452,7 @@ fun AvisosScreen(
             EvolutionCurveChartCanvasOnly(
                 series = evolutionSeries,
                 subTab = resultsSubTab,
+                scopeName = scopeName,
                 chartHeightDp = 340
             )
         }
@@ -445,11 +460,13 @@ fun AvisosScreen(
     if (expandTop10Dialog) {
         ExpandableVisualDialog(
             title = "Top 10 Instrumentos · ${resultsSubTab.label}",
-            subtitle = "${resultsPeriod.label} · ${resultsAssetFilter.label} · Curva comparativa y tabla",
+            subtitle = "${resultsPeriod.label} · ${resultsAssetFilter.label} · Rendimiento individual por activo",
             onDismiss = { expandTop10Dialog = false }
         ) {
             Top10InstrumentsChartCard(
                 rows = top10Instruments,
+                allDataset = resultsDataset,
+                period = resultsPeriod,
                 subTab = resultsSubTab,
                 onExpand = null,
                 onTapSymbol = { sym ->
@@ -987,21 +1004,26 @@ fun AvisosScreen(
                         }
                     }
 
-                    // Chart 1: Evolution Curve (Día a día / Semana a semana) — Expandable!
+                    // Chart 1: Per-Asset or General Evolution Curve (Día a día / Semana a semana) — Expandable!
                     item {
                         EvolutionCurveChartCard(
                             series = evolutionSeries,
                             subTab = resultsSubTab,
                             periodLabel = resultsPeriod.label,
-                            chartHeightDp = 155,
+                            availableSymbols = availableResultSymbols,
+                            selectedSymbol = effectiveEvolutionSymbol,
+                            onSelectSymbol = { selectedEvolutionSymbol = it },
+                            chartHeightDp = 165,
                             onExpand = { expandEvolutionDialog = true }
                         )
                     }
 
-                    // Chart 2: Top 10 Instruments Comparative Curve + Table — Expandable!
+                    // Chart 2: Top 10 Instruments Individual Performance Bars + Per-Asset Curve Preview — Expandable!
                     item {
                         Top10InstrumentsChartCard(
                             rows = top10Instruments,
+                            allDataset = resultsDataset,
+                            period = resultsPeriod,
                             subTab = resultsSubTab,
                             onExpand = { expandTop10Dialog = true },
                             onTapSymbol = { sym -> selectedResultSymbol = sym }
@@ -1126,12 +1148,16 @@ private fun EvolutionCurveChartCard(
     series: List<EvolutionPoint>,
     subTab: ResultsOutcomeTab,
     periodLabel: String,
+    availableSymbols: List<String>,
+    selectedSymbol: String?,
+    onSelectSymbol: (String?) -> Unit,
     chartHeightDp: Int,
     onExpand: (() -> Unit)?
 ) {
     val totalWins = series.sumOf { it.wins }
     val totalLosses = series.sumOf { it.losses }
     val weightedPct = if (totalWins + totalLosses > 0) (totalWins * 100.0 / (totalWins + totalLosses)) else 0.0
+    val scopeName = selectedSymbol?.let { InstrumentCatalog.shortFullName(it) } ?: "Todos los activos"
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1151,7 +1177,7 @@ private fun EvolutionCurveChartCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Cantidad de aciertos vs Tiempo",
+                        text = "Evolución por Activo · $scopeName",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
@@ -1183,9 +1209,35 @@ private fun EvolutionCurveChartCard(
                 }
             }
 
+            // Per-Asset Selector Chips so user inspects EACH asset cleanly without mixing unrelated symbols
+            if (availableSymbols.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedSymbol == null,
+                            onClick = { onSelectSymbol(null) },
+                            label = { Text("Todos", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    items(availableSymbols.take(15), key = { "evo_sym_$it" }) { sym ->
+                        FilterChip(
+                            selected = selectedSymbol == sym,
+                            onClick = { onSelectSymbol(sym) },
+                            label = {
+                                Text(
+                                    text = sym.substringBefore("/"),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
             EvolutionCurveChartCanvasOnly(
                 series = series,
                 subTab = subTab,
+                scopeName = scopeName,
                 chartHeightDp = chartHeightDp
             )
         }
@@ -1196,18 +1248,18 @@ private fun EvolutionCurveChartCard(
 private fun EvolutionCurveChartCanvasOnly(
     series: List<EvolutionPoint>,
     subTab: ResultsOutcomeTab,
+    scopeName: String,
     chartHeightDp: Int
 ) {
     if (series.isEmpty()) {
         Text(
-            text = "Aún no hay suficientes avisos cerrados en este periodo para trazar las curvas de Cantidad de aciertos vs Tiempo.",
+            text = "Aún no hay suficientes avisos cerrados para $scopeName en este periodo para trazar su curva.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
 
-    // Cumulative / weighted curves so every time bucket builds a continuous readable progression
     val weightedValues = remember(series) {
         var accW = 0.0
         var accL = 0.0
@@ -1265,21 +1317,31 @@ private fun EvolutionCurveChartCanvasOnly(
     com.example.ui.components.InteractiveSmoothCurveChart(
         xLabels = series.map { it.label },
         seriesList = curveSeries,
-        yAxisTitle = "Eje Y: Cantidad de aciertos / avisos (0 a $maxCnt)",
+        yAxisTitle = "Eje Y: Aciertos de $scopeName (0 a $maxCnt)",
         xAxisTitle = "Eje X: Tiempo",
         chartHeightDp = chartHeightDp,
         showZoomControls = true,
-        valueFormatter = { v -> if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(Locale.US, v) }
+        valueFormatter = { v -> if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(Locale.US, v) },
+        explanation = "Muestra la evolución en el tiempo de $scopeName: la curva verde indica avisos ganadores, la roja las pérdidas definitivas tras el ciclo 16h y la ámbar el ritmo ponderado que proyecta la consistencia actual del activo."
     )
 }
 
 @Composable
 private fun Top10InstrumentsChartCard(
     rows: List<TopInstrumentStat>,
+    allDataset: List<ResultsItemRow>,
+    period: ResultsPeriodFilter,
     subTab: ResultsOutcomeTab,
     onExpand: (() -> Unit)?,
     onTapSymbol: (String) -> Unit
 ) {
+    var previewSymbol by remember(rows) { mutableStateOf(rows.firstOrNull()?.symbol) }
+    val activeStat = rows.firstOrNull { it.symbol == previewSymbol } ?: rows.firstOrNull()
+    val activeAssetSeries = remember(allDataset, activeStat, period) {
+        if (activeStat == null) emptyList()
+        else buildEvolutionSeries(allDataset.filter { it.folio.symbol == activeStat.symbol }, period)
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1300,16 +1362,16 @@ private fun Top10InstrumentsChartCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (subTab) {
-                            ResultsOutcomeTab.GANADA_RAPIDA -> "Curva y tabla · Top 10 Ganada Rápida (30m)"
-                            ResultsOutcomeTab.PERDIDA_RAPIDA -> "Curva y tabla · Top 10 Perdida Rápida (30m)"
-                            ResultsOutcomeTab.GANADA_LARGO -> "Curva y tabla · Top 10 Ganada Largo (16h)"
-                            ResultsOutcomeTab.PERDIDA_LARGO -> "Curva y tabla · Top 10 Perdida Largo (16h)"
-                            ResultsOutcomeTab.TODOS -> "Curva y tabla · Top 10 instrumentos"
+                            ResultsOutcomeTab.GANADA_RAPIDA -> "Ranking Top 10 · Ganada Rápida (30m)"
+                            ResultsOutcomeTab.PERDIDA_RAPIDA -> "Ranking Top 10 · Perdida Rápida (30m)"
+                            ResultsOutcomeTab.GANADA_LARGO -> "Ranking Top 10 · Ganada Largo (16h)"
+                            ResultsOutcomeTab.PERDIDA_LARGO -> "Ranking Top 10 · Perdida Largo (16h)"
+                            ResultsOutcomeTab.TODOS -> "Ranking Top 10 · Rendimiento por Activo"
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                     Text(
-                        text = "Curva verde = % acierto · Curva roja = pérdidas · Toca cualquier activo para abrir su resumen y simulador $",
+                        text = "Cada instrumento tiene su propia barra de acierto y curva individual (sin mezclar activos distintos)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1335,116 +1397,113 @@ private fun Top10InstrumentsChartCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                // Real Multi-Curve Comparative Canvas (NO horizontal bars!)
-                val maxLosses = rows.maxOf { it.losses }.coerceAtLeast(1).toDouble()
-                val gridC = MaterialTheme.colorScheme.outlineVariant
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(145.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    val padY = 14f
-                    val usableH = (h - padY * 2f).coerceAtLeast(1f)
-                    fun yEff(pct: Double) = padY + (1f - (pct / 100.0).toFloat().coerceIn(0f, 1f)) * usableH
-                    fun yLoss(l: Int) = padY + (1f - (l / maxLosses).toFloat().coerceIn(0f, 1f)) * usableH
-
-                    drawLine(gridC.copy(alpha = 0.5f), Offset(0f, yEff(50.0)), Offset(w, yEff(50.0)), 1.2f)
-                    drawLine(gridC.copy(alpha = 0.35f), Offset(0f, h - padY), Offset(w, h - padY), 1f)
-
-                    val stepX = if (rows.size > 1) w / (rows.size - 1) else w / 2f
-                    val effPath = Path()
-                    val effFill = Path()
-                    val lossPath = Path()
-                    rows.forEachIndexed { idx, st ->
-                        val x = if (rows.size == 1) w / 2f else idx * stepX
-                        val ye = yEff(st.efficiencyPct)
-                        val yl = yLoss(st.losses)
-                        if (idx == 0) {
-                            effPath.moveTo(x, ye)
-                            effFill.moveTo(x, h - padY)
-                            effFill.lineTo(x, ye)
-                            lossPath.moveTo(x, yl)
-                        } else {
-                            effPath.lineTo(x, ye)
-                            effFill.lineTo(x, ye)
-                            lossPath.lineTo(x, yl)
-                        }
-                    }
-                    if (rows.size > 1) {
-                        effFill.lineTo((rows.size - 1) * stepX, h - padY)
-                        effFill.close()
-                        drawPath(effFill, Brush.verticalGradient(listOf(EmeraldPrimary.copy(alpha = 0.24f), Color.Transparent)))
-                        drawPath(effPath, EmeraldPrimary, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
-                        drawPath(lossPath, CrimsonBlocked, style = Stroke(width = 2.6f, cap = StrokeCap.Round))
-                    }
-                    rows.forEachIndexed { idx, st ->
-                        val x = if (rows.size == 1) w / 2f else idx * stepX
-                        drawCircle(EmeraldPrimary, radius = 5f, center = Offset(x, yEff(st.efficiencyPct)))
-                        drawCircle(CrimsonBlocked, radius = 4f, center = Offset(x, yLoss(st.losses)))
-                    }
-                }
-
-                // Compact structured comparative table (# | Activo | G | P | % | Sim. USD)
+                // Visual per-asset comparison bars (NEVER flat lines across unrelated instruments!)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-                            Text("Activo", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.7f))
-                            Text("Gan.", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = EmeraldPrimary, modifier = Modifier.weight(0.5f))
-                            Text("Perd.", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CrimsonBlocked, modifier = Modifier.weight(0.55f))
-                            Text("%", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = CyanLab, modifier = Modifier.weight(0.55f))
-                            Text("Neto $", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.85f))
-                        }
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         rows.forEachIndexed { idx, stat ->
+                            val isSelected = stat.symbol == activeStat?.symbol
+                            val winFraction = (stat.efficiencyPct / 100.0).toFloat().coerceIn(0f, 1f)
                             val netSign = if (stat.netUsd >= 0.0) "+" else "-"
-                            Row(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onTapSymbol(stat.symbol) }
-                                    .padding(horizontal = 4.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .clickable { previewSymbol = stat.symbol },
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp),
+                                border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) else null
                             ) {
-                                Text(
-                                    text = "${idx + 1}. ${stat.name}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1.7f)
-                                )
-                                Text(
-                                    text = "${stat.wins}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = EmeraldPrimary,
-                                    modifier = Modifier.weight(0.5f)
-                                )
-                                Text(
-                                    text = "${stat.losses}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = CrimsonBlocked,
-                                    modifier = Modifier.weight(0.55f)
-                                )
-                                Text(
-                                    text = "${"%.0f".format(Locale.US, stat.efficiencyPct)}%",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (stat.efficiencyPct >= 50.0) EmeraldPrimary else CrimsonBlocked,
-                                    modifier = Modifier.weight(0.55f)
-                                )
-                                Text(
-                                    text = "$netSign$${"%.1f".format(Locale.US, kotlin.math.abs(stat.netUsd))}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = if (stat.netUsd >= 0.0) EmeraldPrimary else CrimsonBlocked,
-                                    modifier = Modifier.weight(0.85f)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}. ${stat.name} (${stat.symbol})",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "${stat.wins}G/${stat.losses}P · ${"%.0f".format(Locale.US, stat.efficiencyPct)}% · $netSign$${"%.1f".format(Locale.US, kotlin.math.abs(stat.netUsd))}",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                            color = if (stat.efficiencyPct >= 50.0) EmeraldPrimary else CrimsonBlocked
+                                        )
+                                    }
+                                    // Crisp proportional Win vs Loss bar for THIS specific asset
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(CrimsonBlocked.copy(alpha = 0.28f))
+                                    ) {
+                                        if (winFraction > 0.01f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(winFraction)
+                                                    .height(8.dp)
+                                                    .background(EmeraldPrimary)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                }
+
+                // Individual Smooth Curve for the tapped instrument
+                if (activeStat != null && activeAssetSeries.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Curva individual: ${activeStat.name} (${activeStat.symbol})",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        androidx.compose.material3.TextButton(
+                            onClick = { onTapSymbol(activeStat.symbol) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Simular $ y detalle →")
+                        }
+                    }
+                    EvolutionCurveChartCanvasOnly(
+                        series = activeAssetSeries,
+                        subTab = subTab,
+                        scopeName = activeStat.name,
+                        chartHeightDp = 145
+                    )
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "¿Qué muestra este ranking? Compara individualmente cada instrumento con su proporción real de ganadas (barra verde) frente a perdidas (barra roja) y su neto estimado en USD. Toca cualquier fila para ver su curva individual en el tiempo sin cruzar datos con otros activos.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp)
+                    )
                 }
             }
         }

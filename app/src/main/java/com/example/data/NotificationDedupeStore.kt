@@ -93,14 +93,15 @@ object NotificationDedupeStore {
     }
 
     /**
-     * Checks & marks whether [headline] is genuinely fresh (<= 8 hours old) and has NEVER been notified before.
-     * When accepted, immediately persists the headline so tapping the notification ALWAYS finds it in Noticias!
+     * Checks & marks whether [headline] is genuinely fresh (<= 8 hours old) and has NEVER been notified
+     * before — including SEMANTIC comparison against recent headlines (Jaccard >= 0.42 OR same
+     * macro topic + primary symbol within 12 hours) so multiple outlets covering the same event
+     * produce ONLY ONE consolidated notification!
      */
     fun tryAcquireNewsNotification(
         headline: MacroHeadline,
         nowMs: Long = System.currentTimeMillis()
     ): Boolean = synchronized(lock) {
-        // Never notify stale / old evergreen articles
         val pubMs = headline.publishedEpochMs
         if (pubMs > 0L && (nowMs - pubMs) > MAX_NOTIFY_NEWS_AGE_MS) {
             return false
@@ -109,10 +110,96 @@ object NotificationDedupeStore {
         if (key.isBlank()) return false
         val map = loadTimestampMap(KEY_NEWS_SEEN)
         if (map.containsKey(key)) return false
+
+        // Semantic similarity check against recent headlines (last 12 hours)
+        val recentCutoff = nowMs - 12L * 60L * 60L * 1000L
+        val incomingTokens = extractSemanticTokens(headline.title)
+        val incomingTopicCluster = buildTopicClusterKey(headline)
+
+        for ((seenKey, seenTime) in map) {
+            if (seenTime < recentCutoff) continue
+            if (incomingTopicCluster.isNotBlank() && seenKey == incomingTopicCluster) {
+                return false
+            }
+            if (!seenKey.startsWith("cluster::") && incomingTokens.size >= 3) {
+                val seenTokens = extractSemanticTokens(seenKey)
+                if (jaccardSimilarity(incomingTokens, seenTokens) >= 0.42) {
+                    return false
+                }
+            }
+        }
+
         map[key] = nowMs
+        if (incomingTopicCluster.isNotBlank()) {
+            map[incomingTopicCluster] = nowMs
+        }
         pruneAndSaveTimestampMap(KEY_NEWS_SEEN, map, nowMs, NEWS_SEEN_RETENTION_MS)
         persistHeadlinesLocked(listOf(headline), nowMs)
         true
+    }
+
+    /**
+     * Checks & marks whether a 30-minute global news summary window (e.g., "2026-12-30_10:30")
+     * has already been notified so each 30-minute conclusion fires at most once.
+     */
+    fun tryAcquireNews30mSummary(
+        windowKey: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = synchronized(lock) {
+        val key = "summary30m::$windowKey"
+        val map = loadTimestampMap(KEY_BELLS_SEEN)
+        if (map.containsKey(key)) return false
+        map[key] = nowMs
+        pruneAndSaveTimestampMap(KEY_BELLS_SEEN, map, nowMs, 48L * 60L * 60L * 1000L)
+        true
+    }
+
+    /**
+     * Pure helper for comparing two headlines semantically (used both by dedupe & news list consolidation).
+     */
+    fun areSemanticallySimilar(titleA: String, titleB: String): Boolean {
+        val keyA = normalizeHeadlineKey(titleA)
+        val keyB = normalizeHeadlineKey(titleB)
+        if (keyA == keyB) return true
+        val tokA = extractSemanticTokens(titleA)
+        val tokB = extractSemanticTokens(titleB)
+        if (tokA.size < 2 || tokB.size < 2) return false
+        return jaccardSimilarity(tokA, tokB) >= 0.42
+    }
+
+    private val stopWords = setOf(
+        "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "en", "por", "para",
+        "con", "sin", "sobre", "ante", "tras", "que", "como", "mas", "pero", "sus", "su", "este", "esta",
+        "esto", "ese", "esa", "son", "fue", "ser", "esta", "estan", "hacia", "desde", "hasta", "entre",
+        "the", "and", "for", "with", "from", "that", "this", "are", "was", "were", "will", "into", "over",
+        "hoy", "ayer", "semana", "mercado", "mercados", "noticia", "noticias", "analisis", "reporte"
+    )
+
+    private fun extractSemanticTokens(text: String): Set<String> {
+        val normalized = java.text.Normalizer.normalize(text.lowercase(Locale.ROOT), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        return normalized.split(" ")
+            .asSequence()
+            .filter { it.length >= 3 && it !in stopWords }
+            .map { if (it.length > 6) it.take(6) else it }
+            .toSet()
+    }
+
+    private fun jaccardSimilarity(a: Set<String>, b: Set<String>): Double {
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        val inter = a.intersect(b).size
+        val union = a.union(b).size
+        return if (union == 0) 0.0 else inter.toDouble() / union.toDouble()
+    }
+
+    private fun buildTopicClusterKey(headline: MacroHeadline): String {
+        val primarySym = headline.affectedSymbols.firstOrNull()?.uppercase(Locale.ROOT).orEmpty()
+        val primaryKw = headline.matchedKeywords.firstOrNull()?.uppercase(Locale.ROOT).orEmpty()
+        return if (primarySym.isNotBlank() && primaryKw.isNotBlank()) {
+            "cluster::${primaryKw}_${primarySym}"
+        } else ""
     }
 
     /**

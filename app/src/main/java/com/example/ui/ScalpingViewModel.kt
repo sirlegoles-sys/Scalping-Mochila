@@ -464,8 +464,21 @@ class ScalpingViewModel @JvmOverloads constructor(
             }
             delay(800L)
             refreshMacroNewsNow()
+            startGlobalNews30sLoop()
             checkForAppUpdate()
             startInUseUpdateWatcher()
+        }
+    }
+
+    private fun startGlobalNews30sLoop() {
+        viewModelScope.launch {
+            while (true) {
+                delay(30_000L)
+                runCatching {
+                    val snap = repository.pollGlobalNews30sTick(alertsPaused = _uiState.value.alertsPaused)
+                    _uiState.update { it.copy(macroSnapshot = snap) }
+                }
+            }
         }
     }
 
@@ -965,6 +978,41 @@ class ScalpingViewModel @JvmOverloads constructor(
             )
         }
         ensureMonthlyDailyBars(symbol)
+        hydrateSymbolOnDemandIfNeeded(symbol)
+    }
+
+    fun hydrateSymbolOnDemandIfNeeded(symbol: String) {
+        val clean = symbol.trim().uppercase()
+        if (clean.isBlank()) return
+        val existing = _uiState.value.liveM5BySymbol[clean].orEmpty()
+        if (existing.size >= 16) return
+        viewModelScope.launch {
+            runCatching {
+                val (bars, trend, vol) = repository.hydrateSymbolHistoryOnDemand(clean)
+                if (bars.isNotEmpty()) {
+                    _uiState.update { state ->
+                        val nextM5 = state.liveM5BySymbol.toMutableMap().apply { put(clean, bars) }
+                        val nextTrends = if (trend != null) {
+                            (state.trendSnapshots.filterNot { it.symbol.equals(clean, true) } + trend)
+                                .sortedByDescending { kotlin.math.abs(it.openReturnPct) }
+                        } else state.trendSnapshots
+                        val nextVol = if (vol != null) {
+                            (state.dailyVolatility.filterNot { it.symbol.equals(clean, true) } + vol)
+                                .sortedWith(
+                                    compareByDescending<DailyVolatilityItem> { it.recommendedToStart }
+                                        .thenByDescending { it.volatilityScore }
+                                )
+                        } else state.dailyVolatility
+                        state.copy(
+                            liveM5BySymbol = nextM5,
+                            storedM5Symbols = state.storedM5Symbols + clean,
+                            trendSnapshots = nextTrends,
+                            dailyVolatility = nextVol
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun updateActiveCanvas(

@@ -231,14 +231,6 @@ fun InicioScreen(
             onClick = { onNavigate(AppScreen.VOLATILIDAD) }
         ),
         QuickBubbleItem(
-            label = "Tendencias",
-            icon = Icons.AutoMirrored.Rounded.TrendingUp,
-            tint = EmeraldPrimary,
-            bg = EmeraldContainer,
-            tag = "bubble_tendencias",
-            onClick = { onNavigate(AppScreen.TENDENCIAS) }
-        ),
-        QuickBubbleItem(
             label = "Estrategias",
             icon = Icons.Rounded.AutoAwesome,
             tint = CyanLab,
@@ -621,8 +613,8 @@ fun InicioScreen(
                         modifier = Modifier.weight(1f)
                     )
                     ShieldSquareQuickCard(
-                        title = "Noticias",
-                        subtitle = "Hoy y mañana",
+                        title = "Noticias y Tendencias",
+                        subtitle = "Hoy, mañana y tendencia",
                         icon = Icons.Rounded.Newspaper,
                         iconTint = MaterialTheme.colorScheme.onSurface,
                         iconBg = MaterialTheme.colorScheme.surfaceContainerLow,

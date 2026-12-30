@@ -13,7 +13,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.NotificationCategory
 import com.example.data.NotificationDedupeStore
+import com.example.data.NotificationPreferencesStore
 
 data class NotificationDispatchReceipt(
     val acceptedByOs: Boolean,
@@ -46,6 +48,7 @@ class LocalNotifier(private val context: Context) {
 
     init {
         NotificationDedupeStore.init(context)
+        NotificationPreferencesStore.init(context)
         ensureChannel()
     }
 
@@ -86,8 +89,22 @@ class LocalNotifier(private val context: Context) {
         signalId: String? = null,
         targetScreen: String? = null,
         targetSymbol: String? = null,
-        newsTitle: String? = null
+        newsTitle: String? = null,
+        category: NotificationCategory = inferCategory(targetScreen, title),
+        strategyId: String? = null
     ): NotificationDispatchReceipt {
+        if (!NotificationPreferencesStore.isAllowedNow(category = category, strategyId = strategyId)) {
+            val reason = if (NotificationPreferencesStore.current().isInQuietHours()) {
+                "Silenciado por horario programado (${NotificationPreferencesStore.current().quietStartFormatted()}–${NotificationPreferencesStore.current().quietEndFormatted()})."
+            } else {
+                "Desactivado por el usuario en Ajustes → Sesión y Notificaciones (${category.label})."
+            }
+            return NotificationDispatchReceipt(
+                acceptedByOs = false,
+                shownInStatusBar = false,
+                statusDetail = reason
+            )
+        }
         if (!hasNotificationPermission()) {
             return NotificationDispatchReceipt(
                 acceptedByOs = false,
@@ -169,7 +186,23 @@ class LocalNotifier(private val context: Context) {
             notificationId = 9901,
             title = "Scalping Mochila · Nueva actualización ($latestTag)",
             body = "$detail · Toca para abrir Scalping Mochila e instalar la nueva versión.",
-            signalId = null
+            signalId = null,
+            category = NotificationCategory.SYSTEM
         )
+    }
+
+    private fun inferCategory(targetScreen: String?, title: String): NotificationCategory {
+        val upper = title.uppercase()
+        return when {
+            targetScreen == TARGET_VOLATILIDAD -> NotificationCategory.VOLATILITY
+            targetScreen == TARGET_COMPARADOR -> NotificationCategory.PRICE_WATCH
+            targetScreen == TARGET_NOTICIAS && upper.contains("RESUMEN") -> NotificationCategory.NEWS_30M_SUMMARY
+            targetScreen == TARGET_NOTICIAS -> NotificationCategory.HIGH_IMPACT_NEWS
+            upper.contains("APERTURA") || upper.contains("CIERRE") -> NotificationCategory.SESSION_BELL
+            upper.contains("LARGO") || upper.contains("SWING") -> NotificationCategory.SWING_SIGNAL
+            upper.contains("RÁPIDA") || upper.contains("VIABLE") -> NotificationCategory.RAPID_SIGNAL
+            upper.contains("PRUEBA") -> NotificationCategory.SYSTEM
+            else -> NotificationCategory.SYSTEM
+        }
     }
 }

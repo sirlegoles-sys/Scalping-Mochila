@@ -756,63 +756,21 @@ fun ComparatorScreen(
 
         // Category Filter + Universal Open-Catalog Search & Instrument Picker
         item {
-            val openCompMatches = remember(compSearchQuery) {
-                val q = compSearchQuery.trim().uppercase()
-                if (q.isBlank()) {
-                    emptyList()
-                } else {
-                    val merged = linkedMapOf<String, String>()
-                    InstrumentCatalog.allInstruments().forEach { merged[it.symbol.uppercase()] = it.fullName }
-                    InvestmentPortfolioEngine.allOpenCatalogAssets().forEach {
-                        merged.putIfAbsent(it.ticker.uppercase(), it.name)
-                    }
-                    merged.entries
-                        .filter { (sym, name) -> sym.contains(q) || name.uppercase().contains(q) }
-                        .take(8)
-                        .map { it.key to it.value }
-                }
-            }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Agregar o quitar instrumentos en ${activeCanvas.title} (${filteredPolicies.size} en canasta · base abierta 100%)",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                 )
-                OutlinedTextField(
-                    value = compSearchQuery,
-                    onValueChange = { compSearchQuery = it },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    label = { Text("Buscar en toda la base abierta (ej. NVDA, ECOPETROL, BTC, ORO)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("input_comparator_open_search")
+                com.example.ui.components.UniversalInstrumentSearchBox(
+                    query = compSearchQuery,
+                    onQueryChange = { compSearchQuery = it },
+                    onSelectInstrument = { picked ->
+                        onToggleSymbol(picked.symbol)
+                        compSearchQuery = ""
+                    },
+                    label = "Buscar en toda la base abierta (ej. Coca-Cola, KO, EC, BTC, Oro)",
+                    testTagPrefix = "comparator_open_search"
                 )
-                if (openCompMatches.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        openCompMatches.forEach { (sym, name) ->
-                            val isAdded = sym in activeSymbols
-                            FilterChip(
-                                selected = isAdded,
-                                onClick = {
-                                    onToggleSymbol(sym)
-                                    compSearchQuery = ""
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isAdded) Icons.Rounded.Close else Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text("$name ($sym)", style = MaterialTheme.typography.labelMedium) },
-                                modifier = Modifier.testTag("chip_comp_open_$sym")
-                            )
-                        }
-                    }
-                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ComparatorFilter.entries) { f ->
                         FilterChip(

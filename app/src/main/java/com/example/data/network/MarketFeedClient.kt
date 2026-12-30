@@ -822,6 +822,156 @@ class MarketFeedClient(
             emptyList()
         }
     }
+
+    /**
+     * Universal 100%-catalog candle loader: hydrates live & historical candles for ANY instrument
+     * in the database (Coca-Cola KO, equities, ETFs, commodities, indices, FX, crypto) so no
+     * searched instrument ever shows "sin historial".
+     * Tries M5 first; if the exchange is closed or M5 is empty, falls back to 60m/1mo -> 1d/3mo.
+     */
+    suspend fun fetchUniversalSymbolCandles(
+        symbol: String,
+        limit: Int = 72,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CandleFetchResult = withContext(Dispatchers.IO) {
+        val clean = symbol.trim().uppercase()
+        val isCryptoPair = clean.contains("/") &&
+            (clean.startsWith("BTC") || clean.startsWith("ETH") || clean.startsWith("SOL") ||
+                clean.startsWith("XRP") || clean.startsWith("BNB") || clean.startsWith("DOGE") ||
+                clean.startsWith("LINK") || clean.startsWith("NEAR") || clean.startsWith("UNI") ||
+                clean.startsWith("ZEC") || clean.startsWith("ADA") || clean.startsWith("AVAX") ||
+                clean.startsWith("DOT") || clean.startsWith("MATIC") || clean.startsWith("LTC"))
+
+        if (isCryptoPair) {
+            val cb = fetchCoinbaseCandles(clean, Timeframe.M5, limit = limit, nowMillis = nowMillis)
+            if (cb.bars.isNotEmpty()) return@withContext cb
+        }
+
+        val isFxPair = clean.contains("/") && !isCryptoPair &&
+            !clean.startsWith("XAU") && !clean.startsWith("XAG")
+        if (isFxPair) {
+            val fx = fetchYahooFxCandles(clean, limit = limit, nowMillis = nowMillis)
+            if (fx.bars.isNotEmpty()) return@withContext fx
+        }
+
+        // Map commodities / indices / standard stock tickers for Yahoo Finance
+        val yahooSymbol = when {
+            clean == "XAU/USD" || clean == "GOLD" || clean == "ORO" -> "GC=F"
+            clean == "XAG/USD" || clean == "SILVER" || clean == "PLATA" -> "SI=F"
+            clean == "WTI" || clean == "OIL" || clean == "USOIL" -> "CL=F"
+            clean == "BRENT" || clean == "UKOIL" -> "BZ=F"
+            clean == "NGAS" || clean == "NATGAS" -> "NG=F"
+            clean == "SP500" || clean == "US500" -> "^GSPC"
+            clean == "NASDAQ" || clean == "US100" -> "^NDX"
+            clean == "DAX" || clean == "DE40" -> "^GDAXI"
+            clean == "IBEX35" -> "^IBEX"
+            clean == "FTSE100" -> "^FTSE"
+            clean == "NIKKEI225" -> "^N225"
+            isCryptoPair -> clean.replace("/", "-")
+            clean.contains("/") -> "${clean.replace("/", "")}=X"
+            else -> clean.substringBefore(".")
+        }
+
+        // 1) Try live M5 (5d window)
+        val m5Try = fetchYahooStockCandlesWithTicker(symbol = clean, yahooTicker = yahooSymbol, interval = "5m", range = "5d", barDurationMs = 300_000L, limit = limit, nowMillis = nowMillis)
+        if (m5Try.bars.size >= 8) return@withContext m5Try
+
+        // 2) Fallback to 60m (1mo) if market is closed / low intraday ticks
+        val h1Try = fetchYahooStockCandlesWithTicker(symbol = clean, yahooTicker = yahooSymbol, interval = "60m", range = "1mo", barDurationMs = 3_600_000L, limit = limit, nowMillis = nowMillis)
+        if (h1Try.bars.size >= 6) return@withContext h1Try
+
+        // 3) Final fallback to 1d (3mo) so history is ALWAYS populated
+        fetchYahooStockCandlesWithTicker(symbol = clean, yahooTicker = yahooSymbol, interval = "1d", range = "3mo", barDurationMs = 86_400_000L, limit = limit, nowMillis = nowMillis)
+    }
+
+    private fun fetchYahooStockCandlesWithTicker(
+        symbol: String,
+        yahooTicker: String,
+        interval: String,
+        range: String,
+        barDurationMs: Long,
+        limit: Int,
+        nowMillis: Long
+    ): CandleFetchResult {
+        val startNs = System.nanoTime()
+        val encodedTicker = java.net.URLEncoder.encode(yahooTicker, "UTF-8")
+        val url = "https://query1.finance.yahoo.com/v8/finance/chart/$encodedTicker?interval=$interval&range=$range"
+        return try {
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .header("User-Agent", "Mozilla/5.0 ScalpingMochilaAndroid/355")
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+                val code = response.code
+                if (!response.isSuccessful) {
+                    return CandleFetchResult(symbol, Timeframe.M5, code, latencyMs, emptyList(), 0, "UNIVERSAL_HTTP_$code", "HTTP $code para $yahooTicker ($interval)")
+                }
+                val root = JSONObject(response.body?.string().orEmpty())
+                val first = root.optJSONObject("chart")?.optJSONArray("result")?.optJSONObject(0)
+                val timestamps = first?.optJSONArray("timestamp")
+                val quote = first?.optJSONObject("indicators")?.optJSONArray("quote")?.optJSONObject(0)
+                if (timestamps == null || quote == null || timestamps.length() == 0) {
+                    return CandleFetchResult(symbol, Timeframe.M5, code, latencyMs, emptyList(), 0, "UNIVERSAL_EMPTY", "Sin datos $interval para $symbol")
+                }
+                val opens = quote.optJSONArray("open")
+                val highs = quote.optJSONArray("high")
+                val lows = quote.optJSONArray("low")
+                val closes = quote.optJSONArray("close")
+                val volumes = quote.optJSONArray("volume")
+                val ingestedIso = SessionCalendar.formatUtcIso(nowMillis)
+                val basket = when {
+                    symbol.contains("/") && !symbol.startsWith("XAU") && !symbol.startsWith("XAG") -> BasketBlock.TRAD_10
+                    else -> BasketBlock.STOCKS_10
+                }
+                val bars = mutableListOf<MarketBar>()
+                for (i in 0 until timestamps.length()) {
+                    val o = opens?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val h = highs?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val l = lows?.optDouble(i, Double.NaN) ?: Double.NaN
+                    val c = closes?.optDouble(i, Double.NaN) ?: Double.NaN
+                    if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN() || c <= 0.0) continue
+                    val openMs = timestamps.getLong(i) * 1000L
+                    val closeMs = openMs + barDurationMs
+                    if (closeMs > nowMillis && interval == "5m") continue
+                    val v = volumes?.optDouble(i, 0.0)?.takeIf { !it.isNaN() } ?: 0.0
+                    bars.add(
+                        MarketBar(
+                            symbol = symbol,
+                            basket = basket,
+                            timeframe = Timeframe.M5,
+                            openTimeUtc = SessionCalendar.formatUtcIso(openMs),
+                            closeTimeUtc = SessionCalendar.formatUtcIso(closeMs.coerceAtMost(nowMillis)),
+                            open = o,
+                            high = h,
+                            low = l,
+                            close = c,
+                            volume = v,
+                            isClosed = true,
+                            source = "YAHOO_UNIVERSAL_$interval",
+                            ingestedAtUtc = ingestedIso
+                        )
+                    )
+                }
+                val trimmed = bars.sortedBy { it.openTimeUtc }.takeLast(limit)
+                CandleFetchResult(
+                    symbol = symbol,
+                    timeframe = Timeframe.M5,
+                    httpCode = code,
+                    latencyMs = latencyMs,
+                    bars = trimmed,
+                    closedCount = trimmed.size,
+                    reasonCode = if (trimmed.isNotEmpty()) "OK_UNIVERSAL_$interval" else "UNIVERSAL_EMPTY",
+                    detail = "$symbol ($yahooTicker $interval): ${trimmed.size} velas (${latencyMs} ms)"
+                )
+            }
+        } catch (e: Exception) {
+            val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            CandleFetchResult(symbol, Timeframe.M5, null, latencyMs, emptyList(), 0, "UNIVERSAL_ERR", e.message ?: "error")
+        }
+    }
 }
 
 private data class QuadTf(val interval: String, val range: String, val durationMs: Long, val needsResample: Boolean)

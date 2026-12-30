@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,27 +22,34 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,12 +57,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.CountryProjectEngine
 import com.example.domain.DedicatedInstrumentNewsItem
+import com.example.domain.Global30mNewsConclusion
 import com.example.domain.LiveAssetEventBulletin
 import com.example.domain.MarketNewsTrendEngine
 import com.example.domain.NewsImpactBias
@@ -73,6 +85,8 @@ import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
+import java.util.Locale
+import kotlin.math.abs
 
 private enum class NewsMarketFilter(val label: String) {
     TODOS("Todas"),
@@ -88,11 +102,13 @@ private enum class NewsMarketFilter(val label: String) {
 }
 
 /**
- * Live Hourly Financial News Timeline & Impact Engine (100% Spanish):
- * - Bold Obsidian Navy live accumulating "Resumen del Día" updating with real timestamped events (zero filler).
- * - Grouped chronologically under "Hoy / Ayer / Esta semana" with crisp left-column exact COT hour (HH:mm) + date.
- * - Includes Materias Primas, Índices, Tasas/Macro, Cripto, Divisas, Acciones, and Mi País filters.
- * - Explains WHAT each headline means, WHAT is expected, WHY it drives volatility, and provides clickable asset chips.
+ * Live Hourly Financial News Timeline & Trending Assets Engine (100% Spanish):
+ * - Tab 0 ("Noticias"): 30-minute Global Conclusion banner (rotating global feeds every 30s)
+ *   followed by chronological news grouped by day & exact COT hour. Tapping any news item
+ *   opens a "Profundizar Noticia" detail modal with legal attribution link to the original outlet.
+ * - Tab 1 ("Activos con Tendencia"): Strictly separated list of instruments showing a CLEAR
+ *   directional trend today (combining live price move + volatility + news catalysts).
+ * - Notification deep-link: tapping a news notification jumps straight to that exact news modal.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -101,10 +117,14 @@ fun NoticiasTendenciasScreen(
     onBack: () -> Unit,
     onOpenAsset: (String) -> Unit,
     onRefreshNews: () -> Unit,
+    highlightedNewsTitle: String? = null,
+    onHighlightedNewsConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var selectedFilter by remember { mutableStateOf(NewsMarketFilter.TODOS) }
-    var viewTab by remember { mutableStateOf(0) } // 0 = Línea de tiempo en vivo, 1 = Pulso por activo
+    var viewTab by remember { mutableStateOf(0) } // 0 = Noticias (Resumen 30m + Cronológico), 1 = Activos con Tendencia
+    var selectedNewsForDetail by remember { mutableStateOf<DedicatedInstrumentNewsItem?>(null) }
     val countryProfile = remember(state.countryCode) { CountryProjectEngine.profileFor(state.countryCode) }
 
     val report = remember(state.macroSnapshot, state.liveM5BySymbol) {
@@ -132,6 +152,36 @@ fun NoticiasTendenciasScreen(
         report.dedicatedNews.sortedByDescending { it.publishedEpochMs }
     }
 
+    // Deep-link directly to the notified news article when coming from a notification tap
+    LaunchedEffect(highlightedNewsTitle, chronologicalNews) {
+        val target = highlightedNewsTitle?.trim().orEmpty()
+        if (target.isNotEmpty()) {
+            viewTab = 0
+            val normTarget = target.lowercase(Locale.ROOT)
+            val matched = chronologicalNews.firstOrNull { item ->
+                val t = item.title.lowercase(Locale.ROOT)
+                t == normTarget || t.contains(normTarget.take(28)) || normTarget.contains(t.take(28))
+            }
+            selectedNewsForDetail = matched ?: DedicatedInstrumentNewsItem(
+                id = "notified_${target.hashCode()}",
+                title = target,
+                source = "Alerta en vivo Scalping Mochila",
+                publishedCot = state.macroSnapshot?.checkedAtUtc?.let { SessionCalendar.formatCotFromUtcIso(it) } ?: "Reciente (COT)",
+                marketGroup = "Macro Global",
+                impactedSymbol = null,
+                impactedInstrumentName = "Mercado Global",
+                expectedBias = NewsImpactBias.VOLATILIDAD,
+                plainImpactNote = "Noticia destacada recibida por el radar en vivo de 30 segundos.",
+                horizonTag = "HOY",
+                whatItMeansEs = state.macroSnapshot?.conclusion30m?.executiveSummary
+                    ?: "Titular reciente con potencial impacto en la volatilidad de la sesión actual.",
+                affectedSymbols = emptyList(),
+                volatilityImpactEs = "Vigila picos de volatilidad en los próximos 15 a 30 minutos antes de abrir operación."
+            )
+            onHighlightedNewsConsumed()
+        }
+    }
+
     val filteredNews = remember(chronologicalNews, selectedFilter, countryProfile.code) {
         when (selectedFilter) {
             NewsMarketFilter.TODOS -> chronologicalNews
@@ -153,22 +203,29 @@ fun NoticiasTendenciasScreen(
         filteredNews.groupBy { it.dayBucketLabel }
     }
 
-    val filteredBulletins = remember(report.liveAssetBulletins, selectedFilter, countryProfile.code) {
-        val prioritized = report.liveAssetBulletins.sortedByDescending { b ->
-            countryProfile.trackedSymbols.any { it.equals(b.symbol, ignoreCase = true) } ||
-                b.symbol.equals(countryProfile.fxPair, ignoreCase = true)
-        }
+    // Tab 1: Strictly instruments with a CLEAR directional trend today (price move + volatility + news)
+    val trendingAssets = remember(report.liveAssetBulletins, selectedFilter, countryProfile.code) {
+        val directionalOnly = report.liveAssetBulletins.filter { b ->
+            b.expectedBias == NewsImpactBias.ALZA ||
+                b.expectedBias == NewsImpactBias.BAJA ||
+                abs(b.openChangePct) >= 0.35
+        }.sortedWith(
+            compareByDescending<LiveAssetEventBulletin> {
+                countryProfile.trackedSymbols.any { s -> s.equals(it.symbol, ignoreCase = true) } ||
+                    it.symbol.equals(countryProfile.fxPair, ignoreCase = true)
+            }.thenByDescending { abs(it.openChangePct) }
+        )
         when (selectedFilter) {
             NewsMarketFilter.TODOS, NewsMarketFilter.HOY, NewsMarketFilter.MANANA,
-            NewsMarketFilter.TASAS, NewsMarketFilter.MATERIAS, NewsMarketFilter.INDICES -> prioritized
-            NewsMarketFilter.PAIS -> prioritized.filter { b ->
+            NewsMarketFilter.TASAS, NewsMarketFilter.MATERIAS, NewsMarketFilter.INDICES -> directionalOnly
+            NewsMarketFilter.PAIS -> directionalOnly.filter { b ->
                 countryProfile.trackedSymbols.any { it.equals(b.symbol, ignoreCase = true) } ||
                     b.symbol.equals(countryProfile.fxPair, ignoreCase = true) ||
                     b.marketGroup == "Colombia / LatAm"
             }
-            NewsMarketFilter.ACCIONES -> prioritized.filter { it.marketGroup == "Acciones CFD" }
-            NewsMarketFilter.CRIPTO -> prioritized.filter { it.marketGroup == "Cripto" }
-            NewsMarketFilter.DIVISAS -> prioritized.filter { it.marketGroup == "Divisas" }
+            NewsMarketFilter.ACCIONES -> directionalOnly.filter { it.marketGroup == "Acciones CFD" }
+            NewsMarketFilter.CRIPTO -> directionalOnly.filter { it.marketGroup == "Cripto" }
+            NewsMarketFilter.DIVISAS -> directionalOnly.filter { it.marketGroup == "Divisas" }
         }
     }
 
@@ -211,14 +268,18 @@ fun NoticiasTendenciasScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Noticias en Vivo",
+                            text = if (viewTab == 0) "Noticias Globales en Vivo" else "Activos con Tendencia Hoy",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Resumen acumulado del día · Hora exacta (COT)",
+                            text = if (viewTab == 0) {
+                                "Barrido mundial cada 30s · Conclusión cada 30 min (COT)"
+                            } else {
+                                "Solo instrumentos con dirección clara por precio, volatilidad y noticias"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = CommandGoldAccent,
                             maxLines = 1,
@@ -248,133 +309,7 @@ fun NoticiasTendenciasScreen(
             }
         }
 
-        // Dynamic Accumulating "Resumen del Día" Card (updates with actual breaking items, never stale filler)
-        item {
-            val (bg, fg) = biasColors(report.overallBias)
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("weekly_outlook_card"),
-                color = CommandNavySurface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, CommandNavyBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
-                                tint = CommandGoldAccent,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            Text(
-                                text = "RESUMEN DEL DÍA EN VIVO",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                color = CommandGoldAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        SemanticPill(
-                            text = report.overallBias.label,
-                            containerColor = bg,
-                            contentColor = fg
-                        )
-                    }
-
-                    // Dynamic accumulating bullets built directly from today's real breaking headlines
-                    val liveSummaryHeadlines = (todayItems + chronologicalNews).distinctBy { it.id }.take(4)
-                    if (liveSummaryHeadlines.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            liveSummaryHeadlines.forEach { h ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { h.impactedSymbol?.let(onOpenAsset) },
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Text(
-                                        text = h.timeShortCot.ifBlank { "HOY" },
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                        color = CommandGoldAccent,
-                                        modifier = Modifier.width(42.dp)
-                                    )
-                                    Text(
-                                        text = h.title,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "Pulsa el ícono de actualizar arriba para descargar los titulares más recientes de hoy (tasas, materias primas, índices, cripto y divisas).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.85f)
-                        )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SemanticPill(
-                            text = "Hoy: ${todayItems.size}",
-                            containerColor = EmeraldPrimary.copy(alpha = 0.25f),
-                            contentColor = Color.White
-                        )
-                        SemanticPill(
-                            text = "Mañana / Agenda: ${tomorrowItems.size}",
-                            containerColor = CommandGoldAccent.copy(alpha = 0.22f),
-                            contentColor = CommandGoldAccent
-                        )
-                        SemanticPill(
-                            text = "Guardadas: ${chronologicalNews.size}",
-                            containerColor = CommandNavyDark,
-                            contentColor = Color.White
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${countryProfile.flag} ${countryProfile.nameEs} · Corte: $lastUpdatedCot",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        // View Switcher (Línea de Tiempo vs Pulso por Activo)
+        // Strict View Switcher: Tab 0 = Noticias | Tab 1 = Activos con Tendencia
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -392,6 +327,7 @@ fun NoticiasTendenciasScreen(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("tab_noticias_feed")
                 )
                 FilterChip(
@@ -399,19 +335,20 @@ fun NoticiasTendenciasScreen(
                     onClick = { viewTab = 1 },
                     label = {
                         Text(
-                            text = "Pulso activos (${report.liveAssetBulletins.size})",
+                            text = "Activos con Tendencia (${trendingAssets.size})",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("tab_noticias_activos")
                 )
             }
         }
 
-        // Sector & Horizon Filter Strip (Materias Primas, Índices, Tasas, Cripto, Divisas, Acciones, Mi País)
+        // Sector & Horizon Filter Strip
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(NewsMarketFilter.entries) { filter ->
@@ -425,13 +362,69 @@ fun NoticiasTendenciasScreen(
                         selected = selectedFilter == filter,
                         onClick = { selectedFilter = filter },
                         label = { Text(chipText, maxLines = 1) },
-                        modifier = Modifier.testTag("news_filter_${filter.name.lowercase()}")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("news_filter_${filter.name.lowercase()}")
                     )
                 }
             }
         }
 
         if (viewTab == 0) {
+            // 30-Minute Global Conclusion Card FIRST at top of Noticias tab
+            item {
+                val conclusion = state.macroSnapshot?.conclusion30m
+                if (conclusion != null) {
+                    Global30mConclusionCard(
+                        conclusion = conclusion,
+                        overallBias = report.overallBias,
+                        countryFlagName = "${countryProfile.flag} ${countryProfile.nameEs}",
+                        lastUpdatedCot = lastUpdatedCot,
+                        todayCount = todayItems.size,
+                        tomorrowCount = tomorrowItems.size,
+                        totalSaved = chronologicalNews.size
+                    )
+                } else {
+                    val (bg, fg) = biasColors(report.overallBias)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("weekly_outlook_card"),
+                        color = CommandNavySurface,
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, CommandNavyBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "RESUMEN GLOBAL CADA 30 MIN",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                    color = CommandGoldAccent
+                                )
+                                SemanticPill(text = report.overallBias.label, containerColor = bg, contentColor = fg)
+                            }
+                            Text(
+                                text = "Escaneando fuentes globales (Bloomberg, Forbes, Reuters, Europa, Asia, EE.UU. y LatAm) cada 30 segundos. Pulsa actualizar arriba si deseas forzar un corte inmediato.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.88f)
+                            )
+                            Text(
+                                text = "${countryProfile.flag} ${countryProfile.nameEs} · Corte: $lastUpdatedCot",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.75f)
+                            )
+                        }
+                    }
+                }
+            }
+
             if (filteredNews.isEmpty()) {
                 item {
                     Surface(
@@ -450,7 +443,7 @@ fun NoticiasTendenciasScreen(
                             )
                             Text(
                                 text = state.macroSnapshot?.note?.takeIf { it.isNotBlank() }
-                                    ?: "Pulsa el botón de actualizar arriba para consultar los feeds en tiempo real.",
+                                    ?: "El motor global rota fuentes cada 30 segundos; también puedes pulsar actualizar arriba.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -473,7 +466,7 @@ fun NoticiasTendenciasScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "${dayNewsList.size} noticias",
+                                text = "${dayNewsList.size} noticias (orden de llegada)",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -483,13 +476,57 @@ fun NoticiasTendenciasScreen(
                     items(dayNewsList, key = { it.id }) { news ->
                         TimelineNewsCard(
                             item = news,
+                            onOpenDetail = { selectedNewsForDetail = news },
                             onOpenAsset = onOpenAsset
                         )
                     }
                 }
             }
         } else {
-            if (filteredBulletins.isEmpty()) {
+            // Tab 1: Activos con Tendencia (strictly separated from news feed)
+            item {
+                val bullCount = trendingAssets.count { it.expectedBias == NewsImpactBias.ALZA || it.openChangePct > 0.0 }
+                val bearCount = trendingAssets.count { it.expectedBias == NewsImpactBias.BAJA || it.openChangePct < 0.0 }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = CommandNavySurface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "ACTIVOS CON TENDENCIA GENERAL DEL DÍA",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                            color = CommandGoldAccent
+                        )
+                        Text(
+                            text = "A diferencia de la ventana de Volatilidad (que detecta momentos e impulsos puntuales), aquí verás únicamente los instrumentos con tendencia general definida en la jornada: aunque tengan rebotes o retrocesos temporales, su comportamiento global confirma dirección alcista o bajista. Toca cualquiera para ver su curva en vivo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.88f)
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SemanticPill(
+                                text = "Tendencia Alcista: $bullCount",
+                                containerColor = EmeraldPrimary.copy(alpha = 0.25f),
+                                contentColor = Color.White
+                            )
+                            SemanticPill(
+                                text = "Tendencia Bajista: $bearCount",
+                                containerColor = CrimsonBlocked.copy(alpha = 0.25f),
+                                contentColor = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (trendingAssets.isEmpty()) {
                 item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -498,7 +535,7 @@ fun NoticiasTendenciasScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Text(
-                            text = "Esperando el próximo corte en vivo del Radar para resumir qué subió, qué cayó y qué tocó piso o techo en cada instrumento.",
+                            text = "Por ahora el mercado se encuentra lateral o en calma en este filtro. Cuando un activo marque tendencia definida por precio + volatilidad + noticias, aparecerá aquí automáticamente.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -506,8 +543,8 @@ fun NoticiasTendenciasScreen(
                     }
                 }
             } else {
-                items(filteredBulletins, key = { it.symbol }) { bulletin ->
-                    AssetEventBulletinCard(
+                items(trendingAssets, key = { it.symbol }) { bulletin ->
+                    TrendingAssetCard(
                         bulletin = bulletin,
                         onOpenAsset = { onOpenAsset(bulletin.symbol) }
                     )
@@ -515,20 +552,180 @@ fun NoticiasTendenciasScreen(
             }
         }
     }
+
+    // Profundizar Noticia Modal (opens on card tap OR directly from notification deep-link)
+    selectedNewsForDetail?.let { news ->
+        NewsDetailDeepDiveDialog(
+            item = news,
+            onDismiss = { selectedNewsForDetail = null },
+            onOpenAsset = { sym ->
+                selectedNewsForDetail = null
+                onOpenAsset(sym)
+            },
+            onOpenSourceLink = { url ->
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    context.startActivity(intent)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Global30mConclusionCard(
+    conclusion: Global30mNewsConclusion,
+    overallBias: NewsImpactBias,
+    countryFlagName: String,
+    lastUpdatedCot: String,
+    todayCount: Int,
+    tomorrowCount: Int,
+    totalSaved: Int
+) {
+    val (bg, fg) = biasColors(overallBias)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("weekly_outlook_card"),
+        color = CommandNavySurface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.5f))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = CommandGoldAccent,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "CONCLUSIÓN GLOBAL · ${conclusion.windowLabelCot}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                            color = CommandGoldAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Próximo corte en ${conclusion.nextCutoffMinutes} min · ${conclusion.headlinesAnalyzed} noticias únicas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                SemanticPill(text = overallBias.label, containerColor = bg, contentColor = fg)
+            }
+
+            Text(
+                text = conclusion.executiveSummary,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White
+            )
+
+            // Qué sube / Qué baja / Lateral / Pánico-Corporativo
+            Surface(
+                color = CommandNavyDark.copy(alpha = 0.78f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, CommandNavyBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "↑ Apunta a subir: ${conclusion.bullishOutlook}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFF7BE0B2)
+                    )
+                    Text(
+                        text = "↓ Presión / posible caída: ${conclusion.bearishOutlook}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color(0xFFFF9B9B)
+                    )
+                    Text(
+                        text = "↔ Lateral / en espera: ${conclusion.neutralOutlook}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.85f)
+                    )
+                    if (conclusion.panicOrCorporateNote.isNotBlank()) {
+                        HorizontalDivider(color = CommandNavyBorder)
+                        Text(
+                            text = "⚡ Empresas / Pánico: ${conclusion.panicOrCorporateNote}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CommandGoldAccent
+                        )
+                    }
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                conclusion.regionsCovered.take(5).forEach { reg ->
+                    SemanticPill(
+                        text = reg,
+                        containerColor = CommandNavyDark,
+                        contentColor = Color.White.copy(alpha = 0.9f)
+                    )
+                }
+                SemanticPill(
+                    text = "Hoy: $todayCount · Mañana: $tomorrowCount · Total: $totalSaved",
+                    containerColor = EmeraldPrimary.copy(alpha = 0.25f),
+                    contentColor = Color.White
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Schedule,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.72f),
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "$countryFlagName · Último barrido 30s: $lastUpdatedCot",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 /**
- * Clean Hourly Timeline News Row/Card modeled after institutional live news feeds:
- * - Left column: Exact COT Hour (e.g. 11:00) + directional indicator bar
- * - Right column: Bold headline + market/bias badges + expandable "Qué significa / Volatilidad / Activos"
+ * Clean Hourly Timeline News Card:
+ * Tapping anywhere opens the "Profundizar Noticia" modal with full breakdown + legal external link.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineNewsCard(
     item: DedicatedInstrumentNewsItem,
+    onOpenDetail: () -> Unit,
     onOpenAsset: (String) -> Unit
 ) {
-    var expanded by remember(item.id) { mutableStateOf(false) }
     val (bg, fg) = biasColors(item.expectedBias)
     val accentBarColor = when (item.expectedBias) {
         NewsImpactBias.ALZA -> EmeraldPrimary
@@ -540,7 +737,7 @@ private fun TimelineNewsCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { expanded = !expanded },
+            .clickable(onClick = onOpenDetail),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         shadowElevation = 2.dp,
@@ -555,7 +752,6 @@ private fun TimelineNewsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                // Crisp Left Hour Column (matches Screenshot 2 hourly feed readability)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -581,7 +777,6 @@ private fun TimelineNewsCard(
                     )
                 }
 
-                // Right Headline + Badges Column
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -596,11 +791,7 @@ private fun TimelineNewsCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        SemanticPill(
-                            text = item.expectedBias.label,
-                            containerColor = bg,
-                            contentColor = fg
-                        )
+                        SemanticPill(text = item.expectedBias.label, containerColor = bg, contentColor = fg)
                         SemanticPill(
                             text = item.marketGroup,
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -614,40 +805,28 @@ private fun TimelineNewsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = item.publishedCot,
+                            text = "${item.source} · ${item.publishedCot}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = if (expanded) "Ocultar impacto" else "Ver impacto",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(
-                                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = if (expanded) "Ocultar detalle" else "Ver detalle",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Text(
+                            text = "Profundizar →",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
 
-            // Always show impacted symbols strip for 1-tap access
             if (item.affectedSymbols.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    item.affectedSymbols.take(if (expanded) 10 else 4).forEach { sym ->
+                    item.affectedSymbols.take(4).forEach { sym ->
                         AssistChip(
                             onClick = { onOpenAsset(sym) },
                             label = {
@@ -667,15 +846,57 @@ private fun TimelineNewsCard(
                     }
                 }
             }
+        }
+    }
+}
 
-            if (expanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewsDetailDeepDiveDialog(
+    item: DedicatedInstrumentNewsItem,
+    onDismiss: () -> Unit,
+    onOpenAsset: (String) -> Unit,
+    onOpenSourceLink: (String) -> Unit
+) {
+    val (bg, fg) = biasColors(item.expectedBias)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    SemanticPill(text = item.expectedBias.label, containerColor = bg, contentColor = fg)
+                    SemanticPill(
+                        text = item.marketGroup,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                )
+                Text(
+                    text = "Medio: ${item.source} · ${item.publishedCot}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (item.whatItMeansEs.isNotBlank()) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -683,7 +904,7 @@ private fun TimelineNewsCard(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "¿Qué significa esta noticia?",
+                                text = "¿Qué significa y por qué mueve el mercado?",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -698,12 +919,12 @@ private fun TimelineNewsCard(
 
                 if (item.volatilityImpactEs.isNotBlank()) {
                     Surface(
-                        color = AmberContainer.copy(alpha = 0.45f),
+                        color = AmberContainer.copy(alpha = 0.5f),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(10.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.Top
                         ) {
@@ -711,35 +932,106 @@ private fun TimelineNewsCard(
                                 imageVector = Icons.Rounded.Bolt,
                                 contentDescription = null,
                                 tint = AmberOnContainer,
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = item.volatilityImpactEs,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = AmberOnContainer
                             )
                         }
                     }
                 }
 
-                Text(
-                    text = "Fuente: ${item.source} · ${item.plainImpactNote}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (item.plainImpactNote.isNotBlank()) {
+                    Text(
+                        text = item.plainImpactNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (item.affectedSymbols.isNotEmpty()) {
+                    Text(
+                        text = "Instrumentos impactados (toca para ver curva):",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        item.affectedSymbols.forEach { sym ->
+                            AssistChip(
+                                onClick = { onOpenAsset(sym) },
+                                label = { Text(sym, fontWeight = FontWeight.Bold) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.ShowChart, contentDescription = "Ver $sym", modifier = Modifier.size(15.dp))
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (item.sourceLink.startsWith("http")) {
+                    Button(
+                        onClick = { onOpenSourceLink(item.sourceLink) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_open_original_news_article")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = "Abrir artículo original",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Leer artículo original en ${item.source}")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            val q = Uri.encode("${item.title} ${item.source}")
+                            onOpenSourceLink("https://news.google.com/search?q=$q&hl=es-419&gl=CO&ceid=CO:es-419")
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = "Buscar cobertura original",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Ver cobertura original en la web")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Cerrar")
             }
         }
-    }
+    )
 }
 
 @Composable
-private fun AssetEventBulletinCard(
+private fun TrendingAssetCard(
     bulletin: LiveAssetEventBulletin,
     onOpenAsset: () -> Unit
 ) {
-    val (bg, fg) = biasColors(bulletin.expectedBias)
+    val isBull = bulletin.expectedBias == NewsImpactBias.ALZA ||
+        (bulletin.expectedBias != NewsImpactBias.BAJA && bulletin.openChangePct >= 0.0)
+    val trendLabel = if (isBull) "Tendencia Alcista Hoy" else "Tendencia Bajista Hoy"
+    val (bg, fg) = if (isBull) (EmeraldContainer to EmeraldOnContainer) else (CrimsonContainer to CrimsonOnContainer)
+    val sign = if (bulletin.openChangePct >= 0) "+" else ""
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -748,7 +1040,7 @@ private fun AssetEventBulletinCard(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.28f))
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f))
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -759,19 +1051,33 @@ private fun AssetEventBulletinCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = bulletin.instrumentName,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
-                )
-                SemanticPill(
-                    text = bulletin.badge,
-                    containerColor = bg,
-                    contentColor = fg
-                )
+                ) {
+                    Icon(
+                        imageVector = if (isBull) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
+                        contentDescription = trendLabel,
+                        tint = fg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        Text(
+                            text = "${bulletin.instrumentName} (${bulletin.symbol})",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "$trendLabel · $sign${"%.2f".format(Locale.US, bulletin.openChangePct)}% hoy",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = fg
+                        )
+                    }
+                }
+                SemanticPill(text = bulletin.badge, containerColor = bg, contentColor = fg)
             }
             Text(
                 text = bulletin.headlineSpanish,
@@ -798,7 +1104,7 @@ private fun AssetEventBulletinCard(
                 }
             }
             Text(
-                text = "${bulletin.marketGroup} · Toca para abrir gráfica en vivo →",
+                text = "${bulletin.marketGroup} · Toca para abrir gráfica y proyección →",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary
             )

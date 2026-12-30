@@ -58,8 +58,8 @@ object SirenNotificationFormatter {
         patternLabel: String
     ): Pair<String, String> {
         val pctTxt = String.format(Locale.US, "%.2f%%", rangePct)
-        val title = "⚡ Volatilidad · $displayName"
-        val body = "$symbol en zona de alta oscilación ($pctTxt · $patternLabel). Toca para abrir Volatilidad."
+        val title = "⚡ Momento de Volatilidad · $displayName"
+        val body = "$symbol en momento de alta oscilación ($pctTxt · $patternLabel). Impulso puntual, no implica tendencia general del día. Toca para abrir Volatilidad."
         return title to body
     }
 

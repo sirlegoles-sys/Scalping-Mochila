@@ -124,7 +124,10 @@ data class StrategyEffectivenessRow(
     val rapidWinsCount: Int = 0,
     val rapidLossesCount: Int = 0,
     val longWinsCount: Int = 0,
-    val longLossesCount: Int = 0
+    val longLossesCount: Int = 0,
+    val shortSummary: String = "",
+    val unifiedFromNote: String = "",
+    val records: List<VerifiedSignalRecord> = emptyList()
 )
 
 data class EffectivenessSummaryBoard(
@@ -280,9 +283,16 @@ object EffectivenessVerifierEngine {
                     .thenByDescending { it.totalSignals }
             )
 
-        val perStrategy = records
-            .groupBy { normalizeStrategyKey(it.strategyName) }
-            .map { (key, list) ->
+        val engineIdBySignalId = targetFolios.associate { it.signalId to it.engineId }
+        val recordsByCanonicalId = records.groupBy { rec ->
+            val eid = engineIdBySignalId[rec.signalId] ?: 0
+            UnifiedStrategyCatalog.resolveCanonical(eid, rec.strategyName).id
+        }
+
+        // Always emit ALL 8 canonical unified strategies (5 Rápidas + 3 Swing) so none are ever hidden
+        val perStrategy = UnifiedStrategyCatalog.allStrategies
+            .map { spec ->
+                val list = recordsByCanonicalId[spec.id].orEmpty().sortedByDescending { it.anchorEpochMs }
                 val hits = list.count { it.verdict == EffectivenessVerdict.ACIERTO_5_USD }
                 val fails = list.count { it.verdict == EffectivenessVerdict.FALLO }
                 val pending = list.count {
@@ -292,9 +302,9 @@ object EffectivenessVerifierEngine {
                 val rate = if (evalCount > 0) (hits.toDouble() / evalCount * 100.0) else 0.0
                 val avgUtil = list.map { it.netUtilityAfterSwapUsd }.average().takeIf { !it.isNaN() } ?: 0.0
                 StrategyEffectivenessRow(
-                    strategyKey = key,
-                    strategyName = key,
-                    isLongTerm = list.any { it.isLongTermSignal },
+                    strategyKey = spec.id,
+                    strategyName = spec.displayName,
+                    isLongTerm = spec.isSwing,
                     totalSignals = list.size,
                     evaluatedCount = evalCount,
                     hitsCount = hits,
@@ -305,14 +315,17 @@ object EffectivenessVerifierEngine {
                     rapidWinsCount = list.count { it.rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA },
                     rapidLossesCount = list.count { it.rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA },
                     longWinsCount = list.count { it.long16hVerdict == Long16hVerdict.GANADA_LARGO },
-                    longLossesCount = list.count { it.long16hVerdict == Long16hVerdict.PERDIDA_LARGO }
+                    longLossesCount = list.count { it.long16hVerdict == Long16hVerdict.PERDIDA_LARGO },
+                    shortSummary = spec.shortSummary,
+                    unifiedFromNote = spec.unifiedFromNote,
+                    records = list
                 )
             }
             .sortedWith(
                 compareByDescending<StrategyEffectivenessRow> { it.evaluatedCount > 0 }
                     .thenByDescending { it.hitRatePct }
-                    .thenByDescending { it.hitsCount }
                     .thenByDescending { it.totalSignals }
+                    .thenBy { it.isLongTerm }
             )
 
         val globalSummary = buildCategorySummary("General Total (Divisas + Acciones + Cripto)", perAsset)

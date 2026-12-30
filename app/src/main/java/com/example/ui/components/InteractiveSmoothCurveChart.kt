@@ -99,6 +99,7 @@ fun InteractiveSmoothCurveChart(
     chartHeightDp: Int = 210,
     showZoomControls: Boolean = true,
     valueFormatter: (Double) -> String = { "%.1f".format(Locale.US, it) },
+    explanation: String = "",
     modifier: Modifier = Modifier
 ) {
     val totalPoints = xLabels.size
@@ -437,6 +438,31 @@ fun InteractiveSmoothCurveChart(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        if (explanation.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "¿Qué muestra esta gráfica?",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = explanation,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
         }
     }
 }

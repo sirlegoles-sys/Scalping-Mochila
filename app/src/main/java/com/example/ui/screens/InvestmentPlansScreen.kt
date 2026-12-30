@@ -1134,13 +1134,15 @@ private fun OpenInstrumentPickerBlock(
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.primary
         )
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = onSearchChange,
-            label = { Text("Buscar activo (divisa, acción, cripto, ETF...)") },
-            placeholder = { Text("Ej: BTC, Oro, NVDA, Ecopetrol, EUR...") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("${testTagPrefix}_open_search")
+        com.example.ui.components.UniversalInstrumentSearchBox(
+            query = searchQuery,
+            onQueryChange = onSearchChange,
+            onSelectInstrument = { picked ->
+                onAddCustomTicker(picked.symbol)
+                onSearchChange("")
+            },
+            label = "Buscar y escoger activo (ej. Coca-Cola, KO, Oro, BTC, Ecopetrol)",
+            testTagPrefix = "${testTagPrefix}_open_search"
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1150,7 +1152,7 @@ private fun OpenInstrumentPickerBlock(
             OutlinedTextField(
                 value = customInput,
                 onValueChange = onCustomInputChange,
-                label = { Text("Escribe otro instrumento propio") },
+                label = { Text("O escribe otro instrumento propio") },
                 placeholder = { Text("Ej: TES, CDT, BABA, UBER...") },
                 singleLine = true,
                 modifier = Modifier.weight(1f).testTag("${testTagPrefix}_custom_ticker_input")
@@ -1158,7 +1160,9 @@ private fun OpenInstrumentPickerBlock(
             Button(
                 onClick = { onAddCustomTicker(customInput) },
                 enabled = customInput.trim().isNotEmpty(),
-                modifier = Modifier.testTag("${testTagPrefix}_btn_add_custom_ticker")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("${testTagPrefix}_btn_add_custom_ticker")
             ) {
                 Text("+ Agregar")
             }

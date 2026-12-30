@@ -325,6 +325,8 @@ private fun AuthenticatedScalpingShell(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    var highlightedNewsTitle by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(initialDeepLinkFromNotification?.eventId, state.folios.size) {
         val deepLink = initialDeepLinkFromNotification ?: return@LaunchedEffect
         val sigId = deepLink.signalId
@@ -340,6 +342,7 @@ private fun AuthenticatedScalpingShell(
         }
         when (deepLink.targetScreen) {
             LocalNotifier.TARGET_NOTICIAS -> {
+                highlightedNewsTitle = deepLink.newsTitle
                 viewModel.navigateTo(AppScreen.NOTICIAS)
                 viewModel.refreshMacroNewsNow()
                 onNotificationDeepLinkConsumed()
@@ -361,6 +364,7 @@ private fun AuthenticatedScalpingShell(
             }
             else -> {
                 if (!deepLink.newsTitle.isNullOrBlank()) {
+                    highlightedNewsTitle = deepLink.newsTitle
                     viewModel.navigateTo(AppScreen.NOTICIAS)
                     viewModel.refreshMacroNewsNow()
                 }
@@ -751,6 +755,8 @@ private fun AuthenticatedScalpingShell(
                                 onBack = { viewModel.navigateBack() },
                                 onOpenAsset = viewModel::openAssetSheet,
                                 onRefreshNews = viewModel::refreshMacroNewsNow,
+                                highlightedNewsTitle = highlightedNewsTitle,
+                                onHighlightedNewsConsumed = { highlightedNewsTitle = null },
                                 modifier = contentModifier
                             )
                             AppScreen.FORMACION -> FormacionScreen(

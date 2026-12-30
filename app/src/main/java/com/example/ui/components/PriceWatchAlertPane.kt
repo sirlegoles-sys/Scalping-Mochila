@@ -246,77 +246,18 @@ fun PriceWatchAlertPane(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            label = { Text("Escribe nombre o símbolo (ej. BTC, NVDA, EUR/USD, Oro)") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("input_watch_instrument_search")
+                        UniversalInstrumentSearchBox(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onSelectInstrument = { picked ->
+                                onAddInstrument(picked.symbol, null, null)
+                                searchQuery = ""
+                                showAddPicker = false
+                            },
+                            label = "Busca por nombre o abreviatura (ej. Coca-Cola, KO, BTC, Oro)",
+                            excludeSymbols = items.map { it.symbol.uppercase(Locale.US) }.toSet(),
+                            testTagPrefix = "watch_instrument_search"
                         )
-
-                        // Instant live dropdown suggestions right underneath the field
-                        if (liveSuggestions.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                liveSuggestions.forEach { (sym, name) ->
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                onAddInstrument(sym, null, null)
-                                                searchQuery = ""
-                                                showAddPicker = false
-                                            }
-                                            .testTag("watch_suggestion_$sym"),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = sym,
-                                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Text(
-                                                    text = name,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Icon(Icons.Rounded.Add, contentDescription = "Agregar $sym", tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (searchQuery.trim().length >= 2) {
-                            OutlinedButton(
-                                onClick = {
-                                    val customSym = searchQuery.trim().uppercase(Locale.US)
-                                    onAddInstrument(customSym, null, null)
-                                    searchQuery = ""
-                                    showAddPicker = false
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Agregar «${searchQuery.trim().uppercase(Locale.US)}» al seguimiento")
-                            }
-                        }
                     }
                 }
             }

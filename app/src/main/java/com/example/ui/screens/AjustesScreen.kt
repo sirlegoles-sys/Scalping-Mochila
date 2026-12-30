@@ -48,6 +48,7 @@ import com.example.domain.AppGovernanceRegistry
 import com.example.domain.TaskInventoryStatus
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.BrokerSelectorCard
+import com.example.ui.components.NotificationControlsCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -954,6 +955,11 @@ fun AjustesScreen(
                     }
                 }
             }
+        }
+
+        // SESIÓN Y NOTIFICACIONES: Listado completo por tipo/estrategia + Silencio programado libre
+        item {
+            NotificationControlsCard()
         }
 
         // PASO 4: Actualización directa dentro de la app

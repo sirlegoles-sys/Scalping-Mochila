@@ -439,73 +439,20 @@ fun GuidedInvestmentPlanWizardCard(
                                     color = MaterialTheme.colorScheme.primary
                                 )
 
-                                OutlinedTextField(
-                                    value = query,
-                                    onValueChange = { sectorQueries[sector] = it },
-                                    label = { Text("Buscar o escribir instrumento en ${sector.shortLabel}") },
-                                    placeholder = { Text("Ej: ${sectorPool.firstOrNull()?.ticker ?: "AAPL"}, nombre o ticker") },
-                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("wizard_sector_search_${sector.name.lowercase()}")
+                                UniversalInstrumentSearchBox(
+                                    query = query,
+                                    onQueryChange = { sectorQueries[sector] = it },
+                                    onSelectInstrument = { picked ->
+                                        onAddTicker(picked.symbol)
+                                        sectorQueries[sector] = ""
+                                    },
+                                    label = "Buscar instrumento en ${sector.shortLabel} (nombre o símbolo)",
+                                    extraPool = sectorPool.map {
+                                        SearchableInstrument(it.ticker, it.name, it.sector.shortLabel, it.catalystNoteEs)
+                                    },
+                                    excludeSymbols = selectedTickerWeights.keys.map { it.uppercase(Locale.US) }.toSet(),
+                                    testTagPrefix = "wizard_sector_search_${sector.name.lowercase()}"
                                 )
-
-                                // Instant live inline autocomplete suggestions right below input!
-                                if (inlineMatches.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        inlineMatches.forEach { opt ->
-                                            Surface(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 48.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable {
-                                                        onAddTicker(opt.ticker)
-                                                        sectorQueries[sector] = ""
-                                                    },
-                                                color = MaterialTheme.colorScheme.surface,
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = "${opt.ticker} · ${opt.name}",
-                                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        Text(
-                                                            text = "Ref. ${"%.1f".format(Locale.US, opt.baselineAnnualRatePct)}%/año · ${opt.sector.shortLabel}",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                    Icon(Icons.Rounded.Add, contentDescription = "Agregar ${opt.ticker}", tint = EmeraldPrimary)
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else if (query.trim().length >= 2) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onAddTicker(query.trim().uppercase(Locale.US))
-                                            sectorQueries[sector] = ""
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Agregar «${query.trim().uppercase(Locale.US)}» manualmente")
-                                    }
-                                }
 
                                 // Chosen instruments in this sector with editable % field right beside each!
                                 if (sectorSelectedTickers.isNotEmpty()) {
