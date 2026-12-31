@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -305,6 +306,75 @@ fun AjustesScreen(
                             containerColor = EmeraldContainer.copy(alpha = 0.7f),
                             contentColor = EmeraldOnContainer
                         )
+                    }
+
+                    // Active Plan Selector: Gratis vs Pro
+                    val accountStore = remember(context) { com.example.data.UserAccountStore(context) }
+                    var activePlan by remember { mutableStateOf(accountStore.read().membershipPlan) }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ajustes_membership_plan_card"),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Modalidad de acceso actual",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                )
+                                SemanticPill(
+                                    text = activePlan.labelEs,
+                                    containerColor = if (activePlan == com.example.data.MembershipPlan.PRO) AmberContainer else CyanContainer,
+                                    contentColor = if (activePlan == com.example.data.MembershipPlan.PRO) AmberOnContainer else CyanOnContainer
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = activePlan == com.example.data.MembershipPlan.FREE,
+                                    onClick = {
+                                        activePlan = accountStore.setMembershipPlan(com.example.data.MembershipPlan.FREE).membershipPlan
+                                    },
+                                    label = { Text("Plan Gratis ($0)") },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("ajustes_plan_free")
+                                )
+                                FilterChip(
+                                    selected = activePlan == com.example.data.MembershipPlan.PRO,
+                                    onClick = {
+                                        activePlan = accountStore.setMembershipPlan(com.example.data.MembershipPlan.PRO).membershipPlan
+                                    },
+                                    label = { Text("Plan Pro") },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("ajustes_plan_pro")
+                                )
+                            }
+                            Text(
+                                text = if (activePlan == com.example.data.MembershipPlan.PRO) {
+                                    "Plan Pro activo en modo acceso de lanzamiento (8 estrategias Rápidas + Swing, comparador multi-activo, verificador completo e IA). La facturación automática se conectará con Google Play Billing al publicar en tienda."
+                                } else {
+                                    "Plan Gratis activo ($0/mes). Puedes cambiar a Plan Pro en cualquier momento para desbloquear todas las funciones avanzadas."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     // Biometric Fingerprint Lock Switch

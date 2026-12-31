@@ -100,21 +100,25 @@ jobs:
           fi
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
-      - name: Configurar google-services.json para Firebase (si falta en el repo)
+      - name: Configurar google-services.json para Firebase
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -f "app/google-services.json" ]; then
-            if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 -d > app/google-services.json
-              echo "app/google-services.json restaurado desde secreto GOOGLE_SERVICES_JSON_BASE64"
-            elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-              echo "app/google-services.json restaurado desde secreto GOOGLE_SERVICES_JSON"
-            else
-              echo "::warning::app/google-services.json no está en el repo ni en GitHub Secrets; la APK compilará en modo local sin Firebase Cloud."
-            fi
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n' | base64 -d > app/google-services.json
+            echo "app/google-services.json escrito desde secreto GOOGLE_SERVICES_JSON_BASE64"
+          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "app/google-services.json escrito desde secreto GOOGLE_SERVICES_JSON"
+          elif [ -f "app/google-services.json" ]; then
+            echo "Usando app/google-services.json presente en el repositorio"
+          else
+            echo "::warning::app/google-services.json no está en el repo ni en GitHub Secrets; la APK compilará en modo local sin Firebase Cloud."
+          fi
+          if [ -f "app/google-services.json" ]; then
+            PROJECT_ID=$(jq -r '.project_info.project_id // empty' app/google-services.json || true)
+            echo "Firebase configurado correctamente para proyecto: ${PROJECT_ID:-desconocido}"
           fi
 
       - name: Dar permiso de ejecución a gradlew

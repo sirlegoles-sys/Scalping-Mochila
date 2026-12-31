@@ -238,6 +238,46 @@ fun registerNewAccountAndSendVerification(
 }
 
 /**
+ * Resends the Firebase email verification link to the currently registered (unverified) Firebase user.
+ */
+fun resendVerificationEmail(
+    languageCode: String = java.util.Locale.getDefault().language,
+    onSent: (String) -> Unit,
+    onError: (String) -> Unit,
+    scope: CoroutineScope
+) {
+    val lang = com.example.domain.AppLanguage.fromCode(languageCode)
+    scope.launch {
+        try {
+            val auth = Firebase.auth
+            val user = auth.currentUser
+            if (user == null) {
+                onError("Primero ingresa tu correo y contraseña y toca «Registrarse y enviar correo de confirmación».")
+                return@launch
+            }
+            user.reload().await()
+            if (user.isEmailVerified) {
+                onSent("Tu correo (${user.email}) ya está confirmado. Pulsa «Ya confirmé mi correo · Entrar».")
+                return@launch
+            }
+            auth.setLanguageCode(lang.code)
+            user.sendEmailVerification().await()
+            onSent("Reenviamos un nuevo enlace de confirmación a ${user.email}. Revisa tu bandeja de entrada o carpeta Spam y toca el enlace.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.localizedMessage.orEmpty()
+            val friendly = if (msg.contains("TOO_MANY_REQUESTS", ignoreCase = true) || msg.contains("unusual activity", ignoreCase = true)) {
+                "Espera 1 minuto antes de pedir otro reenvío y revisa tu bandeja de entrada o Spam."
+            } else {
+                msg.ifBlank { "No se pudo reenviar el correo de confirmación." }
+            }
+            onError(friendly)
+        }
+    }
+}
+
+/**
  * Signs in an EXISTING account with Email + Password in Firebase Auth.
  * If the account exists but its email has NOT been verified yet, blocks entry and sends
  * a fresh verification email link.

@@ -83,8 +83,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import com.example.R
 import com.example.data.LocalUserAccountState
+import com.example.data.MembershipPlan
 import com.example.data.UserAccountStore
 import com.example.data.firebase.UserCloudRepository
 import com.example.domain.CountryProjectEngine
@@ -93,6 +97,7 @@ import com.example.ui.auth.attemptAutoSignIn
 import com.example.ui.auth.checkEmailVerificationConfirmed
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.registerNewAccountAndSendVerification
+import com.example.ui.auth.resendVerificationEmail
 import com.example.ui.auth.signInExistingEmailAccount
 import com.example.ui.theme.CommandGoldAccent
 import com.example.ui.theme.CommandNavyDark
@@ -154,6 +159,7 @@ fun WelcomeAuthScreen(
     }
     var avatarLocalPath by remember { mutableStateOf(initialAccount.avatarLocalPath) }
     var enableBiometric by remember { mutableStateOf(initialAccount.biometricEnabled) }
+    var selectedPlan by remember { mutableStateOf(initialAccount.membershipPlan) }
     var disclaimerAccepted by remember { mutableStateOf(initialAccount.hasLegalAndDataConsent) }
     var personalDataAccepted by remember { mutableStateOf(initialAccount.hasLegalAndDataConsent) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -646,6 +652,172 @@ fun WelcomeAuthScreen(
                 }
             }
 
+            // Explicit Membership Choice Card: Plan Gratis ($0) vs Plan Pro (Pago / Suscripción)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_plan_selector_card"),
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White,
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.55f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = "Seleccionar plan Gratis o Pro",
+                            tint = Color(0xFFD99216),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "¿Cómo deseas ingresar? Plan Gratis o Pro",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color(0xFF263A4D)
+                            )
+                            Text(
+                                text = "Elige tu modalidad antes de confirmar tu acceso. Podrás cambiarla después en Ajustes.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF53697D)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val isFree = selectedPlan == MembershipPlan.FREE
+                        val isPro = selectedPlan == MembershipPlan.PRO
+
+                        // Plan Gratis Card
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 132.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { selectedPlan = MembershipPlan.FREE }
+                                .testTag("auth_plan_free_card"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isFree) Color(0xFFE7F2F8) else Color(0xFFF8FAFC),
+                            border = BorderStroke(
+                                width = if (isFree) 2.dp else 1.dp,
+                                color = if (isFree) Color(0xFF4A90B8) else Color(0xFFCBD8E4)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Plan Gratis",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color(0xFF263A4D)
+                                    )
+                                    if (isFree) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Plan Gratis seleccionado",
+                                            tint = Color(0xFF4A90B8),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "$0 / mes",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFF4A90B8)
+                                )
+                                Text(
+                                    text = "• Radar en vivo y volatilidad\n• Noticias globales\n• Buscador y bitácora personal",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF53697D)
+                                )
+                            }
+                        }
+
+                        // Plan Pro Card
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 132.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { selectedPlan = MembershipPlan.PRO }
+                                .testTag("auth_plan_pro_card"),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isPro) Color(0xFFFDF3DC) else Color(0xFFF8FAFC),
+                            border = BorderStroke(
+                                width = if (isPro) 2.dp else 1.dp,
+                                color = if (isPro) Color(0xFFD99216) else Color(0xFFCBD8E4)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Plan Pro",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color(0xFF6B4707)
+                                    )
+                                    if (isPro) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Plan Pro seleccionado",
+                                            tint = Color(0xFFD99216),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Suscripción Pro",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFFD99216)
+                                )
+                                Text(
+                                    text = "• 8 estrategias (Rápidas + Swing)\n• Efectividad y comparador\n• Consultor IA y alertas VIP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF53697D)
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedPlan == MembershipPlan.PRO) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFFFF8E8),
+                            border = BorderStroke(1.dp, Color(0xFFE5A93C))
+                        ) {
+                            Text(
+                                text = "Modalidad Pro seleccionada: acceso completo habilitado en fase de lanzamiento mientras se activa el cobro oficial por Google Play Billing al publicar en tienda.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF6B4707),
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Mandatory Legal Shield #1: Financial Responsibility & Educational Guide Terms
             ConsentCheckCard(
                 checked = disclaimerAccepted,
@@ -735,7 +907,8 @@ fun WelcomeAuthScreen(
                                     displayName = displayName.ifBlank { fbUser?.displayName },
                                     email = fbUser?.email ?: emailInput,
                                     photoUrl = fbUser?.photoUrl?.toString(),
-                                    enableBiometric = enableBiometric
+                                    enableBiometric = enableBiometric,
+                                    membershipPlan = selectedPlan
                                 )
                                 if (fbUser != null) {
                                     scope.launch {
@@ -839,6 +1012,23 @@ fun WelcomeAuthScreen(
                     passwordInput.length < 6 -> {
                         errorMessage = "Ingresa una contraseña de al menos 6 caracteres."
                     }
+                    firebaseAvailable && isRegisterMode && verificationLinkSent -> {
+                        errorMessage = null
+                        infoBanner = null
+                        isLoading = true
+                        resendVerificationEmail(
+                            languageCode = selectedLanguage,
+                            onSent = { msg ->
+                                isLoading = false
+                                infoBanner = msg
+                            },
+                            onError = { err ->
+                                isLoading = false
+                                errorMessage = err
+                            },
+                            scope = scope
+                        )
+                    }
                     firebaseAvailable && isRegisterMode -> {
                         errorMessage = null
                         infoBanner = null
@@ -883,7 +1073,8 @@ fun WelcomeAuthScreen(
                                     displayName = verifiedName.ifBlank { cleanName.ifBlank { verifiedEmail.substringBefore("@") } },
                                     email = verifiedEmail.ifBlank { cleanEmail },
                                     avatarLocalPath = avatarLocalPath,
-                                    enableBiometric = enableBiometric
+                                    enableBiometric = enableBiometric,
+                                    membershipPlan = selectedPlan
                                 )
                                 if (uid.isNotBlank()) {
                                     scope.launch {
@@ -936,7 +1127,8 @@ fun WelcomeAuthScreen(
                                 displayName = cleanName.ifBlank { initialAccount.displayName.ifBlank { cleanEmail.substringBefore("@") } },
                                 email = cleanEmail,
                                 avatarLocalPath = avatarLocalPath,
-                                enableBiometric = enableBiometric
+                                enableBiometric = enableBiometric,
+                                membershipPlan = selectedPlan
                             )
                             onAuthSuccess(saved)
                         } else {
@@ -994,7 +1186,8 @@ fun WelcomeAuthScreen(
                                         displayName = verifiedName.ifBlank { displayName.trim().ifBlank { verifiedEmail.substringBefore("@") } },
                                         email = verifiedEmail.ifBlank { emailInput.trim() },
                                         avatarLocalPath = avatarLocalPath,
-                                        enableBiometric = enableBiometric
+                                        enableBiometric = enableBiometric,
+                                        membershipPlan = selectedPlan
                                     )
                                     if (uid.isNotBlank()) {
                                         scope.launch {
@@ -1114,7 +1307,8 @@ fun WelcomeAuthScreen(
                                     displayName = displayName.trim().ifBlank { pendingLocalVerifyEmail!!.substringBefore("@") },
                                     email = pendingLocalVerifyEmail!!,
                                     avatarLocalPath = avatarLocalPath,
-                                    enableBiometric = enableBiometric
+                                    enableBiometric = enableBiometric,
+                                    membershipPlan = selectedPlan
                                 )
                                 onAuthSuccess(saved)
                             } else {

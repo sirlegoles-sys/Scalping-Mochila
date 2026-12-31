@@ -7,6 +7,21 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
+enum class MembershipPlan(
+    val code: String,
+    val labelEs: String,
+    val badgeEs: String,
+    val priceTagEs: String
+) {
+    FREE("FREE", "Plan Gratis", "GRATIS", "$0 / mes"),
+    PRO("PRO", "Plan Pro", "PRO", "Suscripción Pro");
+
+    companion object {
+        fun fromCode(raw: String?): MembershipPlan =
+            entries.firstOrNull { it.code.equals(raw?.trim(), ignoreCase = true) } ?: FREE
+    }
+}
+
 data class LocalUserAccountState(
     val isSignedIn: Boolean = false,
     val uid: String = "",
@@ -20,7 +35,8 @@ data class LocalUserAccountState(
     val personalDataConsentAcceptedAtUtc: String = "",
     val financialControlConsentAcceptedAtUtc: String = "",
     val emailVerificationVersion: Int = 0,
-    val emailVerifiedAtUtc: String = ""
+    val emailVerifiedAtUtc: String = "",
+    val membershipPlan: MembershipPlan = MembershipPlan.FREE
 ) {
     val hasLegalAndDataConsent: Boolean
         get() = legalDisclaimerAcceptedAtUtc.isNotBlank() && personalDataConsentAcceptedAtUtc.isNotBlank()
@@ -44,7 +60,7 @@ data class LocalUserAccountState(
 
 /**
  * Persistent per-user account, face/avatar photo, biometric lock preference,
- * email verification policy state, and legal/data/financial responsibility consent audit trail.
+ * membership plan (Gratis vs Pro), email verification policy state, and legal/data/financial consent audit trail.
  */
 class UserAccountStore(context: Context) {
     private val appContext = context.applicationContext
@@ -63,7 +79,8 @@ class UserAccountStore(context: Context) {
         personalDataConsentAcceptedAtUtc = prefs.getString(KEY_DATA_AT, "") ?: "",
         financialControlConsentAcceptedAtUtc = prefs.getString(KEY_FIN_AT, "") ?: "",
         emailVerificationVersion = prefs.getInt(KEY_EMAIL_VERIF_VERSION, 0),
-        emailVerifiedAtUtc = prefs.getString(KEY_EMAIL_VERIF_AT, "") ?: ""
+        emailVerifiedAtUtc = prefs.getString(KEY_EMAIL_VERIF_AT, "") ?: "",
+        membershipPlan = MembershipPlan.fromCode(prefs.getString(KEY_MEMBERSHIP_PLAN, MembershipPlan.FREE.code))
     )
 
     fun signInWithEmailProfile(
@@ -71,7 +88,8 @@ class UserAccountStore(context: Context) {
         email: String,
         avatarLocalPath: String = read().avatarLocalPath,
         enableBiometric: Boolean = false,
-        emailVerifiedConfirmed: Boolean = true
+        emailVerifiedConfirmed: Boolean = true,
+        membershipPlan: MembershipPlan = read().membershipPlan
     ): LocalUserAccountState {
         val now = SessionCalendar.formatUtcIso(System.currentTimeMillis())
         val existingUid = prefs.getString(KEY_UID, "").orEmpty()
@@ -88,6 +106,7 @@ class UserAccountStore(context: Context) {
             .putBoolean(KEY_BIOMETRIC, enableBiometric)
             .putString(KEY_LEGAL_AT, now)
             .putString(KEY_DATA_AT, now)
+            .putString(KEY_MEMBERSHIP_PLAN, membershipPlan.code)
         if (emailVerifiedConfirmed) {
             editor.putInt(KEY_EMAIL_VERIF_VERSION, REQUIRED_EMAIL_VERIFICATION_VERSION)
             editor.putString(KEY_EMAIL_VERIF_AT, now)
@@ -102,7 +121,8 @@ class UserAccountStore(context: Context) {
         email: String?,
         photoUrl: String?,
         enableBiometric: Boolean? = null,
-        markEmailVerified: Boolean = true
+        markEmailVerified: Boolean = true,
+        membershipPlan: MembershipPlan? = null
     ): LocalUserAccountState {
         val now = SessionCalendar.formatUtcIso(System.currentTimeMillis())
         val current = read()
@@ -120,11 +140,17 @@ class UserAccountStore(context: Context) {
             .putBoolean(KEY_BIOMETRIC, enableBiometric ?: current.biometricEnabled)
             .putString(KEY_LEGAL_AT, current.legalDisclaimerAcceptedAtUtc.ifBlank { now })
             .putString(KEY_DATA_AT, current.personalDataConsentAcceptedAtUtc.ifBlank { now })
+            .putString(KEY_MEMBERSHIP_PLAN, (membershipPlan ?: current.membershipPlan).code)
         if (markEmailVerified) {
             editor.putInt(KEY_EMAIL_VERIF_VERSION, REQUIRED_EMAIL_VERIFICATION_VERSION)
             editor.putString(KEY_EMAIL_VERIF_AT, now)
         }
         editor.apply()
+        return read()
+    }
+
+    fun setMembershipPlan(plan: MembershipPlan): LocalUserAccountState {
+        prefs.edit().putString(KEY_MEMBERSHIP_PLAN, plan.code).apply()
         return read()
     }
 
@@ -188,7 +214,7 @@ class UserAccountStore(context: Context) {
     }
 
     companion object {
-        const val REQUIRED_EMAIL_VERIFICATION_VERSION = 3
+        const val REQUIRED_EMAIL_VERIFICATION_VERSION = 4
         private const val PREFS_NAME = "scalping_user_account_v1"
         private const val AVATAR_FILE_NAME = "profile_avatar.jpg"
         private const val KEY_SIGNED_IN = "signed_in"
@@ -204,5 +230,6 @@ class UserAccountStore(context: Context) {
         private const val KEY_FIN_AT = "financial_control_consent_at"
         private const val KEY_EMAIL_VERIF_VERSION = "email_verification_version"
         private const val KEY_EMAIL_VERIF_AT = "email_verified_at"
+        private const val KEY_MEMBERSHIP_PLAN = "membership_plan"
     }
 }
