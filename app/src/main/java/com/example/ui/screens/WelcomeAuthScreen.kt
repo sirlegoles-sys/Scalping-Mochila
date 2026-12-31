@@ -801,16 +801,24 @@ fun WelcomeAuthScreen(
                     }
 
                     if (selectedPlan == MembershipPlan.PRO) {
+                        val canUseProNow = com.example.domain.ProAccessGate.canActivateProDirectly(
+                            email = emailInput.ifBlank { initialAccount.email },
+                            hasVerifiedPaidPro = initialAccount.hasVerifiedPaidPro
+                        )
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFFFF8E8),
-                            border = BorderStroke(1.dp, Color(0xFFE5A93C))
+                            color = if (canUseProNow) Color(0xFFE2F4EC) else Color(0xFFFFF8E8),
+                            border = BorderStroke(1.dp, if (canUseProNow) Color(0xFF3FA37C) else Color(0xFFE5A93C))
                         ) {
                             Text(
-                                text = "Modalidad Pro seleccionada: acceso completo habilitado en fase de lanzamiento mientras se activa el cobro oficial por Google Play Billing al publicar en tienda.",
+                                text = if (canUseProNow) {
+                                    "Plan Pro verificado para esta cuenta: al iniciar sesión tendrás acceso completo a las herramientas Pro."
+                                } else {
+                                    "Plan Pro requiere suscripción paga activa en Google Play. Si aún no tienes suscripción activa, selecciona «Plan Gratis ($0)» para ingresar de inmediato."
+                                },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF6B4707),
+                                color = if (canUseProNow) Color(0xFF1D6247) else Color(0xFF6B4707),
                                 modifier = Modifier.padding(10.dp)
                             )
                         }
@@ -902,10 +910,19 @@ fun WelcomeAuthScreen(
                                 isLoading = false
                                 onSelectCountry(selectedCountry)
                                 val fbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                                val googleEmail = fbUser?.email ?: emailInput
+                                if (selectedPlan == MembershipPlan.PRO && !com.example.domain.ProAccessGate.canActivateProDirectly(
+                                        email = googleEmail,
+                                        hasVerifiedPaidPro = initialAccount.hasVerifiedPaidPro
+                                    )
+                                ) {
+                                    errorMessage = "Esta cuenta aún no tiene suscripción Plan Pro paga activa. Selecciona «Plan Gratis ($0)» arriba para ingresar de inmediato."
+                                    return@onGoogleSignInClicked
+                                }
                                 val synced = accountStore.syncGoogleSignInProfile(
                                     uid = fbUser?.uid ?: "google_user",
                                     displayName = displayName.ifBlank { fbUser?.displayName },
-                                    email = fbUser?.email ?: emailInput,
+                                    email = googleEmail,
                                     photoUrl = fbUser?.photoUrl?.toString(),
                                     enableBiometric = enableBiometric,
                                     membershipPlan = selectedPlan
@@ -1011,6 +1028,12 @@ fun WelcomeAuthScreen(
                     }
                     passwordInput.length < 6 -> {
                         errorMessage = "Ingresa una contraseña de al menos 6 caracteres."
+                    }
+                    selectedPlan == MembershipPlan.PRO && !com.example.domain.ProAccessGate.canActivateProDirectly(
+                        email = cleanEmail,
+                        hasVerifiedPaidPro = initialAccount.hasVerifiedPaidPro
+                    ) -> {
+                        errorMessage = "Plan Pro requiere suscripción paga activa en Google Play. Selecciona «Plan Gratis ($0)» arriba para crear tu cuenta o ingresar de inmediato."
                     }
                     firebaseAvailable && isRegisterMode && verificationLinkSent -> {
                         errorMessage = null

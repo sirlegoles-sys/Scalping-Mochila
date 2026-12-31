@@ -151,21 +151,11 @@ fun MasScreen(
                 icon = Icons.Rounded.AccountBalanceWallet,
                 iconBg = AmberContainer,
                 iconTint = AmberOnContainer,
-                title = "Control Financiero (${state.selectedBroker})",
-                subtitle = "Entradas, informes diarios/semanales/mensuales y CSV (${state.journalEntries.size} reg.)"
+                title = "Inversión y Finanzas (${state.selectedBroker})",
+                subtitle = "Planes, Simulador de Entradas (Manual o Foto IA) e Informes Gerenciales PDF",
+                testTag = "mas_inversion_finanzas"
             ) {
-                onNavigate(AppScreen.BITACORA)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.TrendingUp,
-                iconBg = EmeraldContainer,
-                iconTint = EmeraldOnContainer,
-                title = "Tendencias M15 / H1",
-                subtitle = "Escalera % desde apertura y lectura limpia (${state.trendSnapshots.size} activos)"
-            ) {
-                onNavigate(AppScreen.TENDENCIAS)
+                onNavigate(AppScreen.INVERSION)
             }
         }
         item {
@@ -224,17 +214,6 @@ fun MasScreen(
                 if (!ok) {
                     Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
                 }
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.Science,
-                iconBg = CeruleanContainer,
-                iconTint = CeruleanOnContainer,
-                title = "Pruebas técnicas",
-                subtitle = "Paridad determinista, calendario y auditoría interna"
-            ) {
-                onNavigate(AppScreen.PARIDAD)
             }
         }
     }

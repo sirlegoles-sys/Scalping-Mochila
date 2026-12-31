@@ -36,8 +36,12 @@ data class LocalUserAccountState(
     val financialControlConsentAcceptedAtUtc: String = "",
     val emailVerificationVersion: Int = 0,
     val emailVerifiedAtUtc: String = "",
-    val membershipPlan: MembershipPlan = MembershipPlan.FREE
+    val membershipPlan: MembershipPlan = MembershipPlan.FREE,
+    val hasVerifiedPaidPro: Boolean = false
 ) {
+    val isEffectivePro: Boolean
+        get() = com.example.domain.ProAccessGate.hasEffectiveProAccess(this)
+
     val hasLegalAndDataConsent: Boolean
         get() = legalDisclaimerAcceptedAtUtc.isNotBlank() && personalDataConsentAcceptedAtUtc.isNotBlank()
 
@@ -66,22 +70,33 @@ class UserAccountStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun read(): LocalUserAccountState = LocalUserAccountState(
-        isSignedIn = prefs.getBoolean(KEY_SIGNED_IN, false),
-        uid = prefs.getString(KEY_UID, "") ?: "",
-        displayName = prefs.getString(KEY_NAME, "") ?: "",
-        email = prefs.getString(KEY_EMAIL, "") ?: "",
-        avatarLocalPath = prefs.getString(KEY_AVATAR_PATH, "") ?: "",
-        photoUrl = prefs.getString(KEY_PHOTO_URL, "") ?: "",
-        authMethod = prefs.getString(KEY_AUTH_METHOD, "CORREO") ?: "CORREO",
-        biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC, false),
-        legalDisclaimerAcceptedAtUtc = prefs.getString(KEY_LEGAL_AT, "") ?: "",
-        personalDataConsentAcceptedAtUtc = prefs.getString(KEY_DATA_AT, "") ?: "",
-        financialControlConsentAcceptedAtUtc = prefs.getString(KEY_FIN_AT, "") ?: "",
-        emailVerificationVersion = prefs.getInt(KEY_EMAIL_VERIF_VERSION, 0),
-        emailVerifiedAtUtc = prefs.getString(KEY_EMAIL_VERIF_AT, "") ?: "",
-        membershipPlan = MembershipPlan.fromCode(prefs.getString(KEY_MEMBERSHIP_PLAN, MembershipPlan.FREE.code))
-    )
+    fun read(): LocalUserAccountState {
+        val email = prefs.getString(KEY_EMAIL, "") ?: ""
+        val paidPro = prefs.getBoolean(KEY_VERIFIED_PAID_PRO, false)
+        val storedPlan = MembershipPlan.fromCode(prefs.getString(KEY_MEMBERSHIP_PLAN, MembershipPlan.FREE.code))
+        val effectivePlan = if (storedPlan == MembershipPlan.PRO && !com.example.domain.ProAccessGate.canActivateProDirectly(email, paidPro)) {
+            MembershipPlan.FREE
+        } else {
+            storedPlan
+        }
+        return LocalUserAccountState(
+            isSignedIn = prefs.getBoolean(KEY_SIGNED_IN, false),
+            uid = prefs.getString(KEY_UID, "") ?: "",
+            displayName = prefs.getString(KEY_NAME, "") ?: "",
+            email = email,
+            avatarLocalPath = prefs.getString(KEY_AVATAR_PATH, "") ?: "",
+            photoUrl = prefs.getString(KEY_PHOTO_URL, "") ?: "",
+            authMethod = prefs.getString(KEY_AUTH_METHOD, "CORREO") ?: "CORREO",
+            biometricEnabled = prefs.getBoolean(KEY_BIOMETRIC, false),
+            legalDisclaimerAcceptedAtUtc = prefs.getString(KEY_LEGAL_AT, "") ?: "",
+            personalDataConsentAcceptedAtUtc = prefs.getString(KEY_DATA_AT, "") ?: "",
+            financialControlConsentAcceptedAtUtc = prefs.getString(KEY_FIN_AT, "") ?: "",
+            emailVerificationVersion = prefs.getInt(KEY_EMAIL_VERIF_VERSION, 0),
+            emailVerifiedAtUtc = prefs.getString(KEY_EMAIL_VERIF_AT, "") ?: "",
+            membershipPlan = effectivePlan,
+            hasVerifiedPaidPro = paidPro
+        )
+    }
 
     fun signInWithEmailProfile(
         displayName: String,
@@ -96,6 +111,12 @@ class UserAccountStore(context: Context) {
         val uid = existingUid.ifBlank { "usr_${UUID.randomUUID().toString().replace("-", "").take(16)}" }
         val cleanName = displayName.trim().ifBlank { email.substringBefore("@").ifBlank { "Trader" } }
         val cleanEmail = email.trim().lowercase()
+        val paidPro = prefs.getBoolean(KEY_VERIFIED_PAID_PRO, false)
+        val allowedPlan = if (membershipPlan == MembershipPlan.PRO && !com.example.domain.ProAccessGate.canActivateProDirectly(cleanEmail, paidPro)) {
+            MembershipPlan.FREE
+        } else {
+            membershipPlan
+        }
         val editor = prefs.edit()
             .putBoolean(KEY_SIGNED_IN, true)
             .putString(KEY_UID, uid)
@@ -106,7 +127,7 @@ class UserAccountStore(context: Context) {
             .putBoolean(KEY_BIOMETRIC, enableBiometric)
             .putString(KEY_LEGAL_AT, now)
             .putString(KEY_DATA_AT, now)
-            .putString(KEY_MEMBERSHIP_PLAN, membershipPlan.code)
+            .putString(KEY_MEMBERSHIP_PLAN, allowedPlan.code)
         if (emailVerifiedConfirmed) {
             editor.putInt(KEY_EMAIL_VERIF_VERSION, REQUIRED_EMAIL_VERIFICATION_VERSION)
             editor.putString(KEY_EMAIL_VERIF_AT, now)
@@ -130,17 +151,24 @@ class UserAccountStore(context: Context) {
             ?: current.displayName.takeIf { it.isNotBlank() }
             ?: email?.substringBefore("@")?.ifBlank { "Trader" }
             ?: "Trader"
+        val resolvedEmail = email?.trim().orEmpty().ifBlank { current.email }
+        val requestedPlan = membershipPlan ?: current.membershipPlan
+        val allowedPlan = if (requestedPlan == MembershipPlan.PRO && !com.example.domain.ProAccessGate.canActivateProDirectly(resolvedEmail, current.hasVerifiedPaidPro)) {
+            MembershipPlan.FREE
+        } else {
+            requestedPlan
+        }
         val editor = prefs.edit()
             .putBoolean(KEY_SIGNED_IN, true)
             .putString(KEY_UID, uid)
             .putString(KEY_NAME, resolvedName)
-            .putString(KEY_EMAIL, email?.trim().orEmpty().ifBlank { current.email })
+            .putString(KEY_EMAIL, resolvedEmail)
             .putString(KEY_PHOTO_URL, photoUrl?.trim().orEmpty().ifBlank { current.photoUrl })
             .putString(KEY_AUTH_METHOD, "GOOGLE")
             .putBoolean(KEY_BIOMETRIC, enableBiometric ?: current.biometricEnabled)
             .putString(KEY_LEGAL_AT, current.legalDisclaimerAcceptedAtUtc.ifBlank { now })
             .putString(KEY_DATA_AT, current.personalDataConsentAcceptedAtUtc.ifBlank { now })
-            .putString(KEY_MEMBERSHIP_PLAN, (membershipPlan ?: current.membershipPlan).code)
+            .putString(KEY_MEMBERSHIP_PLAN, allowedPlan.code)
         if (markEmailVerified) {
             editor.putInt(KEY_EMAIL_VERIF_VERSION, REQUIRED_EMAIL_VERIFICATION_VERSION)
             editor.putString(KEY_EMAIL_VERIF_AT, now)
@@ -150,7 +178,13 @@ class UserAccountStore(context: Context) {
     }
 
     fun setMembershipPlan(plan: MembershipPlan): LocalUserAccountState {
-        prefs.edit().putString(KEY_MEMBERSHIP_PLAN, plan.code).apply()
+        val current = read()
+        val allowed = if (plan == MembershipPlan.PRO && !com.example.domain.ProAccessGate.canActivateProDirectly(current.email, current.hasVerifiedPaidPro)) {
+            MembershipPlan.FREE
+        } else {
+            plan
+        }
+        prefs.edit().putString(KEY_MEMBERSHIP_PLAN, allowed.code).apply()
         return read()
     }
 
@@ -231,5 +265,6 @@ class UserAccountStore(context: Context) {
         private const val KEY_EMAIL_VERIF_VERSION = "email_verification_version"
         private const val KEY_EMAIL_VERIF_AT = "email_verified_at"
         private const val KEY_MEMBERSHIP_PLAN = "membership_plan"
+        private const val KEY_VERIFIED_PAID_PRO = "verified_paid_pro"
     }
 }

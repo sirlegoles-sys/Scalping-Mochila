@@ -302,6 +302,8 @@ fun ScalpingApp(
         AuthenticatedScalpingShell(
             viewModel = viewModel,
             firebaseAvailable = firebaseAvailable,
+            isEffectivePro = localAccount.isEffectivePro,
+            onAccountUpdated = { updated -> localAccount = updated },
             onLocalSignOut = {
                 localAccount = accountStore.signOut()
                 biometricUnlocked = false
@@ -316,6 +318,8 @@ fun ScalpingApp(
 private fun AuthenticatedScalpingShell(
     viewModel: ScalpingViewModel,
     firebaseAvailable: Boolean,
+    isEffectivePro: Boolean,
+    onAccountUpdated: (com.example.data.LocalUserAccountState) -> Unit,
     onLocalSignOut: () -> Unit,
     initialDeepLinkFromNotification: NotificationDeepLink? = null,
     onNotificationDeepLinkConsumed: () -> Unit = {}
@@ -402,7 +406,6 @@ private fun AuthenticatedScalpingShell(
             val isExpanded = maxWidth >= 840.dp
             val useRail = maxWidth >= 600.dp
 
-            var showAdBandPreview by remember { mutableStateOf(true) }
             var headerNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             LaunchedEffect(Unit) {
                 while (true) {
@@ -437,11 +440,6 @@ private fun AuthenticatedScalpingShell(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            if (showAdBandPreview) {
-                                AdBannerPreviewStrip(
-                                    onHidePreview = { showAdBandPreview = false }
-                                )
-                            }
                             FloatingFintechBottomDock(
                                 currentTab = state.currentTab,
                                 liveBadgeCount = state.liveFoliosCount,
@@ -565,6 +563,8 @@ private fun AuthenticatedScalpingShell(
                                 onSelectCountry = { code ->
                                     viewModel.setUserCountryAndLanguage(code, state.languageCode)
                                 },
+                                isEffectivePro = isEffectivePro,
+                                onOpenPlanSettings = { viewModel.navigateTo(AppScreen.AJUSTES) },
                                 modifier = contentModifier
                             )
                             AppScreen.TENDENCIAS -> TendenciasScreen(
@@ -677,6 +677,9 @@ private fun AuthenticatedScalpingShell(
                                 },
                                 onSelectBroker = viewModel::setSelectedBroker,
                                 onSetBrokerClockOffset = viewModel::setBrokerClockOffsetSec,
+                                onOpenTechnicalLogs = { viewModel.navigateTo(AppScreen.BITACORA) },
+                                onOpenParityTests = { viewModel.navigateTo(AppScreen.PARIDAD) },
+                                onPlanChanged = onAccountUpdated,
                                 modifier = contentModifier
                             )
                             AppScreen.BITACORA -> AuditLogScreen(
@@ -708,38 +711,68 @@ private fun AuthenticatedScalpingShell(
                                 onRunNineDayDiagnostics = viewModel::runNineDayDiagnostics,
                                 modifier = contentModifier
                             )
-                            AppScreen.COMPARADOR -> ComparatorScreen(
-                                state = state,
-                                onBack = { viewModel.navigateBack() },
-                                onSelectCanvas = viewModel::selectComparatorCanvas,
-                                onAddBlankCanvas = viewModel::addBlankComparatorCanvas,
-                                onRemoveCanvas = viewModel::removeComparatorCanvas,
-                                onUnlinkCanvasAlert = viewModel::unlinkActiveCanvasAlert,
-                                onToggleSymbol = viewModel::toggleComparatorSymbol,
-                                onLoadSymbolGroup = { syms, subtitle ->
-                                    viewModel.openAssetsInComparator(syms, subtitle = subtitle)
-                                },
-                                onInspectDivergenceFolio = viewModel::openDivergenceAlertInComparator,
-                                onClearAll = viewModel::clearComparatorSymbols,
-                                onOpenAsset = viewModel::openAssetSheet,
-                                onOpenFolio = viewModel::openFolioScreen,
-                                onTriggerLiveScan = viewModel::triggerLiveScan,
-                                onToggleTemporalidadSymbol = viewModel::toggleTemporalidadSymbol,
-                                onSelectTemporalidadSlotTf = viewModel::setTemporalidadSlotTimeframe,
-                                onRefreshTemporalidad = viewModel::refreshTemporalidadData,
-                                onAddPriceWatch = viewModel::addPriceWatchItem,
-                                onUpdatePriceWatchPoints = viewModel::updatePriceWatchPoints,
-                                onRemovePriceWatch = viewModel::removePriceWatchItem,
-                                modifier = contentModifier
-                            )
-                            AppScreen.EFECTIVIDAD -> EffectivenessScreen(
-                                state = state,
-                                onBack = { viewModel.navigateBack() },
-                                onOpenAsset = viewModel::openAssetSheet,
-                                onOpenFolio = viewModel::openFolioScreen,
-                                onVerifyNow = viewModel::reVerifyLiveFolios,
-                                modifier = contentModifier
-                            )
+                            AppScreen.COMPARADOR -> if (isEffectivePro) {
+                                ComparatorScreen(
+                                    state = state,
+                                    onBack = { viewModel.navigateBack() },
+                                    onSelectCanvas = viewModel::selectComparatorCanvas,
+                                    onAddBlankCanvas = viewModel::addBlankComparatorCanvas,
+                                    onRemoveCanvas = viewModel::removeComparatorCanvas,
+                                    onUnlinkCanvasAlert = viewModel::unlinkActiveCanvasAlert,
+                                    onToggleSymbol = viewModel::toggleComparatorSymbol,
+                                    onLoadSymbolGroup = { syms, subtitle ->
+                                        viewModel.openAssetsInComparator(syms, subtitle = subtitle)
+                                    },
+                                    onInspectDivergenceFolio = viewModel::openDivergenceAlertInComparator,
+                                    onClearAll = viewModel::clearComparatorSymbols,
+                                    onOpenAsset = viewModel::openAssetSheet,
+                                    onOpenFolio = viewModel::openFolioScreen,
+                                    onTriggerLiveScan = viewModel::triggerLiveScan,
+                                    onToggleTemporalidadSymbol = viewModel::toggleTemporalidadSymbol,
+                                    onSelectTemporalidadSlotTf = viewModel::setTemporalidadSlotTimeframe,
+                                    onRefreshTemporalidad = viewModel::refreshTemporalidadData,
+                                    onAddPriceWatch = viewModel::addPriceWatchItem,
+                                    onUpdatePriceWatchPoints = viewModel::updatePriceWatchPoints,
+                                    onRemovePriceWatch = viewModel::removePriceWatchItem,
+                                    modifier = contentModifier
+                                )
+                            } else {
+                                Column(
+                                    modifier = contentModifier
+                                        .fillMaxSize()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    com.example.ui.components.ProFeatureLockCard(
+                                        featureTitle = "Comparador Multi-Activo en Vivo",
+                                        featureDescription = "Superpone gráficas normalizadas en tiempo real, detecta divergencias y configura alertas de precio con Plan Pro.",
+                                        onOpenPlanSettings = { viewModel.navigateTo(AppScreen.AJUSTES) }
+                                    )
+                                }
+                            }
+                            AppScreen.EFECTIVIDAD -> if (isEffectivePro) {
+                                EffectivenessScreen(
+                                    state = state,
+                                    onBack = { viewModel.navigateBack() },
+                                    onOpenAsset = viewModel::openAssetSheet,
+                                    onOpenFolio = viewModel::openFolioScreen,
+                                    onVerifyNow = viewModel::reVerifyLiveFolios,
+                                    modifier = contentModifier
+                                )
+                            } else {
+                                Column(
+                                    modifier = contentModifier
+                                        .fillMaxSize()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    com.example.ui.components.ProFeatureLockCard(
+                                        featureTitle = "Resultados y Efectividad Verificada",
+                                        featureDescription = "Audita el porcentaje real de acierto por activo y estrategia en 30 minutos y 16 horas con Plan Pro.",
+                                        onOpenPlanSettings = { viewModel.navigateTo(AppScreen.AJUSTES) }
+                                    )
+                                }
+                            }
                             AppScreen.ACTIVO -> AssetDetailScreen(
                                 symbol = state.selectedAssetSymbol ?: "USD/COP",
                                 state = state,
@@ -796,84 +829,7 @@ private fun AuthenticatedScalpingShell(
     }
 }
 
-/**
- * Non-intrusive 50dp Ad Banner Reservation Preview Strip (Phase 3 visual layout check).
- * Cleanly separated above the bottom navigation dock to prevent accidental clicks
- * and preview exact 320x50 adaptive banner ergonomics without loading live ads yet.
- */
-@Composable
-private fun AdBannerPreviewStrip(
-    onHidePreview: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .height(50.dp)
-                .testTag("ad_banner_preview_band"),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 10.dp, end = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = "AD · 50dp",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.Campaign,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Banda publicitaria (Vista previa Fase 3)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Espacio reservado · Separado de la barra inferior",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                IconButton(
-                    onClick = onHidePreview,
-                    modifier = Modifier.testTag("btn_hide_ad_preview")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Ocultar vista previa de banda publicitaria",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-    }
-}
+
 
 /**
  * Global Top Brand Header matching the Lion Backpack Shield master guide:

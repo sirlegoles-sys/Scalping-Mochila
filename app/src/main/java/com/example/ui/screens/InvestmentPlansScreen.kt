@@ -71,6 +71,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.FinancialControlStore
 import com.example.data.SavedInvestmentPlan
 import com.example.data.SavedPlanMode
 import com.example.data.network.InvestmentInstrumentSnapshot
@@ -81,10 +83,13 @@ import com.example.domain.PlannedAllocationItem
 import com.example.domain.PortfolioProjectionSimulation
 import com.example.domain.SessionCalendar
 import com.example.ui.ScalpingUiState
+import com.example.ui.components.AddExistingRealPlanCard
+import com.example.ui.components.ExecutiveReportsTabSection
 import com.example.ui.components.ExpandableVisualDialog
 import com.example.ui.components.GuidedInvestmentPlanWizardCard
 import com.example.ui.components.PlanAllocationPieChart
 import com.example.ui.components.SemanticPill
+import com.example.ui.components.TradeSimulatorTabSection
 import com.example.ui.components.WizardSelectionMode
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
@@ -134,9 +139,16 @@ fun InvestmentPlansScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onDeleteSavedPlan: (String) -> Unit = {},
     onSelectCountry: (String) -> Unit = {},
+    isEffectivePro: Boolean = true,
+    onOpenPlanSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var subTab by remember { mutableIntStateOf(0) } // 0 = Armador Multi-Sector, 1 = Plan País, 2 = Mis Guardados
+    val context = LocalContext.current
+    val financeStore = remember(context) { FinancialControlStore(context) }
+    var financeSnapshot by remember(context) { mutableStateOf(financeStore.load()) }
+
+    var mainHubTab by remember { mutableIntStateOf(0) } // 0 = Planes, 1 = Entradas, 2 = Informes
+    var subTab by remember { mutableIntStateOf(0) } // Inside Planes: 0 = Multi-Sector, 1 = Plan País, 2 = Planes creados
 
     // Guided Multi-Sector Plan Wizard state
     var showCreateWizard by remember { mutableStateOf(true) }
@@ -176,6 +188,14 @@ fun InvestmentPlansScreen(
     val allQuotes = remember(board) {
         (board.globalInstruments + board.colombiaInstruments + board.extendedFxTrends)
             .associateBy { it.ticker }
+    }
+    val livePriceLookup: (String) -> Double? = remember(state.liveM5BySymbol, allQuotes) {
+        { rawSym ->
+            val key = rawSym.trim().uppercase(Locale.US)
+            state.liveM5BySymbol[key]?.lastOrNull()?.close
+                ?: allQuotes[key]?.lastPrice
+                ?: allQuotes.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value?.lastPrice
+        }
     }
     val headlines = remember(board, state.macroSnapshot) {
         board.colombiaHeadlines.map { it.title } +
@@ -281,13 +301,13 @@ fun InvestmentPlansScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Inversión",
+                    text = "Inversión y Finanzas",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = board.updatedAtLabel?.let { "Datos reales al $it · Multi-Sector y Plan País" }
-                        ?: "Armador multi-sector · Plan País · Seguimiento Punto Cero",
+                    text = board.updatedAtLabel?.let { "Planes · Simulador de Entradas · Informes PDF · $it" }
+                        ?: "Planes · Simulador de Entradas · Informes Gerenciales",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -310,31 +330,52 @@ fun InvestmentPlansScreen(
             }
         }
 
-        // Clean top action strip (replaces cluttered global summary wall)
+        // Clean top action strip: 3 unified commercial pillars (Planes | Entradas | Informes)
         Spacer(Modifier.height(2.dp))
 
         TabRow(
-            selectedTabIndex = subTab,
+            selectedTabIndex = mainHubTab,
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.primary
         ) {
             Tab(
-                selected = subTab == 0,
-                onClick = { subTab = 0 },
-                text = { Text("Multi-Sector", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (subTab == 0) FontWeight.Bold else FontWeight.Medium) },
-                modifier = Modifier.testTag("tab_invest_global")
+                selected = mainHubTab == 0,
+                onClick = { mainHubTab = 0 },
+                text = {
+                    Text(
+                        "Planes",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (mainHubTab == 0) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                modifier = Modifier.testTag("tab_finance_planes")
             )
             Tab(
-                selected = subTab == 1,
-                onClick = { subTab = 1 },
-                text = { Text("Plan País", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (subTab == 1) FontWeight.Bold else FontWeight.Medium) },
-                modifier = Modifier.testTag("tab_invest_colombia")
+                selected = mainHubTab == 1,
+                onClick = { mainHubTab = 1 },
+                text = {
+                    Text(
+                        "Entradas (${financeSnapshot.trades.size})",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (mainHubTab == 1) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                modifier = Modifier.testTag("tab_finance_entradas")
             )
             Tab(
-                selected = subTab == 2,
-                onClick = { subTab = 2 },
-                text = { Text("Guardados (${state.savedInvestmentPlans.size})", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (subTab == 2) FontWeight.Bold else FontWeight.Medium) },
-                modifier = Modifier.testTag("tab_invest_saved")
+                selected = mainHubTab == 2,
+                onClick = { mainHubTab = 2 },
+                text = {
+                    Text(
+                        "Informes",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (mainHubTab == 2) FontWeight.Bold else FontWeight.Medium
+                    )
+                },
+                modifier = Modifier.testTag("tab_finance_informes")
             )
         }
 
@@ -362,7 +403,91 @@ fun InvestmentPlansScreen(
                 }
             }
 
-            when (subTab) {
+            if (mainHubTab == 1) {
+                item {
+                    TradeSimulatorTabSection(
+                        snapshot = financeSnapshot,
+                        savedPlans = state.savedInvestmentPlans,
+                        brokerName = state.selectedBroker,
+                        isEffectivePro = isEffectivePro,
+                        livePriceLookup = livePriceLookup,
+                        onSaveConfig = { cfg -> financeSnapshot = financeStore.saveConfig(cfg) },
+                        onUpsertTrade = { rec -> financeSnapshot = financeStore.upsertTrade(rec) },
+                        onDeleteTrade = { id -> financeSnapshot = financeStore.deleteTrade(id) },
+                        onUpsertHolding = { holding -> financeSnapshot = financeStore.upsertHolding(holding) },
+                        onDeleteHolding = { id -> financeSnapshot = financeStore.deleteHolding(id) },
+                        onOpenPlanSettings = onOpenPlanSettings
+                    )
+                }
+            } else if (mainHubTab == 2) {
+                item {
+                    ExecutiveReportsTabSection(
+                        snapshot = financeSnapshot,
+                        savedPlans = state.savedInvestmentPlans,
+                        brokerName = state.selectedBroker,
+                        isEffectivePro = isEffectivePro,
+                        livePriceLookup = livePriceLookup,
+                        onAddImportedReport = { rep -> financeSnapshot = financeStore.addImportedReport(rep) },
+                        onDeleteImportedReport = { id -> financeSnapshot = financeStore.deleteImportedReport(id) },
+                        onImportRealTrades = { list ->
+                            var updated = financeSnapshot
+                            list.forEach { updated = financeStore.upsertTrade(it) }
+                            financeSnapshot = updated
+                        },
+                        onOpenPlanSettings = onOpenPlanSettings
+                    )
+                }
+            } else {
+                // =========================================================================
+                // PILLAR 1: PLANES DE INVERSIÓN (Multi-Sector · Plan País · Planes creados + Real Existente)
+                // =========================================================================
+                item {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = subTab == 0,
+                            onClick = { subTab = 0 },
+                            label = { Text("Multi-Sector", fontWeight = if (subTab == 0) FontWeight.Bold else FontWeight.Medium) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("tab_invest_global")
+                        )
+                        FilterChip(
+                            selected = subTab == 1,
+                            onClick = { subTab = 1 },
+                            label = { Text("Plan País", fontWeight = if (subTab == 1) FontWeight.Bold else FontWeight.Medium) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("tab_invest_colombia")
+                        )
+                        FilterChip(
+                            selected = subTab == 2,
+                            onClick = { subTab = 2 },
+                            label = {
+                                Text(
+                                    "Planes creados (${state.savedInvestmentPlans.size})",
+                                    fontWeight = if (subTab == 2) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("tab_invest_saved")
+                        )
+                    }
+                }
+
+                item {
+                    AddExistingRealPlanCard(
+                        brokerName = state.selectedBroker,
+                        countryCode = activeCountryCode,
+                        isEffectivePro = isEffectivePro,
+                        livePriceLookup = livePriceLookup,
+                        onOpenPlanSettings = onOpenPlanSettings,
+                        onSaveRealPlan = { name, mode, cCode, sectors, capUsd, horizon, ratePct, allocs ->
+                            onSaveStructuredPlan(name, mode, cCode, sectors, capUsd, horizon, ratePct, allocs)
+                            subTab = 2
+                        }
+                    )
+                }
+
+                when (subTab) {
                 0 -> {
                     // =========================================================================
                     // TAB 1: CREAR NUEVO PLAN DE INVERSIÓN (Asistente guiado paso a paso)
@@ -392,7 +517,7 @@ fun InvestmentPlansScreen(
                                     onClick = { subTab = 2 },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("Mis planes (${state.savedInvestmentPlans.size})", style = MaterialTheme.typography.labelSmall)
+                                    Text("Planes creados (${state.savedInvestmentPlans.size})", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -497,7 +622,7 @@ fun InvestmentPlansScreen(
                                         "$finalName [${saveMode.labelEs}]",
                                         "Punto Cero $${"%.0f".format(Locale.US, capitalUsd)} USD · $horizonYears años · $detail"
                                     )
-                                    savedBanner = "✅ Guardado «$finalName» en Mis Guardados (${saveMode.labelEs})."
+                                    savedBanner = "Plan «$finalName» agregado a Planes creados (${saveMode.labelEs})."
                                     planNameInput = ""
                                 }
                             )
@@ -753,7 +878,7 @@ fun InvestmentPlansScreen(
                                             finalCountryName,
                                             "Proyecto País (${countryProfile.nameEs}) · $${"%.0f".format(Locale.US, coCapitalUsd)} USD · $countryHorizonYears años"
                                         )
-                                        countrySavedBanner = "Plan «$finalCountryName» guardado en «Guardados» (${countrySaveMode.labelEs})."
+                                        countrySavedBanner = "Plan «$finalCountryName» agregado a «Planes creados» (${countrySaveMode.labelEs})."
                                     },
                                     modifier = Modifier.fillMaxWidth().testTag("btn_save_colombia_pkg")
                                 ) {
@@ -834,7 +959,7 @@ fun InvestmentPlansScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Seguimiento de Planes Guardados (Punto Cero = Día de creación)",
+                                    text = "Seguimiento de Planes creados (Punto Cero = Día de creación)",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Row(
@@ -896,7 +1021,7 @@ fun InvestmentPlansScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
-                                    text = "Aún no tienes planes guardados en «${savedFilterTab.label}». Crea un plan en Multi-Sector o Plan País y pulsa Guardar para activar el monitoreo diario desde el Punto Cero.",
+                                    text = "Aún no tienes planes creados en «${savedFilterTab.label}». Crea un plan en Multi-Sector, Plan País o registra un plan real existente arriba para activar el seguimiento desde el Punto Cero.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(16.dp)
@@ -930,6 +1055,7 @@ fun InvestmentPlansScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

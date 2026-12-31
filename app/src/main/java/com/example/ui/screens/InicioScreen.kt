@@ -220,7 +220,7 @@ fun InicioScreen(
             tint = CyanLab,
             bg = CyanContainer,
             tag = "bubble_finanzas",
-            onClick = { onNavigate(AppScreen.BITACORA) }
+            onClick = { onNavigate(AppScreen.INVERSION) }
         ),
         QuickBubbleItem(
             label = "Volatilidad",

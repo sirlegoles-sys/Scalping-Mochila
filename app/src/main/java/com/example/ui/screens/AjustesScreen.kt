@@ -117,6 +117,9 @@ fun AjustesScreen(
     onDeleteAccount: () -> Unit = {},
     onSelectBroker: (String) -> Unit = {},
     onSetBrokerClockOffset: (Int) -> Unit = {},
+    onOpenTechnicalLogs: () -> Unit = {},
+    onOpenParityTests: () -> Unit = {},
+    onPlanChanged: (com.example.data.LocalUserAccountState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiStrings = remember(state.languageCode) { AppLocalization.strings(state.languageCode) }
@@ -140,11 +143,13 @@ fun AjustesScreen(
     ) {
         onRequestPermissionRefresh()
     }
+    var showCreditsAndLogs by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var showInventory by remember { mutableStateOf(false) }
     var showAiKeyForm by remember { mutableStateOf(false) }
     var showAiPwdForm by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var planNoticeMessage by remember { mutableStateOf<String?>(null) }
     var geminiKeyDraft by remember { mutableStateOf("") }
     var emailConfirmDraft by remember(state.userEmail, state.aiSecurity.ownerEmail) {
         mutableStateOf(state.userEmail.ifBlank { state.aiSecurity.ownerEmail })
@@ -308,9 +313,16 @@ fun AjustesScreen(
                         )
                     }
 
-                    // Active Plan Selector: Gratis vs Pro
+                    // Active Plan Selector: Gratis vs Pro (Enforced by ProAccessGate)
                     val accountStore = remember(context) { com.example.data.UserAccountStore(context) }
-                    var activePlan by remember { mutableStateOf(accountStore.read().membershipPlan) }
+                    var storedAccount by remember { mutableStateOf(accountStore.read()) }
+                    val activePlan = storedAccount.membershipPlan
+                    val canActivatePro = remember(storedAccount.email, storedAccount.hasVerifiedPaidPro, state.userEmail) {
+                        com.example.domain.ProAccessGate.canActivateProDirectly(
+                            email = storedAccount.email.ifBlank { state.userEmail },
+                            hasVerifiedPaidPro = storedAccount.hasVerifiedPaidPro
+                        )
+                    }
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -333,9 +345,9 @@ fun AjustesScreen(
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                 )
                                 SemanticPill(
-                                    text = activePlan.labelEs,
-                                    containerColor = if (activePlan == com.example.data.MembershipPlan.PRO) AmberContainer else CyanContainer,
-                                    contentColor = if (activePlan == com.example.data.MembershipPlan.PRO) AmberOnContainer else CyanOnContainer
+                                    text = if (storedAccount.isEffectivePro) "Plan Pro Activo" else "Plan Gratis ($0)",
+                                    containerColor = if (storedAccount.isEffectivePro) AmberContainer else CyanContainer,
+                                    contentColor = if (storedAccount.isEffectivePro) AmberOnContainer else CyanOnContainer
                                 )
                             }
                             Row(
@@ -345,7 +357,10 @@ fun AjustesScreen(
                                 FilterChip(
                                     selected = activePlan == com.example.data.MembershipPlan.FREE,
                                     onClick = {
-                                        activePlan = accountStore.setMembershipPlan(com.example.data.MembershipPlan.FREE).membershipPlan
+                                        val updated = accountStore.setMembershipPlan(com.example.data.MembershipPlan.FREE)
+                                        storedAccount = updated
+                                        planNoticeMessage = "Cambiaste a Plan Gratis ($0). Las herramientas Pro quedan bloqueadas."
+                                        onPlanChanged(updated)
                                     },
                                     label = { Text("Plan Gratis ($0)") },
                                     modifier = Modifier
@@ -354,22 +369,36 @@ fun AjustesScreen(
                                         .testTag("ajustes_plan_free")
                                 )
                                 FilterChip(
-                                    selected = activePlan == com.example.data.MembershipPlan.PRO,
+                                    selected = activePlan == com.example.data.MembershipPlan.PRO && storedAccount.isEffectivePro,
                                     onClick = {
-                                        activePlan = accountStore.setMembershipPlan(com.example.data.MembershipPlan.PRO).membershipPlan
+                                        if (canActivatePro) {
+                                            val updated = accountStore.setMembershipPlan(com.example.data.MembershipPlan.PRO)
+                                            storedAccount = updated
+                                            planNoticeMessage = "Plan Pro activado correctamente para tu cuenta."
+                                            onPlanChanged(updated)
+                                        } else {
+                                            planNoticeMessage = "Plan Pro requiere suscripción paga activa en Google Play. Tu cuenta continúa en Plan Gratis ($0)."
+                                        }
                                     },
-                                    label = { Text("Plan Pro") },
+                                    label = { Text(if (canActivatePro) "Plan Pro" else "Plan Pro (Suscripción)") },
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 48.dp)
                                         .testTag("ajustes_plan_pro")
                                 )
                             }
+                            planNoticeMessage?.let { note ->
+                                Text(
+                                    text = note,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (storedAccount.isEffectivePro) EmeraldOnContainer else AmberOnContainer
+                                )
+                            }
                             Text(
-                                text = if (activePlan == com.example.data.MembershipPlan.PRO) {
-                                    "Plan Pro activo en modo acceso de lanzamiento (8 estrategias Rápidas + Swing, comparador multi-activo, verificador completo e IA). La facturación automática se conectará con Google Play Billing al publicar en tienda."
+                                text = if (storedAccount.isEffectivePro) {
+                                    "Plan Pro activo: acceso completo a Comparador multi-activo, Efectividad verificada, lectura IA de capturas/PDF y descarga de Informe Gerencial PDF."
                                 } else {
-                                    "Plan Gratis activo ($0/mes). Puedes cambiar a Plan Pro en cualquier momento para desbloquear todas las funciones avanzadas."
+                                    "Plan Gratis activo ($0/mes). Suscríbete a Plan Pro al lanzarse en Google Play para desbloquear análisis IA de adjuntos, comparador avanzado e informes gerenciales PDF."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1128,14 +1157,15 @@ fun AjustesScreen(
             }
         }
 
-        // Sección avanzada colapsable: Reglas fijas bloqueadas
+        // Sección comercial colapsable: Acerca de, Créditos y Registros Técnicos
         item {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { showRules = !showRules },
+                    .clickable { showCreditsAndLogs = !showCreditsAndLogs }
+                    .testTag("ajustes_credits_and_logs_header"),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
@@ -1145,103 +1175,169 @@ fun AjustesScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column {
-                            Text("Reglas fijas bloqueadas (${AppGovernanceRegistry.fixedRules.size})", style = MaterialTheme.typography.titleSmall)
-                            Text("Solo lectura (no necesitas tocar esto).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Acerca de, Créditos y Registros Técnicos",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                "Versión v${com.example.BuildConfig.VERSION_NAME}, bitácora técnica, diagnósticos y auditoría interna.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Icon(
-                        imageVector = if (showRules) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (showRules) "Ocultar reglas" else "Ver reglas"
+                        imageVector = if (showCreditsAndLogs) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (showCreditsAndLogs) "Ocultar créditos y registros" else "Ver créditos y registros"
                     )
                 }
             }
         }
         item {
-            AnimatedVisibility(visible = showRules) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppGovernanceRegistry.fixedRules.forEach { rule ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            AnimatedVisibility(visible = showCreditsAndLogs) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("${rule.id} · ${rule.title}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
-                                Text(rule.ruleText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "Scalping Mochila · v${com.example.BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = "Herramienta educativa de análisis de mercado, seguimiento de planes y control financiero personal. No solicita credenciales de bróker ni ejecuta órdenes reales.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onOpenTechnicalLogs,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_open_technical_bitacora")
+                                ) {
+                                    Text("Registros técnicos y Bitácora")
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenParityTests,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_open_parity_tests")
+                                ) {
+                                    Text("Pruebas y diagnóstico")
+                                }
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // Sección avanzada colapsable: Inventario maestro por ID
-        item {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showInventory = !showInventory },
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Inventario técnico por ID (${AppGovernanceRegistry.taskInventory.size})", style = MaterialTheme.typography.titleSmall)
-                        Text("Auditoría interna (opcional, no necesitas tocarlo).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(
-                        imageVector = if (showInventory) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (showInventory) "Ocultar inventario" else "Ver inventario"
-                    )
-                }
-            }
-        }
-        item {
-            AnimatedVisibility(visible = showInventory) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(AppGovernanceRegistry.PRIMARY_CLOSURE_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    Text(AppGovernanceRegistry.MASTER_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(AppGovernanceRegistry.IMPROVEMENTS_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = "Nota de plataformas: la app nunca solicita credenciales ni ejecuta órdenes en tu bróker (${state.selectedBroker}); sirve exclusivamente para análisis, alertas y control financiero personal.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberOnContainer
-                    )
-                    AppGovernanceRegistry.taskInventory.forEach { item ->
-                        val (bg, fg) = when (item.status) {
-                            TaskInventoryStatus.CERRADA_VERIFICADA -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
-                            TaskInventoryStatus.IMPLEMENTADA_LOCAL -> CyanContainer.copy(alpha = 0.55f) to CyanOnContainer
-                            TaskInventoryStatus.AMARILLA_ACTIVA -> AmberContainer.copy(alpha = 0.55f) to AmberOnContainer
-                            TaskInventoryStatus.ROJA_ACTIVA -> CrimsonContainer.copy(alpha = 0.6f) to CrimsonOnContainer
-                            TaskInventoryStatus.NO_VERIFICADO -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    // Sub-sección colapsable: Reglas fijas bloqueadas
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showRules = !showRules },
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Reglas de gobierno del motor (${AppGovernanceRegistry.fixedRules.size})", style = MaterialTheme.typography.labelLarge)
+                                Text("Solo lectura (arquitectura interna).", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(
+                                imageVector = if (showRules) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (showRules) "Ocultar reglas" else "Ver reglas"
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = showRules) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AppGovernanceRegistry.fixedRules.forEach { rule ->
+                                Surface(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                 ) {
-                                    Text("${item.id} · ${item.pillar}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    SemanticPill(item.status.label, bg, fg)
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("${rule.id} · ${rule.title}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(rule.ruleText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
-                                Text(item.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                                Text(item.verificationNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+
+                    // Sub-sección colapsable: Inventario técnico por ID
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showInventory = !showInventory },
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Inventario técnico por ID (${AppGovernanceRegistry.taskInventory.size})", style = MaterialTheme.typography.labelLarge)
+                                Text("Registro de auditoría técnica.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(
+                                imageVector = if (showInventory) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (showInventory) "Ocultar inventario" else "Ver inventario"
+                            )
+                        }
+                    }
+                    AnimatedVisibility(visible = showInventory) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(AppGovernanceRegistry.PRIMARY_CLOSURE_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(AppGovernanceRegistry.MASTER_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(AppGovernanceRegistry.IMPROVEMENTS_COUNTER_LABEL, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AppGovernanceRegistry.taskInventory.forEach { item ->
+                                val (bg, fg) = when (item.status) {
+                                    TaskInventoryStatus.CERRADA_VERIFICADA -> EmeraldContainer.copy(alpha = 0.6f) to EmeraldOnContainer
+                                    TaskInventoryStatus.IMPLEMENTADA_LOCAL -> CyanContainer.copy(alpha = 0.55f) to CyanOnContainer
+                                    TaskInventoryStatus.AMARILLA_ACTIVA -> AmberContainer.copy(alpha = 0.55f) to AmberOnContainer
+                                    TaskInventoryStatus.ROJA_ACTIVA -> CrimsonContainer.copy(alpha = 0.6f) to CrimsonOnContainer
+                                    TaskInventoryStatus.NO_VERIFICADO -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("${item.id} · ${item.pillar}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            SemanticPill(item.status.label, bg, fg)
+                                        }
+                                        Text(item.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(item.verificationNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
                         }
                     }
