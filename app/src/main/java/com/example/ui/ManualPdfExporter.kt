@@ -49,7 +49,7 @@ object ManualPdfExporter {
         return try {
             val doc = PdfDocument()
             val logoBmp = runCatching {
-                BitmapFactory.decodeResource(context.resources, R.drawable.img_fierce_lion_shield_v2_1798657537687)
+                BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher)
             }.getOrNull()
 
             drawPage1WelcomeAndMap(doc, logoBmp)
@@ -60,14 +60,14 @@ object ManualPdfExporter {
             logoBmp?.recycle()
 
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val pdfFile = File(dir, "Manual_Visual_Scalping_Mochila.pdf")
+            val pdfFile = File(dir, "Manual_Visual_MOCHILA.pdf")
             FileOutputStream(pdfFile).use { doc.writeTo(it) }
             doc.close()
 
             sharePdfFile(
                 context = context,
                 pdfFile = pdfFile,
-                subject = "Manual Visual - Scalping Mochila v${BuildConfig.VERSION_NAME}",
+                subject = "Manual Visual - MOCHILA v${BuildConfig.VERSION_NAME}",
                 chooserTitle = "Abrir o guardar Manual Visual PDF"
             )
             true

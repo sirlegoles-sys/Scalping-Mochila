@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
 import android.widget.Toast
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,23 +14,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoGraph
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CurrencyExchange
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.Insights
-import androidx.compose.material.icons.rounded.Newspaper
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CandlestickChart
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,31 +36,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.AppScreen
 import com.example.ui.ManualPdfExporter
 import com.example.ui.ScalpingUiState
-import com.example.ui.theme.AmberContainer
-import com.example.ui.theme.AmberOnContainer
-import com.example.ui.theme.CeruleanContainer
-import com.example.ui.theme.CeruleanOnContainer
-import com.example.ui.theme.CommandGoldAccent
-import com.example.ui.theme.CommandNavyDark
-import com.example.ui.theme.CrimsonContainer
-import com.example.ui.theme.CrimsonOnContainer
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldOnContainer
 import java.util.Locale
 
+private data class MasTileSpec(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val testTag: String,
+    val isPro: Boolean = false,
+    val onClick: () -> Unit
+)
+
 /**
- * Clean Shield Daylight "Más / Explorar" menu using only official Shield palette tokens
- * (Cerulean, Jade, Golden Amber, Soft Coral on pure white cards over Ice White).
+ * Approved MOCHILA "Más" screen (M-03 / NAV-02):
+ * - Clean 2-column outlined-icon directory avoiding long monotonous scrolling.
+ * - Preserves ALL 10 real destinations plus independent Chart access ("Gráfica en vivo")
+ *   and direct access to customize pinned bottom-bar shortcuts in Ajustes.
  */
 @Composable
 fun MasScreen(
@@ -73,150 +70,181 @@ fun MasScreen(
 ) {
     val context = LocalContext.current
     val globalEff = state.effectivenessBoard?.global
+    val effSub = if (globalEff != null && (globalEff.rapidWinsCount + globalEff.rapidLossesCount + globalEff.longWinsCount + globalEff.longLossesCount) > 0) {
+        "Global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}%"
+    } else {
+        "30m y 16h"
+    }
+
+    val destinations = listOf(
+        MasTileSpec(
+            title = "Noticias y tendencias",
+            subtitle = "Hoy, mañana y macro",
+            icon = Icons.Outlined.Newspaper,
+            testTag = "mas_noticias",
+            onClick = { onNavigate(AppScreen.NOTICIAS) }
+        ),
+        MasTileSpec(
+            title = "Formación",
+            subtitle = "Guías y diccionario",
+            icon = Icons.Outlined.School,
+            testTag = "mas_formacion",
+            onClick = { onNavigate(AppScreen.FORMACION) }
+        ),
+        MasTileSpec(
+            title = "Comparador",
+            subtitle = "Curvas multi-activo",
+            icon = Icons.Outlined.CompareArrows,
+            testTag = "mas_comparador",
+            isPro = true,
+            onClick = { onNavigate(AppScreen.COMPARADOR) }
+        ),
+        MasTileSpec(
+            title = "Efectividad",
+            subtitle = effSub,
+            icon = Icons.Outlined.TrackChanges,
+            testTag = "mas_efectividad",
+            isPro = true,
+            onClick = { onNavigate(AppScreen.EFECTIVIDAD) }
+        ),
+        MasTileSpec(
+            title = "Inversión y finanzas",
+            subtitle = state.selectedBroker,
+            icon = Icons.Outlined.AccountBalanceWallet,
+            testTag = "mas_inversion_finanzas",
+            onClick = { onNavigate(AppScreen.INVERSION) }
+        ),
+        MasTileSpec(
+            title = "Sesiones y horarios",
+            subtitle = "NY · LON · TOK · 24/7",
+            icon = Icons.Outlined.CalendarMonth,
+            testTag = "mas_sesiones",
+            onClick = { onNavigate(AppScreen.SESIONES) }
+        ),
+        MasTileSpec(
+            title = "Estrategias",
+            subtitle = "4 bloques activos",
+            icon = Icons.Outlined.AutoAwesome,
+            testTag = "mas_estrategias",
+            onClick = { onNavigate(AppScreen.ESTRATEGIAS) }
+        ),
+        MasTileSpec(
+            title = "Perfil y ajustes",
+            subtitle = "Temas, accesos, avisos",
+            icon = Icons.Outlined.Tune,
+            testTag = "mas_ajustes",
+            onClick = { onNavigate(AppScreen.AJUSTES) }
+        ),
+        MasTileSpec(
+            title = "Mercados",
+            subtitle = "Cripto, Forex y LATAM",
+            icon = Icons.Outlined.Public,
+            testTag = "mas_mercados",
+            onClick = { onNavigate(AppScreen.MERCADOS) }
+        ),
+        MasTileSpec(
+            title = "Manual visual",
+            subtitle = "Guía PDF en español",
+            icon = Icons.Outlined.Description,
+            testTag = "mas_manual_pdf",
+            onClick = {
+                val ok = ManualPdfExporter.generateAndShare(context)
+                if (!ok) {
+                    Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    )
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            .testTag("mas_screen_list"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Más herramientas",
+                    text = "Más",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Todas las secciones de Scalping Mochila en hora Colombia (COT).",
+                    text = "Todas las herramientas de MOCHILA en un solo toque.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
                 )
             }
         }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.Newspaper,
-                iconBg = CrimsonContainer,
-                iconTint = CrimsonOnContainer,
-                title = "Noticias y Tendencias",
-                subtitle = "Noticias HOY y MAÑANA por activo, tasas de interés y explicación de volatilidad",
-                testTag = "mas_noticias"
-            ) {
-                onNavigate(AppScreen.NOTICIAS)
+
+        // Direct 2-column grid of all 10 real destinations (matching Page 5 "04 MÁS")
+        destinations.chunked(2).forEach { pair ->
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { spec ->
+                        MasCompactCard(
+                            spec = spec,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Box(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
+
+        // Independent Chart Quick Link
         item {
-            MenuLinkRow(
-                icon = Icons.Rounded.School,
-                iconBg = CeruleanContainer,
-                iconTint = CeruleanOnContainer,
-                title = "Formación y Diccionario",
-                subtitle = "Todas las estrategias explicadas fácil, guía gráfica de indicadores y glosario",
-                testTag = "mas_formacion"
+            Surface(
+                onClick = { onNavigate(AppScreen.GRAFICA) },
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .testTag("mas_grafica_independiente")
             ) {
-                onNavigate(AppScreen.FORMACION)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.AutoGraph,
-                iconBg = CeruleanContainer,
-                iconTint = CeruleanOnContainer,
-                title = "Comparador de gráficas en vivo",
-                subtitle = "Superposición de curvas y divergencia multi-activo en tiempo real",
-                isPro = true,
-                testTag = "mas_comparador"
-            ) {
-                onNavigate(AppScreen.COMPARADOR)
-            }
-        }
-        item {
-            val effSub = if (globalEff != null && (globalEff.rapidWinsCount + globalEff.rapidLossesCount + globalEff.longWinsCount + globalEff.longLossesCount) > 0) {
-                "Rápidas 30m: ${globalEff.rapidWinsCount}✓/${globalEff.rapidLossesCount}✗ · Largo 16h: ${globalEff.longWinsCount}✓/${globalEff.longLossesCount}✗ · Global ${"%.0f".format(Locale.US, globalEff.hitRatePct)}%"
-            } else {
-                "Ganada/Perdida Rápida (30m), Largo Plazo (16h) y Seguimiento Rápida → Largo"
-            }
-            MenuLinkRow(
-                icon = Icons.Rounded.EmojiEvents,
-                iconBg = EmeraldContainer,
-                iconTint = EmeraldOnContainer,
-                title = "Resultados y Efectividad",
-                subtitle = effSub,
-                isPro = true,
-                testTag = "mas_efectividad"
-            ) {
-                onNavigate(AppScreen.EFECTIVIDAD)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.AccountBalanceWallet,
-                iconBg = AmberContainer,
-                iconTint = AmberOnContainer,
-                title = "Inversión y Finanzas (${state.selectedBroker})",
-                subtitle = "Planes, Simulador de Entradas (Manual o Foto IA) e Informes Gerenciales PDF",
-                testTag = "mas_inversion_finanzas"
-            ) {
-                onNavigate(AppScreen.INVERSION)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.Schedule,
-                iconBg = AmberContainer,
-                iconTint = AmberOnContainer,
-                title = "Sesiones y Horarios",
-                subtitle = "NY, Londres, Tokio (7pm) y Cripto 24/7 en hora Colombia"
-            ) {
-                onNavigate(AppScreen.SESIONES)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.AutoAwesome,
-                iconBg = CeruleanContainer,
-                iconTint = CeruleanOnContainer,
-                title = "Estrategias (4 bloques activos)",
-                subtitle = "Rápidas (30m), Largo Plazo (16h), Divergencia y Resultados unificados"
-            ) {
-                onNavigate(AppScreen.ESTRATEGIAS)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.Tune,
-                iconBg = CeruleanContainer,
-                iconTint = CeruleanOnContainer,
-                title = "Perfil, Huella y Ajustes",
-                subtitle = "Tu foto, cuenta, huella digital, país/idioma, estilos y actualizar APK"
-            ) {
-                onNavigate(AppScreen.AJUSTES)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.CurrencyExchange,
-                iconBg = EmeraldContainer,
-                iconTint = EmeraldOnContainer,
-                title = "Mercados 10+10 + Colombia",
-                subtitle = "Cripto 10, Divisas 10, USD/COP, Real Brasileño y Peso Mexicano"
-            ) {
-                onNavigate(AppScreen.MERCADOS)
-            }
-        }
-        item {
-            MenuLinkRow(
-                icon = Icons.Rounded.Description,
-                iconBg = AmberContainer,
-                iconTint = AmberOnContainer,
-                title = "Manual Visual PDF (español)",
-                subtitle = "Guía ilustrada de 4 páginas con flechas, gráficas y paso a paso"
-            ) {
-                val ok = ManualPdfExporter.generateAndShare(context)
-                if (!ok) {
-                    Toast.makeText(context, "No se pudo generar el Manual PDF.", Toast.LENGTH_SHORT).show()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CandlestickChart,
+                            contentDescription = "Gráfica en vivo",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Gráfica en vivo",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Abrir ventana independiente de velas y EMA-5",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
@@ -224,88 +252,76 @@ fun MasScreen(
 }
 
 @Composable
-private fun MenuLinkRow(
-    icon: ImageVector,
-    iconBg: Color,
-    iconTint: Color,
-    title: String,
-    subtitle: String,
-    isPro: Boolean = false,
-    testTag: String? = null,
-    onClick: () -> Unit
+private fun MasCompactCard(
+    spec: MasTileSpec,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 68.dp)
-            .let { if (testTag != null) it.testTag(testTag) else it }
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+        modifier = modifier
+            .heightIn(min = 82.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = spec.onClick)
+            .testTag(spec.testTag),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
-        shadowElevation = 2.dp,
-        border = BorderStroke(
-            width = if (isPro) 1.2.dp else 1.dp,
-            color = if (isPro) CommandGoldAccent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
-        )
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                modifier = Modifier.size(44.dp),
-                shape = RoundedCornerShape(13.dp),
-                color = iconBg,
-                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.22f)),
-                shadowElevation = 1.dp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = iconTint,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = spec.title,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (isPro) {
+                    if (spec.isPro) {
                         Surface(
-                            color = CommandNavyDark,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(1.dp, CommandGoldAccent)
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
                                 text = "PRO",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                color = CommandGoldAccent,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = if (isPro) CommandGoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+            Text(
+                text = spec.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = spec.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

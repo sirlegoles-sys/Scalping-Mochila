@@ -201,8 +201,8 @@ class ScalpingForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, SERVICE_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_radar)
-            .setContentTitle("Mi Radar activo en segundo plano")
+            .setSmallIcon(R.drawable.ic_notification_mochila)
+            .setContentTitle("MOCHILA · Monitor activo")
             .setContentText(text)
             .setOngoing(true)
             .setSilent(true)

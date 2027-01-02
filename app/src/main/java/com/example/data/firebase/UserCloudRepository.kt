@@ -304,9 +304,12 @@ class UserCloudRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    private fun sanitizeTheme(raw: String): String {
-        val allowed = setOf("OBSIDIANA_PRO", "PASTEL_DIA", "ARENA_CALIDA", "BOSQUE_MENTA", "NOCHE_SUAVE")
-        return if (raw in allowed) raw else "OBSIDIANA_PRO"
+    private fun sanitizeTheme(raw: String): String = when (raw.trim().uppercase()) {
+        "BOSQUE", "OBSIDIANA_PRO", "NOCHE_SUAVE" -> "OBSIDIANA_PRO"
+        "MARFIL", "ARENA_CALIDA" -> "ARENA_CALIDA"
+        "SALVIA", "BOSQUE_MENTA" -> "BOSQUE_MENTA"
+        "LAVANDA", "PASTEL_DIA" -> "PASTEL_DIA"
+        else -> "OBSIDIANA_PRO"
     }
 
     private fun sanitizeCountry(raw: String): String {

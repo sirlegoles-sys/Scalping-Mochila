@@ -1,0 +1,63 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="176dp"
+    android:height="32dp"
+    android:viewportWidth="176"
+    android:viewportHeight="32">
+    <!-- Custom geometric rounded MOCHILA wordmark (plain clean A without candles) -->
+    <!-- M -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5,26 L5,8 C5,6.2 6.8,5.6 8,7 L15,16.5 L22,7 C23.2,5.6 25,6.2 25,8 L25,26" />
+    <!-- O -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43,6.2 C48.4,6.2 52.5,10.5 52.5,16 C52.5,21.5 48.4,25.8 43,25.8 C37.6,25.8 33.5,21.5 33.5,16 C33.5,10.5 37.6,6.2 43,6.2 Z" />
+    <!-- C -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M76.5,10.2 C74.7,7.7 71.8,6.2 68.5,6.2 C63.2,6.2 59.5,10.5 59.5,16 C59.5,21.5 63.2,25.8 68.5,25.8 C71.9,25.8 74.8,24.3 76.6,21.8" />
+    <!-- H -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M85,6.5 L85,25.8 M101,6.5 L101,25.8 M85,16 L101,16" />
+    <!-- I -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M111,6.5 L111,25.8" />
+    <!-- L -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M122,6.5 L122,25.6 L136.5,25.6" />
+    <!-- A (clean rounded geometric A — zero candles) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M144.5,25.8 L153.8,7.4 C154.5,6.1 156.5,6.1 157.2,7.4 L166.5,25.8 M148.4,19.2 L162.6,19.2" />
+</vector>

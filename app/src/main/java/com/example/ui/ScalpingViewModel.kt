@@ -58,6 +58,7 @@ import android.content.Context
 import android.util.Log
 import com.example.data.AiAccessSecurityState
 import com.example.data.AiAccountSecurityStore
+import com.example.data.CustomNavPreferencesStore
 import com.example.data.InvestmentPlanStore
 import com.example.data.LiveRadarBus
 import com.example.data.PriceAlertWatchItem
@@ -123,6 +124,7 @@ enum class AppScreen(val label: String) {
     COMPARADOR("Comparador de gráficas"),
     EFECTIVIDAD("Verificador de efectividad"),
     ACTIVO("Ficha de instrumento"),
+    GRAFICA("Gráfica en vivo"),
     NOTICIAS("Noticias y Tendencias"),
     FORMACION("Formación")
 }
@@ -210,6 +212,7 @@ data class ScalpingUiState(
     val currentTab: AppTab = AppTab.RADAR,
     val currentScreen: AppScreen = AppScreen.INICIO,
     val backStack: List<AppScreen> = emptyList(),
+    val customNavScreens: List<AppScreen> = CustomNavPreferencesStore.DEFAULT_SCREENS,
     val avisosSubTab: AvisosSubTab = AvisosSubTab.VIGENTES,
     val avisosFilter: AvisosFilter = AvisosFilter.TODOS,
     val strategyTab: StrategyTab = StrategyTab.RAPIDAS,
@@ -291,7 +294,7 @@ data class ScalpingUiState(
     val selectedAssetSymbol: String? = null,
     val effectivenessBoard: EffectivenessSummaryBoard? = null,
     val isRefreshingMacro: Boolean = false,
-    val themeStyle: AppThemeStyle = AppThemeStyle.OBSIDIANA_PRO,
+    val themeStyle: AppThemeStyle = AppThemeStyle.BOSQUE,
     val alertAiPanel: AlertAiPanelState = AlertAiPanelState(),
     val aiSecurity: AiAccessSecurityState = AiAccessSecurityState(),
     val aiSecurityFeedback: String? = null,
@@ -354,6 +357,7 @@ class ScalpingViewModel @JvmOverloads constructor(
     private val volatilityAuditStore = VolatilityAuditStore(application)
     private val investmentPlanStore = InvestmentPlanStore(application)
     private val priceWatchStore = PriceWatchStore(application)
+    private val customNavStore = CustomNavPreferencesStore(application)
     private var aiSessionUnlocked = false
     private val repository = ScalpingRepository(database.dao(), notifier = notifier)
     private val cloudRepository: UserCloudRepository? = if (authenticatedUid.isNotBlank()) {
@@ -396,17 +400,18 @@ class ScalpingViewModel @JvmOverloads constructor(
             autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
             backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", true),
             enabledMarketWindows = MarketWindow.fromIds(prefs.getStringSet("enabled_market_windows", null)),
+            customNavScreens = customNavStore.load(),
             themeStyle = run {
-                val savedRaw = prefs.getString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)
-                val migrated = prefs.getBoolean("ui_v38_obsidian_migrated", false)
-                if (!migrated && savedRaw == AppThemeStyle.BOSQUE_MENTA.id) {
+                val savedRaw = prefs.getString("app_theme_style", AppThemeStyle.BOSQUE.id)
+                val migrated = prefs.getBoolean("ui_v39_mochila_theme_migrated", false)
+                if (!migrated) {
+                    val resolved = AppThemeStyle.fromId(savedRaw)
                     prefs.edit()
-                        .putString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)
-                        .putBoolean("ui_v38_obsidian_migrated", true)
+                        .putString("app_theme_style", resolved.id)
+                        .putBoolean("ui_v39_mochila_theme_migrated", true)
                         .apply()
-                    AppThemeStyle.OBSIDIANA_PRO
+                    resolved
                 } else {
-                    if (!migrated) prefs.edit().putBoolean("ui_v38_obsidian_migrated", true).apply()
                     AppThemeStyle.fromId(savedRaw)
                 }
             },
@@ -580,15 +585,7 @@ class ScalpingViewModel @JvmOverloads constructor(
     }
 
     private fun applyCloudProfile(profile: UserCloudProfile) {
-        val rawSynced = AppThemeStyle.fromId(profile.themeStyle)
-        val cloudMigrated = prefs.getBoolean("ui_v38_cloud_theme_migrated", false)
-        val syncedTheme = if (!cloudMigrated && rawSynced == AppThemeStyle.BOSQUE_MENTA) {
-            prefs.edit().putBoolean("ui_v38_cloud_theme_migrated", true).apply()
-            AppThemeStyle.OBSIDIANA_PRO
-        } else {
-            if (!cloudMigrated) prefs.edit().putBoolean("ui_v38_cloud_theme_migrated", true).apply()
-            rawSynced
-        }
+        val syncedTheme = AppThemeStyle.fromId(profile.themeStyle)
         val syncedInterval = profile.scanIntervalSeconds.coerceIn(10, 300)
         val syncedWindows = if (profile.enabledWindows.isNotEmpty()) {
             MarketWindow.fromIds(profile.enabledWindows.toSet())
@@ -1203,6 +1200,46 @@ class ScalpingViewModel @JvmOverloads constructor(
         if (tab == AppTab.VOLATILIDAD && isMacroSnapshotStale()) {
             refreshMacroNewsNow()
         }
+    }
+
+    fun selectNavBarScreen(screen: AppScreen) {
+        when (screen) {
+            AppScreen.INICIO -> selectTab(AppTab.RADAR)
+            AppScreen.AVISOS -> selectTab(AppTab.AVISOS)
+            AppScreen.VOLATILIDAD -> selectTab(AppTab.VOLATILIDAD)
+            AppScreen.INVERSION -> selectTab(AppTab.INVERSION)
+            AppScreen.MAS -> selectTab(AppTab.MAS)
+            else -> {
+                _uiState.update {
+                    it.copy(
+                        currentTab = AppTab.MAS,
+                        currentScreen = screen,
+                        backStack = listOf(AppScreen.INICIO)
+                    )
+                }
+                if (screen == AppScreen.NOTICIAS && isMacroSnapshotStale()) {
+                    refreshMacroNewsNow()
+                }
+                if (screen == AppScreen.MERCADOS && _uiState.value.instrumentReports.isEmpty()) {
+                    refreshInstrumentReports()
+                }
+            }
+        }
+    }
+
+    fun toggleCustomNavScreen(screen: AppScreen) {
+        val updated = customNavStore.toggleScreen(screen)
+        _uiState.update { it.copy(customNavScreens = updated) }
+    }
+
+    fun moveCustomNavScreen(fromIndex: Int, toIndex: Int) {
+        val updated = customNavStore.moveScreen(fromIndex, toIndex)
+        _uiState.update { it.copy(customNavScreens = updated) }
+    }
+
+    fun resetCustomNavScreens() {
+        val updated = customNavStore.resetToDefault()
+        _uiState.update { it.copy(customNavScreens = updated) }
     }
 
     private fun isMacroSnapshotStale(): Boolean {

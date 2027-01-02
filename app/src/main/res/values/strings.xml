@@ -1,5 +1,9 @@
 <resources>
-    <string name="app_name">Scalping Mochila</string>
+    <string name="app_name">MOCHILA</string>
+    <string name="brand_descriptor">SWING &amp; SCALPING</string>
+    <string name="tagline">Cada decisión, un destino.</string>
+    <string name="tagline_detail">Porque los mercados son parte de tu viaje.</string>
+    <string name="start_journey">Inicia tu viaje</string>
     <string name="disclaimer_informative">Aviso informativo · No es una orden</string>
     <string name="badge_readonly_staging">Local independiente · Coinbase/FX + Fixtures v355</string>
     <string name="nav_radar">Radar</string>

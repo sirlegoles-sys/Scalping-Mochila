@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Scalping Mochila"
+rootProject.name = "MOCHILA"
 
 include(":app")

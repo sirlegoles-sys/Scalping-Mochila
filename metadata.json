@@ -1,6 +1,6 @@
 {
-  "name": "Scalping Mochila",
-  "description": "Scalping & Swing en tiempo real: radar cuantitativo para divisas, acciones y cripto con proyección, TradingView, volatilidad y planes de inversión.",
+  "name": "MOCHILA",
+  "description": "MOCHILA · Swing & Scalping: análisis de mercados, alertas compactas, volatilidad, tendencias y planes de inversión.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

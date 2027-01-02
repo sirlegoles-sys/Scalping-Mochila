@@ -78,8 +78,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import coil.compose.AsyncImage
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.ViewCarousel
+import com.example.data.CustomNavPreferencesStore
 import com.example.domain.AppLanguage
 import com.example.domain.AppLocalization
+import com.example.ui.AppScreen
 import com.example.ui.auth.BiometricLockHelper
 import com.example.ui.theme.AppThemeStyle
 import com.example.ui.theme.EmeraldContainer
@@ -120,6 +126,9 @@ fun AjustesScreen(
     onOpenTechnicalLogs: () -> Unit = {},
     onOpenParityTests: () -> Unit = {},
     onOpenActivityHistory: () -> Unit = {},
+    onToggleCustomNavScreen: (AppScreen) -> Unit = {},
+    onMoveCustomNavScreen: (Int, Int) -> Unit = { _, _ -> },
+    onResetCustomNavScreens: () -> Unit = {},
     onPlanChanged: (com.example.data.LocalUserAccountState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -197,14 +206,22 @@ fun AjustesScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Volver",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
                 }
                 Column {
-                    Text(uiStrings.settingsTitle, style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Cuenta, idioma/país, alertas y actualización en un solo lugar.",
+                        uiStrings.settingsTitle,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        "Temas MOCHILA, barra personalizable, cuenta y avisos.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
                     )
                 }
             }
@@ -692,6 +709,153 @@ fun AjustesScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // PERSONALIZAR BARRA DE ACCESOS INFERIOR (M-04 / NAV-02)
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ajustes_custom_nav_card"),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ViewCarousel,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = "Personalizar accesos de la barra",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                                Text(
+                                    text = "Escoge y ordena tus accesos inferiores. Radar y Más permanecen siempre disponibles.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onResetCustomNavScreens,
+                            modifier = Modifier.testTag("btn_reset_custom_nav")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.RestartAlt,
+                                contentDescription = "Restablecer accesos",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    // Active Pinned Slots with Up/Down Reorder Controls
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.customNavScreens.forEachIndexed { idx, scr ->
+                            val isLocked = scr in CustomNavPreferencesStore.LOCKED_SCREENS
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("custom_nav_slot_${scr.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${idx + 1}. ${CustomNavPreferencesStore.shortNavLabel(scr)}",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (isLocked) "Acceso obligatorio siempre visible" else "Acceso personalizable",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { onMoveCustomNavScreen(idx, idx - 1) },
+                                            enabled = idx > 0,
+                                            modifier = Modifier.testTag("btn_nav_up_${scr.name.lowercase()}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowUpward,
+                                                contentDescription = "Subir acceso"
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onMoveCustomNavScreen(idx, idx + 1) },
+                                            enabled = idx < state.customNavScreens.lastIndex,
+                                            modifier = Modifier.testTag("btn_nav_down_${scr.name.lowercase()}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowDownward,
+                                                contentDescription = "Bajar acceso"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Toggleable Destination Chips (all functions stay accessible in Más)
+                    Text(
+                        text = "Accesos disponibles para fijar (máximo ${CustomNavPreferencesStore.MAX_SLOTS}):",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CustomNavPreferencesStore.ALLOWED_CUSTOM_SCREENS
+                            .filterNot { it in CustomNavPreferencesStore.LOCKED_SCREENS }
+                            .forEach { scr ->
+                                val pinned = scr in state.customNavScreens
+                                FilterChip(
+                                    selected = pinned,
+                                    onClick = { onToggleCustomNavScreen(scr) },
+                                    label = {
+                                        Text(
+                                            CustomNavPreferencesStore.shortNavLabel(scr),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("chip_custom_nav_${scr.name.lowercase()}")
+                                )
+                            }
+                    }
+                    Text(
+                        text = "Personalizar accesos solo cambia la presentación: conserva todas las funciones en Más sin modificar permisos ni el motor.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

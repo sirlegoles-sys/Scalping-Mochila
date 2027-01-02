@@ -29,7 +29,10 @@ data class NotificationPreferences(
     val disabledStrategyIds: Set<String> = emptySet(),
     val quietHoursEnabled: Boolean = false,
     val quietStartMinutes: Int = 22 * 60, // 22:00 default, user can set ANY HH:mm
-    val quietEndMinutes: Int = 7 * 60     // 07:00 default, user can set ANY HH:mm
+    val quietEndMinutes: Int = 7 * 60,    // 07:00 default, user can set ANY HH:mm
+    val silentInformativeCategories: Boolean = true,
+    val followUpsInAppOnly: Boolean = true,
+    val lockScreenPrivacyEnabled: Boolean = true
 ) {
     fun isCategoryEnabled(category: NotificationCategory): Boolean = when (category) {
         NotificationCategory.RAPID_SIGNAL -> rapidSignalsEnabled
@@ -41,6 +44,21 @@ data class NotificationPreferences(
         NotificationCategory.PRICE_WATCH -> priceWatchAlertsEnabled
         NotificationCategory.OUTCOME_CLOSURE -> outcomeClosureEnabled
         NotificationCategory.SYSTEM -> true
+    }
+
+    /**
+     * M-07 / NOT-02: Informative categories (News, 30m Summary, Volatility, Session Bells, Closures)
+     * are delivered silently & grouped by default so only confirmed viabilities interrupt audibly.
+     */
+    fun shouldDeliverSilently(category: NotificationCategory): Boolean {
+        if (!silentInformativeCategories) return false
+        return category in setOf(
+            NotificationCategory.HIGH_IMPACT_NEWS,
+            NotificationCategory.NEWS_30M_SUMMARY,
+            NotificationCategory.VOLATILITY,
+            NotificationCategory.SESSION_BELL,
+            NotificationCategory.OUTCOME_CLOSURE
+        )
     }
 
     fun isStrategyEnabled(strategyId: String): Boolean = strategyId !in disabledStrategyIds
@@ -94,6 +112,9 @@ object NotificationPreferencesStore {
     private const val K_QUIET_ENABLED = "quiet_hours_enabled"
     private const val K_QUIET_START = "quiet_start_min"
     private const val K_QUIET_END = "quiet_end_min"
+    private const val K_SILENT_INFO = "silent_informative_categories"
+    private const val K_FOLLOWUPS_IN_APP = "follow_ups_in_app_only"
+    private const val K_LOCKSCREEN_PRIVACY = "lockscreen_privacy_enabled"
 
     @Volatile
     private var appCtx: Context? = null
@@ -153,7 +174,10 @@ object NotificationPreferencesStore {
             disabledStrategyIds = disabled,
             quietHoursEnabled = p.getBoolean(K_QUIET_ENABLED, false),
             quietStartMinutes = p.getInt(K_QUIET_START, 22 * 60),
-            quietEndMinutes = p.getInt(K_QUIET_END, 7 * 60)
+            quietEndMinutes = p.getInt(K_QUIET_END, 7 * 60),
+            silentInformativeCategories = p.getBoolean(K_SILENT_INFO, true),
+            followUpsInAppOnly = p.getBoolean(K_FOLLOWUPS_IN_APP, true),
+            lockScreenPrivacyEnabled = p.getBoolean(K_LOCKSCREEN_PRIVACY, true)
         )
     }
 
@@ -172,6 +196,9 @@ object NotificationPreferencesStore {
             .putBoolean(K_QUIET_ENABLED, prefs.quietHoursEnabled)
             .putInt(K_QUIET_START, prefs.quietStartMinutes)
             .putInt(K_QUIET_END, prefs.quietEndMinutes)
+            .putBoolean(K_SILENT_INFO, prefs.silentInformativeCategories)
+            .putBoolean(K_FOLLOWUPS_IN_APP, prefs.followUpsInAppOnly)
+            .putBoolean(K_LOCKSCREEN_PRIVACY, prefs.lockScreenPrivacyEnabled)
             .apply()
     }
 }

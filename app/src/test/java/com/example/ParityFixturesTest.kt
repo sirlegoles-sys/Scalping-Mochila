@@ -1147,12 +1147,12 @@ class ParityFixturesTest {
     fun appThemeStyles_provideAtLeastThreeDistinctPersistedThemes() {
         val styles = com.example.ui.theme.AppThemeStyle.entries
         assertTrue("Debe haber al menos 3 estilos visuales seleccionables (actual: ${styles.size})", styles.size >= 3)
-        assertEquals(5, styles.size)
+        assertEquals(4, styles.size)
         styles.forEach { style ->
             assertEquals(style, com.example.ui.theme.AppThemeStyle.fromId(style.id))
             assertTrue(style.label.isNotBlank())
         }
-        assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
+        assertEquals(com.example.ui.theme.AppThemeStyle.BOSQUE, com.example.ui.theme.AppThemeStyle.fromId("UNKNOWN"))
     }
 
     @Test
@@ -1927,8 +1927,8 @@ class ParityFixturesTest {
         assertEquals("FX:EURUSD", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("EUR/USD"))
         assertEquals("FX_IDC:USDCOP", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("USD/COP"))
         assertEquals("NASDAQ:NVDA", com.example.ui.components.TradingViewSymbolMapper.toTradingViewSymbol("NVDA"))
-        assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId("OBSIDIANA_PRO"))
-        assertEquals(com.example.ui.theme.AppThemeStyle.OBSIDIANA_PRO, com.example.ui.theme.AppThemeStyle.fromId(null))
+        assertEquals(com.example.ui.theme.AppThemeStyle.BOSQUE, com.example.ui.theme.AppThemeStyle.fromId("OBSIDIANA_PRO"))
+        assertEquals(com.example.ui.theme.AppThemeStyle.BOSQUE, com.example.ui.theme.AppThemeStyle.fromId(null))
         assertTrue(com.example.data.AiAccessSecurityState().aiServiceEnabled)
     }
 

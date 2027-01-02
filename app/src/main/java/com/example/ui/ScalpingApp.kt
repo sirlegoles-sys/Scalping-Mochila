@@ -104,32 +104,33 @@ import com.example.ui.screens.VentanasScreen
 import com.example.ui.screens.VolatilidadScreen
 import com.example.ui.screens.WelcomeAuthScreen
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.ShowChart
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CandlestickChart
+import androidx.compose.material.icons.outlined.CompareArrows
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Savings
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
-import coil.compose.AsyncImage
-import com.example.R
+import com.example.data.CustomNavPreferencesStore
 import com.example.data.network.LocalNotifier
+import com.example.ui.components.MochilaBrandLockup
+import com.example.ui.components.MochilaF1F2Backdrop
+import com.example.ui.components.MochilaLionSecondarySeal
+import com.example.ui.screens.GraficaScreen
 import com.example.ui.theme.AppThemeStyle
-import com.example.ui.theme.CeruleanContainer
-import com.example.ui.theme.CeruleanPrimary
-import com.example.ui.theme.CommandGoldAccent
-import com.example.ui.theme.CommandNavyBorder
-import com.example.ui.theme.CommandNavyDark
-import com.example.ui.theme.CommandNavySurface
-import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.LocalMochilaTokens
 import com.example.ui.theme.ScalpingMochilaTheme
-import com.example.ui.theme.SubtleSlateBorder
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -143,19 +144,31 @@ data class NotificationDeepLink(
     val eventId: Long = 0L
 )
 
-private data class NavDestination(
-    val tab: AppTab,
-    val icon: ImageVector
-)
+private fun outlinedIconForScreen(screen: AppScreen): ImageVector = when (screen) {
+    AppScreen.INICIO -> Icons.Outlined.Sensors
+    AppScreen.AVISOS -> Icons.Outlined.Notifications
+    AppScreen.TENDENCIAS -> Icons.Outlined.TrendingUp
+    AppScreen.VOLATILIDAD -> Icons.Outlined.ShowChart
+    AppScreen.EFECTIVIDAD -> Icons.Outlined.TrackChanges
+    AppScreen.INVERSION -> Icons.Outlined.Savings
+    AppScreen.NOTICIAS -> Icons.Outlined.Newspaper
+    AppScreen.GRAFICA -> Icons.Outlined.CandlestickChart
+    AppScreen.COMPARADOR -> Icons.Outlined.CompareArrows
+    AppScreen.ESTRATEGIAS -> Icons.Outlined.AutoAwesome
+    AppScreen.SESIONES -> Icons.Outlined.CalendarMonth
+    AppScreen.MERCADOS -> Icons.Outlined.Public
+    AppScreen.MAS -> Icons.Outlined.MoreHoriz
+    else -> Icons.Outlined.MoreHoriz
+}
 
-// Fixed 5-icon clean navigation matching the Lion Shield visual guide: Inicio, Avisos, Volatilidad, Inversión, Más
-private val destinations = listOf(
-    NavDestination(AppTab.RADAR, Icons.Rounded.Home),
-    NavDestination(AppTab.AVISOS, Icons.Rounded.Notifications),
-    NavDestination(AppTab.VOLATILIDAD, Icons.Rounded.ShowChart),
-    NavDestination(AppTab.INVERSION, Icons.Rounded.TrendingUp),
-    NavDestination(AppTab.MAS, Icons.Rounded.Menu)
-)
+private fun navTestTagForScreen(screen: AppScreen): String = when (screen) {
+    AppScreen.INICIO -> "nav_radar"
+    AppScreen.AVISOS -> "nav_avisos"
+    AppScreen.VOLATILIDAD -> "nav_volatilidad"
+    AppScreen.INVERSION -> "nav_inversion"
+    AppScreen.MAS -> "nav_mas"
+    else -> "nav_${screen.name.lowercase()}"
+}
 
 @Composable
 fun ScalpingApp(
@@ -205,7 +218,7 @@ fun ScalpingApp(
 
     val blockingStatus = coldBlockingUpdate
     if (blockingStatus != null) {
-        ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
+        ScalpingMochilaTheme(themeStyle = AppThemeStyle.BOSQUE) {
             MandatoryUpdateGateScreen(
                 status = blockingStatus,
                 downloadProgressPct = coldUpdateProgress,
@@ -252,7 +265,7 @@ fun ScalpingApp(
         val appPrefs = remember(context) {
             context.applicationContext.getSharedPreferences("scalping_mochila_prefs", android.content.Context.MODE_PRIVATE)
         }
-        ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
+        ScalpingMochilaTheme(themeStyle = AppThemeStyle.BOSQUE) {
             WelcomeAuthScreen(
                 firebaseAvailable = firebaseAvailable,
                 requireEmailReverification = needsEmailReverification,
@@ -276,7 +289,7 @@ fun ScalpingApp(
 
     // If user enabled fingerprint / biometric protection, verify before revealing app
     if (localAccount.biometricEnabled && !biometricUnlocked) {
-        ScalpingMochilaTheme(themeStyle = AppThemeStyle.OBSIDIANA_PRO) {
+        ScalpingMochilaTheme(themeStyle = AppThemeStyle.BOSQUE) {
             BiometricUnlockGateScreen(
                 account = localAccount,
                 onUnlocked = { biometricUnlocked = true },
@@ -381,7 +394,7 @@ private fun AuthenticatedScalpingShell(
         val json = state.exportJsonReady ?: return@LaunchedEffect
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/json"
-            putExtra(Intent.EXTRA_SUBJECT, "Respaldo Scalping Mochila")
+            putExtra(Intent.EXTRA_SUBJECT, "Respaldo MOCHILA")
             putExtra(Intent.EXTRA_TEXT, json)
         }
         context.startActivity(Intent.createChooser(sendIntent, "Exportar respaldo JSON local"))
@@ -419,7 +432,7 @@ private fun AuthenticatedScalpingShell(
                 AppScreen.VOLATILIDAD,
                 AppScreen.INVERSION,
                 AppScreen.MAS
-            )
+            ) || state.currentScreen in state.customNavScreens
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
@@ -427,10 +440,10 @@ private fun AuthenticatedScalpingShell(
                 topBar = {
                     if (showGlobalHeader) {
                         GlobalShieldHeaderBar(
-                            nowMs = headerNowMs,
+                            liveBadgeCount = state.liveFoliosCount,
                             autoScanEnabled = state.autoScanEnabled,
-                            isScanning = state.isScanning,
-                            onToggleAutoScan = viewModel::toggleAutoScan
+                            onOpenMenu = { viewModel.selectTab(AppTab.MAS) },
+                            onOpenAlerts = { viewModel.selectTab(AppTab.AVISOS) }
                         )
                     }
                 },
@@ -441,10 +454,20 @@ private fun AuthenticatedScalpingShell(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             FloatingFintechBottomDock(
-                                currentTab = state.currentTab,
+                                screens = state.customNavScreens,
+                                currentScreen = state.currentScreen,
                                 liveBadgeCount = state.liveFoliosCount,
-                                labelForTab = ::localizedTabLabel,
-                                onSelectTab = viewModel::selectTab
+                                labelForScreen = { scr ->
+                                    when (scr) {
+                                        AppScreen.INICIO -> uiStrings.tabRadar
+                                        AppScreen.AVISOS -> uiStrings.tabAlerts
+                                        AppScreen.VOLATILIDAD -> uiStrings.tabVolatility
+                                        AppScreen.INVERSION -> uiStrings.tabInvestment
+                                        AppScreen.MAS -> uiStrings.tabMore
+                                        else -> CustomNavPreferencesStore.shortNavLabel(scr)
+                                    }
+                                },
+                                onSelectScreen = viewModel::selectNavBarScreen
                             )
                         }
                     }
@@ -456,49 +479,62 @@ private fun AuthenticatedScalpingShell(
                         .padding(innerPadding)
                 ) {
                     if (useRail) {
-                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                            destinations.forEach { dest ->
-                                val selected = state.currentTab == dest.tab
-                                val tabLabel = localizedTabLabel(dest.tab)
+                        val railTokens = LocalMochilaTokens.current
+                        NavigationRail(containerColor = railTokens.dockBg) {
+                            state.customNavScreens.forEach { scr ->
+                                val selected = state.currentScreen == scr ||
+                                    (scr == AppScreen.AVISOS && state.currentScreen == AppScreen.FICHA)
+                                val tabLabel = when (scr) {
+                                    AppScreen.INICIO -> uiStrings.tabRadar
+                                    AppScreen.AVISOS -> uiStrings.tabAlerts
+                                    AppScreen.VOLATILIDAD -> uiStrings.tabVolatility
+                                    AppScreen.INVERSION -> uiStrings.tabInvestment
+                                    AppScreen.MAS -> uiStrings.tabMore
+                                    else -> CustomNavPreferencesStore.shortNavLabel(scr)
+                                }
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { viewModel.selectTab(dest.tab) },
+                                    onClick = { viewModel.selectNavBarScreen(scr) },
                                     icon = {
-                                        if (dest.tab == AppTab.AVISOS && state.liveFoliosCount > 0) {
+                                        if (scr == AppScreen.AVISOS && state.liveFoliosCount > 0) {
                                             BadgedBox(badge = {
                                                 Badge { Text(state.liveFoliosCount.coerceAtMost(99).toString()) }
                                             }) {
                                                 Icon(
-                                                    imageVector = dest.icon,
+                                                    imageVector = outlinedIconForScreen(scr),
                                                     contentDescription = tabLabel
                                                 )
                                             }
                                         } else {
                                             Icon(
-                                                imageVector = dest.icon,
+                                                imageVector = outlinedIconForScreen(scr),
                                                 contentDescription = tabLabel
                                             )
                                         }
                                     },
                                     label = { Text(tabLabel, maxLines = 1) },
-                                    modifier = Modifier.testTag("rail_${dest.tab.name.lowercase()}")
+                                    modifier = Modifier.testTag("rail_${scr.name.lowercase()}")
                                 )
                             }
                         }
-                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        VerticalDivider(color = railTokens.dockDivider)
                     }
 
-                    Box(
+                    MochilaF1F2Backdrop(
+                        showSubtleBars = state.currentScreen == AppScreen.INICIO,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.TopCenter
+                            .fillMaxHeight()
                     ) {
-                        val contentModifier = if (!isExpanded) {
-                            Modifier.widthIn(max = 680.dp)
-                        } else {
-                            Modifier.fillMaxSize()
-                        }
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            val contentModifier = if (!isExpanded) {
+                                Modifier.widthIn(max = 680.dp)
+                            } else {
+                                Modifier.fillMaxSize()
+                            }
 
                         when (state.currentScreen) {
                             AppScreen.INICIO -> InicioScreen(
@@ -680,6 +716,9 @@ private fun AuthenticatedScalpingShell(
                                 onOpenTechnicalLogs = { viewModel.navigateTo(AppScreen.BITACORA) },
                                 onOpenParityTests = { viewModel.navigateTo(AppScreen.PARIDAD) },
                                 onOpenActivityHistory = { viewModel.navigateTo(AppScreen.ACTIVIDAD) },
+                                onToggleCustomNavScreen = viewModel::toggleCustomNavScreen,
+                                onMoveCustomNavScreen = viewModel::moveCustomNavScreen,
+                                onResetCustomNavScreens = viewModel::resetCustomNavScreens,
                                 onPlanChanged = onAccountUpdated,
                                 modifier = contentModifier
                             )
@@ -784,6 +823,14 @@ private fun AuthenticatedScalpingShell(
                                 onEnsureMonthlyDailyBars = viewModel::ensureMonthlyDailyBars,
                                 modifier = contentModifier
                             )
+                            AppScreen.GRAFICA -> GraficaScreen(
+                                state = state,
+                                onBack = { viewModel.navigateBack() },
+                                onOpenAsset = viewModel::openAssetSheet,
+                                onNavigate = viewModel::navigateTo,
+                                onTriggerLiveScan = viewModel::triggerLiveScan,
+                                modifier = contentModifier
+                            )
                             AppScreen.NOTICIAS -> NoticiasTendenciasScreen(
                                 state = state,
                                 onBack = { viewModel.navigateBack() },
@@ -799,6 +846,7 @@ private fun AuthenticatedScalpingShell(
                                 onOpenAsset = viewModel::openAssetSheet,
                                 modifier = contentModifier
                             )
+                        }
                         }
                     }
 
@@ -833,23 +881,25 @@ private fun AuthenticatedScalpingShell(
 
 
 /**
- * Global Top Brand Header matching the Lion Backpack Shield master guide:
- * - Left: Unforgettable Lion Backpack Shield emblem + "Scalping Mochila" (Swing & Scalping)
- * - Right: Live Colombia (COT) clock pill + "Motor Activo" status indicator (Jade / Cerulean)
+ * Theme-coherent MOCHILA Global Brand Header (M-02 / D-02):
+ * - Adapts automatically across Bosque, Marfil, Salvia, and Lavanda via [LocalMochilaTokens] (NO hardcoded navy!).
+ * - Left: Menu button (48dp touch target) + MOCHILA backpack emblem + rounded vector wordmark + SWING & SCALPING.
+ * - Right: Secondary Lion-M seal + Alerts bell button (48dp touch target) with subtle live indicator.
  */
 @Composable
 private fun GlobalShieldHeaderBar(
-    nowMs: Long,
+    liveBadgeCount: Int,
     autoScanEnabled: Boolean,
-    isScanning: Boolean,
-    onToggleAutoScan: (Boolean) -> Unit
+    onOpenMenu: () -> Unit,
+    onOpenAlerts: () -> Unit
 ) {
+    val tokens = LocalMochilaTokens.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("global_shield_header"),
-        color = CommandNavyDark,
-        shadowElevation = 4.dp
+        color = tokens.headerBg,
+        shadowElevation = 2.dp
     ) {
         Column(
             modifier = Modifier
@@ -859,132 +909,125 @@ private fun GlobalShieldHeaderBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    modifier = Modifier.weight(1f)
+                IconButton(
+                    onClick = onOpenMenu,
+                    modifier = Modifier.testTag("global_header_menu_button")
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = CommandNavySurface,
-                        border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.72f))
-                    ) {
-                        AsyncImage(
-                            model = R.drawable.img_fierce_lion_shield_v2_1798657537687,
-                            contentDescription = "Escudo León Mochilero Scalping Mochila",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Scalping Mochila",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "SWING & SCALPING · ${SessionCalendar.formatCotTimeOnly12h(nowMs)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CommandGoldAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.Menu,
+                        contentDescription = "Abrir menú Más",
+                        tint = tokens.headerContent,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
 
-                // Motor Activo status pill (tappable, clean zero-overlap contrast)
-                Surface(
-                    onClick = { onToggleAutoScan(!autoScanEnabled) },
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (autoScanEnabled) EmeraldPrimary.copy(alpha = 0.24f) else CommandNavySurface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (autoScanEnabled) EmeraldPrimary else CommandNavyBorder
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .testTag("global_header_motor_pill")
+                MochilaBrandLockup(
+                    wordmarkTint = tokens.headerContent,
+                    descriptorColor = tokens.headerSubtle,
+                    emblemSize = 32.dp,
+                    wordmarkHeight = 16.dp,
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        MochilaLionSecondarySeal(size = 28.dp)
+                        if (autoScanEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(EmeraldPrimary)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onOpenAlerts,
+                        modifier = Modifier.testTag("global_header_alerts_button")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (autoScanEnabled) EmeraldPrimary else CommandGoldAccent)
-                        )
-                        Text(
-                            text = when {
-                                isScanning -> "En vivo"
-                                autoScanEnabled -> "Activo"
-                                else -> "Pausa"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = Color.White,
-                            maxLines = 1
-                        )
+                        if (liveBadgeCount > 0) {
+                            BadgedBox(badge = {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = Color.White
+                                )
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = "Abrir avisos",
+                                    tint = tokens.headerContent,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = "Abrir avisos",
+                                tint = tokens.headerContent,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.5.dp, color = CommandGoldAccent.copy(alpha = 0.45f))
+            HorizontalDivider(thickness = 1.dp, color = tokens.headerDivider)
         }
     }
 }
 
 /**
- * Clean Fixed 5-Icon Bottom Navigation Bar matching the Lion Backpack Shield guide:
- * Pure white surface, Cerulean (#4A90B8) active tint & subtle sky indicator pill, crisp 1dp top border.
+ * Theme-coherent Customizable Bottom Navigation Dock (M-04 / NAV-02):
+ * - Uses uniform outlined icons and smooth rounded active pill from [LocalMochilaTokens].
+ * - Renders the user's persisted [screens] order while keeping Radar & Más always accessible.
  */
 @Composable
 private fun FloatingFintechBottomDock(
-    currentTab: AppTab,
+    screens: List<AppScreen>,
+    currentScreen: AppScreen,
     liveBadgeCount: Int,
-    labelForTab: (AppTab) -> String,
-    onSelectTab: (AppTab) -> Unit
+    labelForScreen: (AppScreen) -> String,
+    onSelectScreen: (AppScreen) -> Unit
 ) {
+    val tokens = LocalMochilaTokens.current
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 8.dp
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mochila_bottom_dock"),
+        color = tokens.dockBg,
+        shadowElevation = 6.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
         ) {
-            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(thickness = 1.dp, color = tokens.dockDivider)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                destinations.forEach { dest ->
-                    val selected = currentTab == dest.tab
-                    val tabLabel = labelForTab(dest.tab)
+                screens.forEach { screen ->
+                    val selected = currentScreen == screen ||
+                        (screen == AppScreen.AVISOS && currentScreen == AppScreen.FICHA)
+                    val label = labelForScreen(screen)
                     val pillBg by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else Color.Transparent,
+                        targetValue = if (selected) tokens.dockActivePill else Color.Transparent,
                         label = "dock_bg"
                     )
                     val contentTint by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        targetValue = if (selected) tokens.dockActiveContent else tokens.dockInactiveContent,
                         label = "dock_tint"
-                    )
-                    val indicatorColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        label = "dock_ind"
                     )
                     Column(
                         modifier = Modifier
@@ -992,19 +1035,14 @@ private fun FloatingFintechBottomDock(
                             .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(pillBg)
-                            .clickable { onSelectTab(dest.tab) }
-                            .padding(top = 2.dp, bottom = 5.dp)
-                            .testTag("nav_${dest.tab.name.lowercase()}"),
+                            .clickable { onSelectScreen(screen) }
+                            .padding(vertical = 6.dp, horizontal = 2.dp)
+                            .testTag(navTestTagForScreen(screen)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 24.dp, height = 3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(indicatorColor)
-                        )
-                        if (dest.tab == AppTab.AVISOS && liveBadgeCount > 0) {
+                        val iconVec = outlinedIconForScreen(screen)
+                        if (screen == AppScreen.AVISOS && liveBadgeCount > 0) {
                             BadgedBox(badge = {
                                 Badge(
                                     containerColor = MaterialTheme.colorScheme.error,
@@ -1017,24 +1055,24 @@ private fun FloatingFintechBottomDock(
                                 }
                             }) {
                                 Icon(
-                                    imageVector = dest.icon,
-                                    contentDescription = tabLabel,
+                                    imageVector = iconVec,
+                                    contentDescription = label,
                                     tint = contentTint,
                                     modifier = Modifier.size(21.dp)
                                 )
                             }
                         } else {
                             Icon(
-                                imageVector = dest.icon,
-                                contentDescription = tabLabel,
+                                imageVector = iconVec,
+                                contentDescription = label,
                                 tint = contentTint,
                                 modifier = Modifier.size(21.dp)
                             )
                         }
                         Text(
-                            text = tabLabel,
+                            text = label,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = contentTint,
                             maxLines = 1,

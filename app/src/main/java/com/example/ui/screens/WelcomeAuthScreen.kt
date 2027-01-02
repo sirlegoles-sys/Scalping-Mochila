@@ -99,9 +99,11 @@ import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.registerNewAccountAndSendVerification
 import com.example.ui.auth.resendVerificationEmail
 import com.example.ui.auth.signInExistingEmailAccount
+import com.example.ui.components.MochilaBrandLockup
+import com.example.ui.components.MochilaF1F2Backdrop
+import com.example.ui.components.MochilaLionSecondarySeal
 import com.example.ui.theme.CommandGoldAccent
-import com.example.ui.theme.CommandNavyDark
-import com.example.ui.theme.CommandNavySurface
+import com.example.ui.theme.LocalMochilaTokens
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
@@ -219,73 +221,73 @@ fun WelcomeAuthScreen(
         }
     }
 
-    Box(
+    val brandTokens = LocalMochilaTokens.current
+
+    MochilaF1F2Backdrop(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFFF8FAFC),
-                        Color(0xFFEEF5FA),
-                        Color(0xFFF8FAFC)
-                    )
-                )
-            )
-            .safeDrawingPadding(),
-        contentAlignment = Alignment.TopCenter
+            .background(MaterialTheme.colorScheme.background)
+            .safeDrawingPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            // Bold Obsidian Navy Command Brand Header with Fierce Lion Backpack Shield
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = CommandNavyDark,
-                shadowElevation = 4.dp,
-                border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.65f))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(
+                // Approved MOCHILA Welcome Hero (proportional scale, exact slogan & secondary lion seal)
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        .testTag("welcome_mochila_hero"),
+                    shape = RoundedCornerShape(24.dp),
+                    color = brandTokens.heroBannerBg,
+                    shadowElevation = 3.dp,
+                    border = BorderStroke(1.dp, Color(0xFF3A7259).copy(alpha = 0.55f))
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = CommandNavySurface,
-                        border = BorderStroke(1.2.dp, CommandGoldAccent),
-                        modifier = Modifier.size(68.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AsyncImage(
-                            model = R.drawable.img_fierce_lion_shield_v2_1798657537687,
-                            contentDescription = "Escudo León Mochilero Scalping Mochila",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(16.dp))
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MochilaBrandLockup(
+                                wordmarkTint = Color(0xFFF7F4EC),
+                                descriptorColor = Color(0xFFBBD3C5),
+                                emblemSize = 44.dp,
+                                wordmarkHeight = 20.dp
+                            )
+                            MochilaLionSecondarySeal(size = 34.dp)
+                        }
+                        HorizontalDivider(color = Color(0xFF2D5F49))
                         Text(
-                            text = "Scalping Mochila",
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black),
-                            color = Color.White
+                            text = "Cada decisión, un destino.",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFFF7F4EC),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("welcome_slogan_primary")
                         )
                         Text(
-                            text = "SWING & SCALPING · ACCESO VERIFICADO",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = CommandGoldAccent
+                            text = "Porque los mercados son parte de tu viaje.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFCDE0D5),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("welcome_slogan_secondary")
                         )
                     }
                 }
-            }
 
             if (requireEmailReverification) {
                 Surface(
@@ -323,35 +325,29 @@ fun WelcomeAuthScreen(
                 }
             }
 
-            // Clean Light Hero Welcome Card
+            // Concise Account Access Note (light surface)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFFE7F2F8),
-                border = BorderStroke(1.dp, Color(0xFF4A90B8).copy(alpha = 0.28f))
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "Crea tu perfil o inicia sesión",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFF263A4D)
-                        )
-                        Text(
-                            text = "Tu foto, nombre, preferencias, bitácora financiera y análisis quedan protegidos bajo tu cuenta.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF53697D)
-                        )
-                    }
+                    Text(
+                        text = "Acceder a mi cuenta",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Tu perfil, temas visuales, preferencias y registros quedan protegidos en tu cuenta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -833,7 +829,7 @@ fun WelcomeAuthScreen(
                 icon = Icons.Rounded.Shield,
                 iconTint = Color(0xFFD99216),
                 title = "1. Guía educativa y aceptación total de condiciones (obligatorio)",
-                body = "Declaro que Scalping Mochila es únicamente una guía educativa y herramienta de análisis técnico. Acepto todas las condiciones de uso: no ofrece asesoría financiera, no garantiza resultados ni ejecuta órdenes. Toda decisión en brókeres es bajo mi exclusiva responsabilidad y mi confirmación queda registrada con mi correo verificado.",
+                body = "Declaro que MOCHILA es únicamente una guía educativa y herramienta de análisis técnico. Acepto todas las condiciones de uso: no ofrece asesoría financiera, no garantiza resultados ni ejecuta órdenes. Toda decisión en brókeres es bajo mi exclusiva responsabilidad y mi confirmación queda registrada con mi correo verificado.",
                 cardTag = "auth_disclaimer_card",
                 checkTag = "auth_disclaimer_checkbox"
             )
@@ -968,14 +964,14 @@ fun WelcomeAuthScreen(
                         .testTag("btn_google_sign_in"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4A90B8),
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     if (isLoading || autoChecking) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(Modifier.width(10.dp))
@@ -991,7 +987,7 @@ fun WelcomeAuthScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "Continuar con cuenta de Google",
+                            text = "Inicia tu viaje · Google",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
@@ -1300,14 +1296,14 @@ fun WelcomeAuthScreen(
                         .testTag("btn_email_sign_in"),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4A90B8),
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = if (isRegisterMode) "Solicitar confirmación de registro" else "Iniciar sesión con correo confirmado",
+                        text = if (isRegisterMode) "Inicia tu viaje" else "Acceder a mi cuenta",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
@@ -1362,10 +1358,11 @@ fun WelcomeAuthScreen(
                 Text(
                     text = "Acceso privado por usuario · Puedes cerrar sesión o borrar tus datos en Ajustes",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF53697D),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center
                 )
             }
+        }
         }
     }
 }
@@ -1388,7 +1385,7 @@ fun BiometricUnlockGateScreen(
         BiometricLockHelper.authenticate(
             context = context,
             title = "Hola, ${account.displayName.ifBlank { "Trader" }}",
-            subtitle = "Confirma tu huella digital o clave del dispositivo para abrir Scalping Mochila",
+            subtitle = "Confirma tu huella digital o clave del dispositivo para abrir MOCHILA",
             onSuccess = onUnlocked,
             onError = { err -> errorMsg = err }
         )
@@ -1401,7 +1398,7 @@ fun BiometricUnlockGateScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFF8FAFC))
+            .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -1412,19 +1409,19 @@ fun BiometricUnlockGateScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            AsyncImage(
-                model = R.drawable.img_fierce_lion_shield_v2_1798657537687,
-                contentDescription = "Escudo Scalping Mochila",
-                contentScale = ContentScale.Crop,
+            androidx.compose.foundation.Image(
+                painter = painterResource(id = R.drawable.ic_mochila_emblem),
+                contentDescription = "Emblema MOCHILA",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(76.dp)
+                    .size(72.dp)
                     .clip(RoundedCornerShape(18.dp))
             )
             Box(
                 modifier = Modifier
                     .size(84.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE7F2F8)),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 val model = account.effectiveAvatarModel
@@ -1439,15 +1436,15 @@ fun BiometricUnlockGateScreen(
                     Icon(
                         imageVector = Icons.Rounded.Person,
                         contentDescription = null,
-                        tint = Color(0xFF4A90B8),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(44.dp)
                     )
                 }
             }
             Text(
-                text = account.displayName.ifBlank { "Usuario Scalping Mochila" },
+                text = account.displayName.ifBlank { "Usuario MOCHILA" },
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF263A4D)
+                color = MaterialTheme.colorScheme.onBackground
             )
             if (account.email.isNotBlank()) {
                 Text(

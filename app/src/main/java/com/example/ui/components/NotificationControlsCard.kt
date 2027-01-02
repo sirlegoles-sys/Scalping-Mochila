@@ -16,7 +16,10 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsPaused
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -113,17 +116,40 @@ fun NotificationControlsCard(
                     )
                     Column {
                         Text(
-                            text = "Sesión y Notificaciones · Control Total",
+                            text = "Control de interrupciones",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "Elige exactamente qué avisos, noticias y estrategias quieres recibir y en qué horario silenciar.",
+                            text = "Configura qué avisos recibes, cuáles llegan en silencio y tu privacidad en pantalla bloqueada.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
+
+            // 0) M-07 Core Interruption Controls: Silent informative mode, Follow-ups in-app only, Lock-screen privacy
+            NotificationCategoryToggleRow(
+                title = "Informativos en silencio y agrupados",
+                subtitle = "Noticias, volatilidad y resumen mundial llegan sin sonido ni saturar la bandeja.",
+                checked = prefs.silentInformativeCategories,
+                tag = "switch_silent_informative",
+                onToggle = { v -> mutate { it.copy(silentInformativeCategories = v) } }
+            )
+            NotificationCategoryToggleRow(
+                title = "Seguimientos solo dentro de la app",
+                subtitle = "Los seguimientos no son viabilidad confirmada y permanecen en tu historial interno.",
+                checked = prefs.followUpsInAppOnly,
+                tag = "switch_followups_in_app",
+                onToggle = { v -> mutate { it.copy(followUpsInAppOnly = v) } }
+            )
+            NotificationCategoryToggleRow(
+                title = "Privacidad en pantalla bloqueada",
+                subtitle = "Oculta precios y estrategias sensibles de los avisos mientras el teléfono está bloqueado.",
+                checked = prefs.lockScreenPrivacyEnabled,
+                tag = "switch_lockscreen_privacy",
+                onToggle = { v -> mutate { it.copy(lockScreenPrivacyEnabled = v) } }
+            )
 
             // 1) Custom Quiet Hours (User chooses ANY start & end HH:mm freely!)
             Surface(
