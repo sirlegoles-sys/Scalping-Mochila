@@ -180,7 +180,7 @@ fun EffectivenessScreen(
             totalLaunched == 0 ->
                 "Motor listo con 8 estrategias unificadas (5 Rápidas + 3 Swing). A medida que el radar lance alertas en vivo, aquí verás exactamente cuáles rinden mejor y cuáles conviene apagar en Ajustes."
             totalEval == 0 ->
-                "Se han lanzado $totalLaunched alertas ($totalPending en seguimiento). Aún no hay cierres definitivos de 16h; espera la verificación automática para obtener porcentajes ponderados."
+                "Se han lanzado $totalLaunched alertas ($totalPending en horizonte). Aún no hay cierres evaluados; cada familia se verifica al completar su plazo propio (30m, ≤4h, 2–3d o semanas/meses)."
             else -> buildString {
                 append("Efectividad ponderada global: ${"%.1f".format(Locale.US, globalWeightedPct)}% ($totalHits ganadas vs $totalFails perdidas de $totalLaunched lanzadas). ")
                 if (rapidEval > 0 && swingEval > 0) {

@@ -418,7 +418,7 @@ fun WelcomeAuthScreen(
                             "Ya tienes cuenta: ingresa con tu correo verificado o con Google."
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF4A90B8),
+                        color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center
                     )
                     Box(
@@ -445,7 +445,7 @@ fun WelcomeAuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Person,
                                 contentDescription = "Elegir foto de rostro",
-                                tint = Color(0xFF4A90B8),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(44.dp)
                             )
                         }
@@ -454,13 +454,13 @@ fun WelcomeAuthScreen(
                                 .align(Alignment.BottomEnd)
                                 .size(28.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF3FA37C)),
+                                .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AddAPhoto,
                                 contentDescription = "Cambiar foto",
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -468,19 +468,19 @@ fun WelcomeAuthScreen(
                     Text(
                         text = "Toca el círculo para poner tu foto de rostro (opcional)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF53697D),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
 
                     val fieldColors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color(0xFF263A4D),
-                        unfocusedTextColor = Color(0xFF263A4D),
-                        focusedBorderColor = Color(0xFF4A90B8),
-                        unfocusedBorderColor = Color(0xFFCBD8E4),
-                        focusedLabelColor = Color(0xFF4A90B8),
-                        unfocusedLabelColor = Color(0xFF53697D),
-                        focusedLeadingIconColor = Color(0xFF4A90B8),
-                        unfocusedLeadingIconColor = Color(0xFF7D91A3)
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary,
+                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                        unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     OutlinedTextField(
@@ -549,13 +549,13 @@ fun WelcomeAuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Public,
                                 contentDescription = null,
-                                tint = Color(0xFF4A90B8),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
                                 text = "Tu país (adapta Proyecto País, noticias e inversión)",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color(0xFF263A4D)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -604,8 +604,8 @@ fun WelcomeAuthScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFFF8FAFC),
-                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             modifier = Modifier
@@ -617,14 +617,14 @@ fun WelcomeAuthScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Fingerprint,
                                 contentDescription = null,
-                                tint = Color(0xFF4A90B8),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Proteger acceso con huella digital",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFF263A4D)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (biometricCapable) {
@@ -633,7 +633,7 @@ fun WelcomeAuthScreen(
                                         "Configura huella o PIN en tu teléfono para activarlo."
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF53697D)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
@@ -701,10 +701,10 @@ fun WelcomeAuthScreen(
                                 .clickable { selectedPlan = MembershipPlan.FREE }
                                 .testTag("auth_plan_free_card"),
                             shape = RoundedCornerShape(16.dp),
-                            color = if (isFree) Color(0xFFE7F2F8) else Color(0xFFF8FAFC),
+                            color = if (isFree) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(
                                 width = if (isFree) 2.dp else 1.dp,
-                                color = if (isFree) Color(0xFF4A90B8) else Color(0xFFCBD8E4)
+                                color = if (isFree) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                             )
                         ) {
                             Column(
@@ -719,13 +719,13 @@ fun WelcomeAuthScreen(
                                     Text(
                                         text = "Plan Gratis",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = Color(0xFF263A4D)
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     if (isFree) {
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = "Plan Gratis seleccionado",
-                                            tint = Color(0xFF4A90B8),
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -733,12 +733,12 @@ fun WelcomeAuthScreen(
                                 Text(
                                     text = "$0 / mes",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFF4A90B8)
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = "• Radar en vivo y volatilidad\n• Noticias globales\n• Buscador y bitácora personal",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF53697D)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -838,7 +838,7 @@ fun WelcomeAuthScreen(
                 checked = personalDataAccepted,
                 onCheckedChange = { personalDataAccepted = it; errorMessage = null },
                 icon = Icons.Rounded.PrivacyTip,
-                iconTint = Color(0xFF4A90B8),
+                iconTint = MaterialTheme.colorScheme.primary,
                 title = "2. Permiso de datos personales y privacidad (obligatorio)",
                 body = "Autorizo el tratamiento privado de mi perfil (nombre, correo, foto), preferencias y registros financieros personales exclusivamente para el funcionamiento de mi cuenta, pudiendo exportar o eliminar mis datos cuando desee.",
                 cardTag = "auth_privacy_card",
@@ -1394,112 +1394,145 @@ fun BiometricUnlockGateScreen(
         triggerPrompt()
     }
 
-    Box(
+    val brandTokens = LocalMochilaTokens.current
+    val primaryBtnContainer = if (brandTokens.isDarkCanvas) Color(0xFFF6F2E9) else MaterialTheme.colorScheme.primary
+    val primaryBtnContent = if (brandTokens.isDarkCanvas) Color(0xFF153B2C) else MaterialTheme.colorScheme.onPrimary
+    val subtleTextColor = if (brandTokens.isDarkCanvas) Color(0xFFD5E6DC) else MaterialTheme.colorScheme.onSurfaceVariant
+    val errorTextColor = if (brandTokens.isDarkCanvas) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
+    val outlineBorderColor = if (brandTokens.isDarkCanvas) Color(0xFF7CB496) else MaterialTheme.colorScheme.outline
+
+    MochilaF1F2Backdrop(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding(),
-        contentAlignment = Alignment.Center
+            .testTag("biometric_lock_screen")
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .widthIn(max = 420.dp)
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxSize()
+                .safeDrawingPadding(),
+            contentAlignment = Alignment.Center
         ) {
-            androidx.compose.foundation.Image(
-                painter = painterResource(id = R.drawable.ic_mochila_emblem),
-                contentDescription = "Emblema MOCHILA",
-                contentScale = ContentScale.Fit,
+            Column(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp))
-            )
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
+                    .widthIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val model = account.effectiveAvatarModel
-                if (model != null) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = "Foto de perfil",
-                        contentScale = ContentScale.Crop,
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF153B2C),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (brandTokens.isDarkCanvas) Color(0xFF4C8A6D) else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier.size(72.dp)
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = painterResource(id = R.drawable.ic_mochila_emblem),
+                        contentDescription = "Emblema MOCHILA",
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(44.dp)
-                    )
                 }
-            }
-            Text(
-                text = account.displayName.ifBlank { "Usuario MOCHILA" },
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            if (account.email.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val model = account.effectiveAvatarModel
+                    if (model != null) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = "Foto de perfil",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = account.email,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF53697D)
+                    text = account.displayName.ifBlank { "Usuario MOCHILA" },
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center
                 )
-            }
-            Surface(
-                shape = CircleShape,
-                color = Color(0xFFE7F2F8),
-                border = BorderStroke(1.2.dp, Color(0xFF4A90B8)),
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .clickable { triggerPrompt() }
-                    .testTag("btn_biometric_unlock_circle")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fingerprint,
-                        contentDescription = "Desbloquear con huella",
-                        tint = Color(0xFF4A90B8),
-                        modifier = Modifier.size(40.dp)
+                if (account.email.isNotBlank()) {
+                    Text(
+                        text = account.email,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = subtleTextColor,
+                        textAlign = TextAlign.Center
                     )
                 }
-            }
-            Text(
-                text = errorMsg ?: "Toca el ícono de huella para desbloquear tu cuenta.",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (errorMsg != null) Color(0xFFD96B6B) else Color(0xFF53697D),
-                textAlign = TextAlign.Center
-            )
-            Button(
-                onClick = { triggerPrompt() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("btn_biometric_unlock"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF4A90B8),
-                    contentColor = Color.White
+                Surface(
+                    shape = CircleShape,
+                    color = if (brandTokens.isDarkCanvas) Color(0xFF1F4E3C) else MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (brandTokens.isDarkCanvas) Color(0xFF8CC4A6) else MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(CircleShape)
+                        .clickable { triggerPrompt() }
+                        .testTag("btn_biometric_unlock_circle")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = "Desbloquear con huella",
+                            tint = if (brandTokens.isDarkCanvas) Color(0xFFF6F2E9) else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = errorMsg ?: "Toca el ícono de huella para desbloquear tu cuenta.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (errorMsg != null) errorTextColor else subtleTextColor,
+                    textAlign = TextAlign.Center
                 )
-            ) {
-                Icon(Icons.Rounded.Fingerprint, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Desbloquear con huella", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = onSignOutFallback,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFFCBD8E4))
-            ) {
-                Text("Cambiar de usuario", color = Color(0xFF263A4D))
+                Button(
+                    onClick = { triggerPrompt() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("btn_biometric_unlock"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = primaryBtnContainer,
+                        contentColor = primaryBtnContent
+                    )
+                ) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Desbloquear con huella", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onSignOutFallback,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_biometric_switch_user"),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.2.dp, outlineBorderColor)
+                ) {
+                    Text(
+                        text = "Cambiar de usuario",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
             }
         }
     }
@@ -1523,11 +1556,11 @@ private fun ConsentCheckCard(
             .clickable { onCheckedChange(!checked) }
             .testTag(cardTag),
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
         border = BorderStroke(
             width = 1.dp,
-            color = if (checked) Color(0xFF3FA37C).copy(alpha = 0.55f) else Color(0xFFE5A93C).copy(alpha = 0.75f)
+            color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Row(
@@ -1554,13 +1587,13 @@ private fun ConsentCheckCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF263A4D)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Text(
                     text = body,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF53697D)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

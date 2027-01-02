@@ -81,6 +81,7 @@ private data class FamilyTrendRankingItem(
     val isBullish: Boolean?,
     val horizonLabel: String,
     val forwardHeadline: String,
+    val confidenceLine: String,
     val reason: String,
     val evidence: String,
     val scoreOrder: Double,
@@ -188,6 +189,7 @@ fun TendenciasScreen(
                             isBullish = null,
                             horizonLabel = "Laboratorio / Observador (sin aviso verde)",
                             forwardHeadline = "Hipótesis en observación · refutable con nuevas velas",
+                            confidenceLine = "Confianza: Observación de laboratorio (sin calibración operativa)",
                             reason = finding.headlineSpanish,
                             evidence = "${finding.explanationSpanish} (RSI ${String.format(Locale.US, "%.0f", finding.rsi14)} · Z ${String.format(Locale.US, "%.1f", finding.zScore)}σ)",
                             scoreOrder = finding.priorityScore,
@@ -240,7 +242,7 @@ fun TendenciasScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Proyección estadística informativa · no señal automática.",
+                        text = "Ranking informativo por escenario proyectado · No constituye recomendación de compra ni venta.",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = tokens.onCanvasAccent
                     )
@@ -408,6 +410,13 @@ fun TendenciasScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
+                                        text = row.confidenceLine,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
                                         text = "${row.horizonLabel} · ${row.evidence}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -478,15 +487,19 @@ fun TendenciasScreen(
 private fun projectionToRankingItem(proj: HorizonForwardProjection): FamilyTrendRankingItem {
     val dominantProb = max(proj.bullishProbPct, proj.bearishProbPct)
     val (semLabel, bull) = when (proj.expectedDirection) {
-        SignalDirection.LONG -> "Alza ${proj.bullishProbPct}%" to true
-        SignalDirection.SHORT -> "Baja ${proj.bearishProbPct}%" to false
-        SignalDirection.NEUTRAL -> "Neutro ${proj.bullishProbPct}/${proj.bearishProbPct}%" to null
+        SignalDirection.LONG -> if (proj.isSampleCalibrated) "Alza ${proj.bullishProbPct}%" else "Sesgo alza (ref.)"
+        SignalDirection.SHORT -> if (proj.isSampleCalibrated) "Baja ${proj.bearishProbPct}%" else "Sesgo baja (ref.)"
+        SignalDirection.NEUTRAL -> "Lateral ↔"
+    } to when (proj.expectedDirection) {
+        SignalDirection.LONG -> true
+        SignalDirection.SHORT -> false
+        SignalDirection.NEUTRAL -> null
     }
-    val probNote = if (proj.isSampleCalibrated) "n=${proj.sampleSize}" else "n=${proj.sampleSize} (sin calibrar)"
-    val forwardHeadline = "Central ${formatCompactPrice(proj.centralPrice)} (${String.format(Locale.US, "%+.2f%%", proj.centralDeltaPct)}) · $probNote"
+    val forwardHeadline = "Escenario Central: ${String.format(Locale.US, "%+.2f%%", proj.centralDeltaPct)} → ${formatCompactPrice(proj.centralPrice)}"
+    val confidenceLine = "${proj.trendLabel} · ${proj.calibrationStatusLabel}"
     val evidence = "P20–P80 [${formatCompactPrice(proj.bearishP20Price)}–${formatCompactPrice(proj.bullishP80Price)}] · Invalidez ${formatCompactPrice(proj.invalidationPrice)}"
-    // Rank by forward directional signal-to-noise (projected Δ% weighted by calibrated directional edge)
-    val calibrationWeight = if (proj.isSampleCalibrated) 1.0 else 0.7
+    // Rank by forward directional signal-to-noise weighted by true out-of-sample calibration
+    val calibrationWeight = if (proj.isSampleCalibrated) 1.0 else 0.65
     val directionalEdge = (dominantProb - 50).coerceAtLeast(1) / 32.0
     val score = abs(proj.centralDeltaPct) * (0.45 + directionalEdge) * calibrationWeight
     return FamilyTrendRankingItem(
@@ -496,6 +509,7 @@ private fun projectionToRankingItem(proj: HorizonForwardProjection): FamilyTrend
         isBullish = bull,
         horizonLabel = proj.horizonLabel,
         forwardHeadline = forwardHeadline,
+        confidenceLine = confidenceLine,
         reason = proj.rationaleEs,
         evidence = evidence,
         scoreOrder = score,

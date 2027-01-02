@@ -1029,7 +1029,7 @@ class ParityFixturesTest {
         )
 
         assertEquals(0.50, com.example.domain.EffectivenessVerifierEngine.TARGET_UTILITY_USD, 0.001)
-        // At 15 min: USD/JPY is already a verified winner, while invalidated ETH/USD stays in 16h Swing follow-up (not 100% lost yet)
+        // At 15 min: USD/JPY is already a verified winner, and invalidated ETH/USD (rapid 30m) closes as FALLO without auto-promoting to 16h swing
         val boardAt15m = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
             folios = listOf(jpyFolio, ethFolio),
             liveFolioIds = setOf("EFF-JPY", "EFF-ETH"),
@@ -1039,15 +1039,15 @@ class ParityFixturesTest {
             ),
             nowMillis = t0 + 900_000L
         )
-        assertEquals(1, boardAt15m.global.evaluatedCount)
+        assertEquals(2, boardAt15m.global.evaluatedCount)
         assertEquals(1, boardAt15m.global.hitsCount)
-        assertEquals(1, boardAt15m.global.pendingCount)
+        assertEquals(0, boardAt15m.global.pendingCount)
         assertEquals(
-            com.example.domain.EffectivenessVerdict.SEGUIMIENTO_SWING_16H,
+            com.example.domain.EffectivenessVerdict.FALLO,
             boardAt15m.recordsBySignalId["EFF-ETH"]?.verdict
         )
 
-        // After 16h+ (17h) without recovery: ETH/USD closes as final FALLO -> 2 evaluated, 50% hit rate
+        // After 17h: verdict remains strictly separated (2 evaluated, 50% hit rate)
         val board = com.example.domain.EffectivenessVerifierEngine.evaluateBoard(
             folios = listOf(jpyFolio, ethFolio),
             liveFolioIds = setOf("EFF-JPY", "EFF-ETH"),
@@ -2405,23 +2405,32 @@ class ParityFixturesTest {
             )
         )
 
-        // At 2 hours after alert (well before 16h = 960 min), rapid signal must NOT be CERRADA_PERDEDORA
+        // Under 4-family rules: rapid 30m signal invalidated closes strictly after 30m without auto-promoting to 16h Swing
         val statusAt2h = com.example.domain.SignalLifecycleEvaluator.evaluate(
             folio = folio,
             verifiedRecord = null,
             nowMillis = alertMs + 120 * 60_000L
         )
-        assertTrue(statusAt2h.isSwing16hFollowUp)
-        assertEquals(com.example.domain.SignalLifecycleStage.VENTANA_VENCIDA_EN_ANALISIS, statusAt2h.stage)
-        assertTrue(statusAt2h.statusExplanation.contains("16 horas", ignoreCase = true))
+        assertFalse(statusAt2h.isSwing16hFollowUp)
+        assertEquals(com.example.domain.SignalLifecycleStage.CERRADA_PERDEDORA, statusAt2h.stage)
+        assertTrue(statusAt2h.statusExplanation.contains("No se convierte en señal larga", ignoreCase = true))
 
-        // After full 16h+ (17h = 1020 min) without recovery, it closes as CERRADA_PERDEDORA
-        val statusAt17h = com.example.domain.SignalLifecycleEvaluator.evaluate(
-            folio = folio,
+        // Historical legacy 16h folio explicitly tagged as 16h preserves its legacy historical classification
+        val legacyFolio = folio.copy(signalId = "LEGACY_16H_EURUSD", horizonLabel = "Histórico 16h")
+        val legacyAt2h = com.example.domain.SignalLifecycleEvaluator.evaluate(
+            folio = legacyFolio,
+            verifiedRecord = null,
+            nowMillis = alertMs + 120 * 60_000L
+        )
+        assertTrue(legacyAt2h.isLegacy16h)
+        assertTrue(legacyAt2h.categoryBadge.contains("16h", ignoreCase = true))
+
+        val legacyAt17h = com.example.domain.SignalLifecycleEvaluator.evaluate(
+            folio = legacyFolio,
             verifiedRecord = null,
             nowMillis = alertMs + 1020 * 60_000L
         )
-        assertEquals(com.example.domain.SignalLifecycleStage.CERRADA_PERDEDORA, statusAt17h.stage)
+        assertEquals(com.example.domain.SignalLifecycleStage.CERRADA_PERDEDORA, legacyAt17h.stage)
     }
 
     @Test
@@ -2785,15 +2794,18 @@ class ParityFixturesTest {
         assertEquals(com.example.domain.Rapid30mVerdict.GANADA_RAPIDA, recRapidWin.rapid30mVerdict)
         assertFalse(recRapidWin.isRapidToLongFollowUp)
 
+        // Rapid signal that failed in 30m MUST STAY PERDIDA_RAPIDA / FALLO even if price recovered 3 hours later!
+        // Post-horizon recovery is recorded separately in postHorizonRecoveryNote without inflating long wins.
         val recR2LWin = board.recordsBySignalId["RAPID-TO-LONG-WIN"]!!
         assertEquals(com.example.domain.Rapid30mVerdict.PERDIDA_RAPIDA, recR2LWin.rapid30mVerdict)
-        assertTrue(recR2LWin.isRapidToLongFollowUp)
-        assertEquals(com.example.domain.Long16hVerdict.GANADA_LARGO, recR2LWin.long16hVerdict)
+        assertEquals(com.example.domain.EffectivenessVerdict.FALLO, recR2LWin.verdict)
+        assertFalse(recR2LWin.isRapidToLongFollowUp)
+        org.junit.Assert.assertNotNull(recR2LWin.postHorizonRecoveryNote)
 
         val recR2LLoss = board.recordsBySignalId["RAPID-TO-LONG-LOSS"]!!
         assertEquals(com.example.domain.Rapid30mVerdict.PERDIDA_RAPIDA, recR2LLoss.rapid30mVerdict)
-        assertTrue(recR2LLoss.isRapidToLongFollowUp)
-        assertEquals(com.example.domain.Long16hVerdict.PERDIDA_LARGO, recR2LLoss.long16hVerdict)
+        assertEquals(com.example.domain.EffectivenessVerdict.FALLO, recR2LLoss.verdict)
+        assertFalse(recR2LLoss.isRapidToLongFollowUp)
 
         val recLongWin = board.recordsBySignalId["LONG-WIN-16H"]!!
         assertEquals(com.example.domain.Rapid30mVerdict.NO_APLICA_LARGO, recLongWin.rapid30mVerdict)
@@ -2801,11 +2813,11 @@ class ParityFixturesTest {
 
         assertEquals(1, board.global.rapidWinsCount)
         assertEquals(2, board.global.rapidLossesCount)
-        assertEquals(2, board.global.longWinsCount)
-        assertEquals(1, board.global.longLossesCount)
-        assertEquals(2, board.global.rapidToLongFollowUpCount)
-        assertEquals(1, board.global.rapidToLongWinsCount)
-        assertEquals(1, board.global.rapidToLongLossesCount)
+        assertEquals(1, board.global.longWinsCount)
+        assertEquals(0, board.global.longLossesCount)
+        assertEquals(0, board.global.rapidToLongFollowUpCount)
+        assertEquals(0, board.global.rapidToLongWinsCount)
+        assertEquals(0, board.global.rapidToLongLossesCount)
     }
 }
 

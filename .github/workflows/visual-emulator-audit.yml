@@ -1,0 +1,101 @@
+name: Auditoría Visual en Emulador Android (MOCHILA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      capture_delay_seconds:
+        description: "Segundos de espera tras lanzar MainActivity antes de capturar pantalla"
+        required: false
+        default: "8"
+
+jobs:
+  emulator-visual-audit:
+    name: Captura Real de APK en Emulador Android (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Configurar Android SDK (v4)
+        uses: android-actions/setup-android@v4
+
+      - name: Instalar Android SDK 37
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+            sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" || \
+            sdkmanager "platform-tools" || true
+          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
+          fi
+
+      - name: Configurar caché de Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Preparar debug.keystore persistente
+        run: |
+          set -euo pipefail
+          if [ -f "debug.keystore.base64" ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Compilar APK Debug
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Habilitar KVM si está disponible en el runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules || true
+          sudo udevadm trigger --name-match=kvm || true
+
+      - name: Ejecutar APK en Emulador Android API 34 y tomar capturas reales
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p emulator-audit-output
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell dumpsys package com.aistudio.applet.zlivyx | grep -E "versionCode|versionName" > emulator-audit-output/version_info.txt || true
+            adb shell am start -W -n com.aistudio.applet.zlivyx/com.example.MainActivity
+            sleep "${{ github.event.inputs.capture_delay_seconds || '8' }}"
+            adb exec-out screencap -p > emulator-audit-output/01_pantalla_inicial.png
+            adb shell uiautomator dump /sdcard/ui_hierarchy_01.xml || true
+            adb pull /sdcard/ui_hierarchy_01.xml emulator-audit-output/01_ui_hierarchy.xml || true
+            adb shell input swipe 540 1600 540 600 350
+            sleep 2
+            adb exec-out screencap -p > emulator-audit-output/02_scroll_inferior.png
+            ls -lh emulator-audit-output/
+
+      - name: Subir capturas reales del Emulador (Artifact descargable)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mochila-emulator-screenshots
+          path: emulator-audit-output/
+          if-no-files-found: error
+          retention-days: 30

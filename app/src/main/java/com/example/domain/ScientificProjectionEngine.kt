@@ -249,6 +249,10 @@ object ScientificProjectionEngine {
      * Computes forward central / bullish P80 / bearish P20 scenarios and invalidation levels
      * from real closed bars using drift-diffusion damped by EMA slope, VWAP equilibrium, and
      * RSI-14 overextension mean-reversion — NEVER simply sorting historical past returns.
+     *
+     * Calibration is strictly OUT-OF-SAMPLE via rolling walk-forward backtesting on closed bars
+     * (computing OOS folds, empirical directional hit rate, and Brier score). Merely having
+     * >= 12 bars NEVER marks a projection as calibrated.
      */
     fun projectHorizon(
         symbol: String,
@@ -261,6 +265,140 @@ object ScientificProjectionEngine {
         if (closed.size < 6 || stepsAhead <= 0) return null
 
         val recent = closed.takeLast(minOf(closed.size, 48))
+        val core = computeDriftCore(recent, stepsAhead, isDailyBars) ?: return null
+        val currentPrice = core.currentPrice
+
+        val curveCount = minOf(stepsAhead, 8).coerceAtLeast(3)
+        val forwardCurve = mutableListOf(currentPrice)
+        val upperBand = mutableListOf(currentPrice)
+        val lowerBand = mutableListOf(currentPrice)
+        for (idx in 1..curveCount) {
+            val t = stepsAhead.toDouble() * (idx.toDouble() / curveCount.toDouble())
+            val effT = t / (1.0 + 0.08 * sqrt(t))
+            val expLog = core.driftBar * effT
+            val stdT = core.sigmaBar * sqrt(t)
+            forwardCurve.add(currentPrice * exp(expLog))
+            upperBand.add(currentPrice * exp(expLog + 0.842 * stdT))
+            lowerBand.add(currentPrice * exp(expLog - 0.842 * stdT))
+        }
+
+        val centralPrice = forwardCurve.last()
+        val bullishP80Price = upperBand.last()
+        val bearishP20Price = lowerBand.last()
+        val centralDeltaPct = ((centralPrice - currentPrice) / currentPrice) * 100.0
+
+        val horizonSigma = core.sigmaBar * sqrt(stepsAhead.toDouble())
+        val expectedLogMove = ln(centralPrice / currentPrice)
+        val z = expectedLogMove / max(horizonSigma, 1e-9)
+        val bullProb = (normalCdf(z) * 100.0).toInt().coerceIn(18, 82)
+        val bearProb = 100 - bullProb
+
+        val expectedDir = when {
+            bullProb >= 55 -> SignalDirection.LONG
+            bearProb >= 55 -> SignalDirection.SHORT
+            else -> SignalDirection.NEUTRAL
+        }
+        val invalidationPrice = when (expectedDir) {
+            SignalDirection.SHORT -> currentPrice * exp(+1.15 * horizonSigma)
+            else -> currentPrice * exp(-1.15 * horizonSigma)
+        }
+
+        // Genuine Rolling Walk-Forward Out-of-Sample Calibration (strictly no lookahead!)
+        val oosEval = evaluateWalkForwardOutOfSample(
+            closed = closed,
+            stepsAhead = stepsAhead,
+            isDailyBars = isDailyBars
+        )
+        val isSampleCalibrated = oosEval.isCalibrated
+        val pastWindowMovePct = ((currentPrice - recent.first().close) / max(recent.first().close, 1e-9)) * 100.0
+
+        val trendLabel = when (expectedDir) {
+            SignalDirection.LONG -> "Tendencia alcista ↑"
+            SignalDirection.SHORT -> "Tendencia bajista ↓"
+            SignalDirection.NEUTRAL -> "Tendencia lateral ↔"
+        }
+        val confidenceLabel = when {
+            isSampleCalibrated && oosEval.hitRatePct >= 58.0 ->
+                "Confianza moderada-alta · OOS ${oosEval.hitRatePct.toInt()}% (${oosEval.folds} cortes · Brier ${String.format(Locale.US, "%.2f", oosEval.brierScore)})"
+            isSampleCalibrated ->
+                "Confianza calibrada · OOS ${oosEval.hitRatePct.toInt()}% (${oosEval.folds} cortes · Brier ${String.format(Locale.US, "%.2f", oosEval.brierScore)})"
+            oosEval.folds >= MIN_OOS_FOLDS ->
+                "Sin calibración válida (OOS Brier ${String.format(Locale.US, "%.2f", oosEval.brierScore)} sobre ${oosEval.folds} cortes)"
+            else ->
+                "Sin calibración fuera de muestra (${oosEval.folds}/$MIN_OOS_FOLDS cortes OOS)"
+        }
+
+        val rationale = buildString {
+            append("Proyección ($horizonLabel): escenario central ${formatPrice(centralPrice)} (${"%+.2f".format(Locale.US, centralDeltaPct)}%), ")
+            append("banda P20–P80 [${formatPrice(bearishP20Price)} – ${formatPrice(bullishP80Price)}], ")
+            append("invalidez ${formatPrice(invalidationPrice)}. ")
+            if (core.isExhaustionDamped) {
+                append("Freno por sobreextensión RSI-14 (${"%.0f".format(Locale.US, core.rsi14)}) frente al tramo previo (${"%+.2f".format(Locale.US, pastWindowMovePct)}%). ")
+            } else {
+                append("Deriva μ=${"%+.3f".format(Locale.US, core.driftBar * 100.0)}%/vela · σ=${"%.2f".format(Locale.US, core.sigmaBar * 100.0)}% · RSI ${"%.0f".format(Locale.US, core.rsi14)}. ")
+            }
+            append(confidenceLabel)
+            append(".")
+        }
+
+        return HorizonForwardProjection(
+            symbol = symbol,
+            horizonLabel = horizonLabel,
+            stepsAhead = stepsAhead,
+            anchorPrice = currentPrice,
+            centralPrice = centralPrice,
+            centralDeltaPct = centralDeltaPct,
+            bullishP80Price = bullishP80Price,
+            bearishP20Price = bearishP20Price,
+            invalidationPrice = invalidationPrice,
+            bullishProbPct = bullProb,
+            bearishProbPct = bearProb,
+            expectedDirection = expectedDir,
+            perBarSigmaPct = core.sigmaBar * 100.0,
+            driftPerBarPct = core.driftBar * 100.0,
+            rsi14 = core.rsi14,
+            sampleSize = closed.size,
+            isSampleCalibrated = isSampleCalibrated,
+            isExhaustionDamped = core.isExhaustionDamped,
+            observedTailPrices = recent.takeLast(10).map { it.close },
+            forwardCurvePoints = forwardCurve,
+            upperBandPoints = upperBand,
+            lowerBandPoints = lowerBand,
+            rationaleEs = rationale,
+            outOfSampleFolds = oosEval.folds,
+            outOfSampleHitRatePct = oosEval.hitRatePct,
+            outOfSampleBrierScore = oosEval.brierScore,
+            calibrationStatusLabel = confidenceLabel,
+            trendLabel = trendLabel
+        )
+    }
+
+    private const val MIN_OOS_TRAIN_BARS = 12
+    private const val MIN_OOS_FOLDS = 8
+    private const val MAX_CALIBRATED_BRIER = 0.27
+
+    private data class DriftCoreResult(
+        val currentPrice: Double,
+        val driftBar: Double,
+        val sigmaBar: Double,
+        val rsi14: Double,
+        val isExhaustionDamped: Boolean,
+        val bullProbFraction: Double
+    )
+
+    private data class WalkForwardOosMetrics(
+        val folds: Int,
+        val hitRatePct: Double,
+        val brierScore: Double,
+        val isCalibrated: Boolean
+    )
+
+    private fun computeDriftCore(
+        recent: List<MarketBar>,
+        stepsAhead: Int,
+        isDailyBars: Boolean
+    ): DriftCoreResult? {
+        if (recent.size < 6) return null
         val currentPrice = recent.last().close
         if (currentPrice <= 0.0) return null
 
@@ -301,11 +439,9 @@ object ScientificProjectionEngine {
         val emaSpreadBias = ((ema9Now - ema20Now) / max(ema20Now, 1e-9)) * 0.16
         val vwapPull = ((vwapNow - currentPrice) / max(currentPrice, 1e-9)) * 0.08
 
-        // Base structural forward drift clamped to realistic ±0.55σ/bar before overextension brake
         val baseDrift = (0.22 * meanReturn + 0.38 * emaSlopeReturn + 0.28 * emaSpreadBias + vwapPull)
             .coerceIn(-0.55 * sigmaBar, 0.55 * sigmaBar)
 
-        // RSI-14 overextension mean-reversion brake: prevents linear extrapolation of exhausted parabolic spikes
         var isExhaustionDamped = false
         val dampedDrift = when {
             rsi14 >= 72.0 -> {
@@ -320,86 +456,66 @@ object ScientificProjectionEngine {
             }
             else -> baseDrift
         }
-
         val driftBar = dampedDrift.coerceIn(-0.55 * sigmaBar, 0.55 * sigmaBar)
+        val t = stepsAhead.toDouble()
+        val effT = t / (1.0 + 0.08 * sqrt(t))
+        val z = (driftBar * effT) / max(sigmaBar * sqrt(t), 1e-9)
+        val pBull = normalCdf(z).coerceIn(0.18, 0.82)
 
-        val curveCount = minOf(stepsAhead, 8).coerceAtLeast(3)
-        val forwardCurve = mutableListOf(currentPrice)
-        val upperBand = mutableListOf(currentPrice)
-        val lowerBand = mutableListOf(currentPrice)
-        for (idx in 1..curveCount) {
-            val t = stepsAhead.toDouble() * (idx.toDouble() / curveCount.toDouble())
-            val effT = t / (1.0 + 0.08 * sqrt(t))
-            val expLog = driftBar * effT
-            val stdT = sigmaBar * sqrt(t)
-            forwardCurve.add(currentPrice * exp(expLog))
-            upperBand.add(currentPrice * exp(expLog + 0.842 * stdT))
-            lowerBand.add(currentPrice * exp(expLog - 0.842 * stdT))
-        }
-
-        val centralPrice = forwardCurve.last()
-        val bullishP80Price = upperBand.last()
-        val bearishP20Price = lowerBand.last()
-        val centralDeltaPct = ((centralPrice - currentPrice) / currentPrice) * 100.0
-
-        val horizonSigma = sigmaBar * sqrt(stepsAhead.toDouble())
-        val expectedLogMove = ln(centralPrice / currentPrice)
-        val z = expectedLogMove / max(horizonSigma, 1e-9)
-        val bullProb = (normalCdf(z) * 100.0).toInt().coerceIn(18, 82)
-        val bearProb = 100 - bullProb
-
-        val expectedDir = when {
-            bullProb >= 55 -> SignalDirection.LONG
-            bearProb >= 55 -> SignalDirection.SHORT
-            else -> SignalDirection.NEUTRAL
-        }
-        val invalidationPrice = when (expectedDir) {
-            SignalDirection.SHORT -> currentPrice * exp(+1.15 * horizonSigma)
-            else -> currentPrice * exp(-1.15 * horizonSigma)
-        }
-        val isSampleCalibrated = closed.size >= 12
-        val pastWindowMovePct = ((currentPrice - recent.first().close) / max(recent.first().close, 1e-9)) * 100.0
-
-        val rationale = buildString {
-            append("Proyección estadística ($horizonLabel): escenario central ${formatPrice(centralPrice)} (${"%+.2f".format(Locale.US, centralDeltaPct)}%), ")
-            append("rango P20–P80 [${formatPrice(bearishP20Price)} – ${formatPrice(bullishP80Price)}], ")
-            append("invalidez ${formatPrice(invalidationPrice)}. ")
-            if (isExhaustionDamped) {
-                append("Freno por sobreextensión RSI-14 (${"%.0f".format(Locale.US, rsi14)}) frente al tramo previo (${"%+.2f".format(Locale.US, pastWindowMovePct)}%). ")
-            } else {
-                append("Deriva μ=${"%+.3f".format(Locale.US, driftBar * 100.0)}%/vela · σ=${"%.2f".format(Locale.US, sigmaBar * 100.0)}% · RSI ${"%.0f".format(Locale.US, rsi14)}. ")
-            }
-            if (!isSampleCalibrated) {
-                append("Muestra reducida (n=${closed.size} velas): probabilidad referencial sin calibración completa.")
-            } else {
-                append("Calibrado sobre n=${closed.size} velas cerradas.")
-            }
-        }
-
-        return HorizonForwardProjection(
-            symbol = symbol,
-            horizonLabel = horizonLabel,
-            stepsAhead = stepsAhead,
-            anchorPrice = currentPrice,
-            centralPrice = centralPrice,
-            centralDeltaPct = centralDeltaPct,
-            bullishP80Price = bullishP80Price,
-            bearishP20Price = bearishP20Price,
-            invalidationPrice = invalidationPrice,
-            bullishProbPct = bullProb,
-            bearishProbPct = bearProb,
-            expectedDirection = expectedDir,
-            perBarSigmaPct = sigmaBar * 100.0,
-            driftPerBarPct = driftBar * 100.0,
+        return DriftCoreResult(
+            currentPrice = currentPrice,
+            driftBar = driftBar,
+            sigmaBar = sigmaBar,
             rsi14 = rsi14,
-            sampleSize = closed.size,
-            isSampleCalibrated = isSampleCalibrated,
             isExhaustionDamped = isExhaustionDamped,
-            observedTailPrices = recent.takeLast(10).map { it.close },
-            forwardCurvePoints = forwardCurve,
-            upperBandPoints = upperBand,
-            lowerBandPoints = lowerBand,
-            rationaleEs = rationale
+            bullProbFraction = pBull
+        )
+    }
+
+    private fun evaluateWalkForwardOutOfSample(
+        closed: List<MarketBar>,
+        stepsAhead: Int,
+        isDailyBars: Boolean
+    ): WalkForwardOosMetrics {
+        val evalStep = minOf(stepsAhead, 6).coerceAtLeast(1)
+        val maxCutoff = closed.size - 1 - evalStep
+        if (maxCutoff < MIN_OOS_TRAIN_BARS) {
+            return WalkForwardOosMetrics(folds = 0, hitRatePct = 0.0, brierScore = 1.0, isCalibrated = false)
+        }
+        val availableFolds = maxCutoff - MIN_OOS_TRAIN_BARS + 1
+        val stride = max(1, availableFolds / 24)
+        var folds = 0
+        var hits = 0
+        var brierSum = 0.0
+        var cutoff = MIN_OOS_TRAIN_BARS
+        while (cutoff <= maxCutoff) {
+            val trainStart = max(0, cutoff - 36)
+            val trainSlice = closed.subList(trainStart, cutoff + 1)
+            val core = computeDriftCore(trainSlice, evalStep, isDailyBars)
+            if (core != null) {
+                val realizedUp = if (closed[cutoff + evalStep].close >= closed[cutoff].close) 1.0 else 0.0
+                val p = core.bullProbFraction
+                val err = p - realizedUp
+                brierSum += err * err
+                val predictedUp = p >= 0.5
+                if ((predictedUp && realizedUp == 1.0) || (!predictedUp && realizedUp == 0.0)) {
+                    hits++
+                }
+                folds++
+            }
+            cutoff += stride
+        }
+        if (folds == 0) {
+            return WalkForwardOosMetrics(folds = 0, hitRatePct = 0.0, brierScore = 1.0, isCalibrated = false)
+        }
+        val hitRate = hits * 100.0 / folds
+        val brier = brierSum / folds
+        val calibrated = folds >= MIN_OOS_FOLDS && brier <= MAX_CALIBRATED_BRIER
+        return WalkForwardOosMetrics(
+            folds = folds,
+            hitRatePct = hitRate,
+            brierScore = brier,
+            isCalibrated = calibrated
         )
     }
 
@@ -456,5 +572,10 @@ data class HorizonForwardProjection(
     val forwardCurvePoints: List<Double>,
     val upperBandPoints: List<Double>,
     val lowerBandPoints: List<Double>,
-    val rationaleEs: String
+    val rationaleEs: String,
+    val outOfSampleFolds: Int = 0,
+    val outOfSampleHitRatePct: Double = 0.0,
+    val outOfSampleBrierScore: Double = 1.0,
+    val calibrationStatusLabel: String = "Sin calibración fuera de muestra",
+    val trendLabel: String = "Tendencia lateral ↔"
 )

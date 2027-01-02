@@ -127,9 +127,9 @@ jobs:
       - name: Calcular versión sincronizada (APK = Release Tag)
         id: ver
         run: |
-          RUN_NUM="${GITHUB_RUN_NUMBER:-41}"
-          if [ "$RUN_NUM" -lt 41 ]; then
-            RESOLVED=41
+          RUN_NUM="${GITHUB_RUN_NUMBER:-42}"
+          if [ "$RUN_NUM" -lt 42 ]; then
+            RESOLVED=42
           else
             RESOLVED="$RUN_NUM"
           fi
@@ -139,8 +139,8 @@ jobs:
       - name: Compilar APK Debug
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Ejecutar pruebas unitarias JVM, Compose UI y verificación v2
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ParityFixturesTest" --tests "com.example.PillarEnginesTest" --tests "com.example.MochilaV2InstructivoTest" --tests "com.example.MochilaUiVerificationTest" --no-daemon
+      - name: Ejecutar pruebas unitarias JVM, Compose UI y regresión v1.0.42
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ParityFixturesTest" --tests "com.example.PillarEnginesTest" --tests "com.example.MochilaV2InstructivoTest" --tests "com.example.MochilaUiVerificationTest" --tests "com.example.MochilaV42RegressionTest" --no-daemon
 
       - name: Subir APK descargable (Actions Artifacts)
         uses: actions/upload-artifact@v4

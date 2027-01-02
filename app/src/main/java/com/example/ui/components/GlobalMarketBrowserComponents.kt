@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.CustomBasket
 import com.example.data.CustomBasketStore
 import com.example.data.MarketBar
+import com.example.data.network.GlobalCatalogRemoteSearch
 import com.example.domain.GicsEquitySector
 import com.example.domain.GlobalInstrumentClass
 import com.example.domain.GlobalInstrumentRecord
@@ -64,6 +66,7 @@ import com.example.domain.GlobalMarketCatalog
 import com.example.domain.GlobalSearchFilter
 import com.example.domain.InstrumentCoverageTier
 import com.example.domain.SessionCalendar
+import kotlinx.coroutines.launch
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.CyanContainer
@@ -90,6 +93,7 @@ fun GlobalMarketSearchPanel(
     initialCompact: Boolean = false
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember(context) { CustomBasketStore(context) }
     var basketState by remember { mutableStateOf(store.load()) }
 
@@ -103,6 +107,9 @@ fun GlobalMarketSearchPanel(
     var showCoverageAudit by remember { mutableStateOf(false) }
     var visibleLimit by remember { mutableIntStateOf(if (initialCompact) 6 else 12) }
     var consultingRecord by remember { mutableStateOf<GlobalInstrumentRecord?>(null) }
+    var catalogVersion by remember { mutableIntStateOf(0) }
+    var isSearchingRemote by remember { mutableStateOf(false) }
+    var remoteStatusMsg by remember { mutableStateOf<String?>(null) }
 
     val filter = remember(query, selectedClass, selectedRegion, selectedSector, selectedCoverage, favoritesOnly, basketState.favoriteIds) {
         GlobalSearchFilter(
@@ -115,7 +122,8 @@ fun GlobalMarketSearchPanel(
             favoriteIds = basketState.favoriteIds
         )
     }
-    val matches = remember(filter) { GlobalMarketCatalog.filterAndSearch(filter) }
+    val matches = remember(filter, catalogVersion) { GlobalMarketCatalog.filterAndSearch(filter) }
+    val totalCatalogSize = remember(catalogVersion) { GlobalMarketCatalog.allRecords.size }
 
     consultingRecord?.let { rec ->
         InstrumentConsultationDialog(
@@ -171,7 +179,7 @@ fun GlobalMarketSearchPanel(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${matches.size} instrumentos encontrados · ${GlobalMarketCatalog.allRecords.size} en catálogo global (consulta sin activar alertas)",
+                        text = "${matches.size} instrumentos encontrados · $totalCatalogSize en catálogo abierto (ampliable por búsqueda remota, sin activar alertas)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -189,22 +197,65 @@ fun GlobalMarketSearchPanel(
                 onValueChange = {
                     query = it
                     visibleLimit = 12
+                    remoteStatusMsg = null
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("global_catalog_search_input"),
                 label = { Text("Buscar por nombre, ticker, ISIN, país, bolsa MIC o sector") },
-                placeholder = { Text("Ej. SAP.DE, Volvo, Toyota, Ecopetrol, Oro, XFRA...") },
+                placeholder = { Text("Ej. ASML, SAP.DE, Volvo, Toyota, Ecopetrol, Oro, XFRA...") },
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Buscar en catálogo global") },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(onClick = { query = ""; remoteStatusMsg = null }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda")
                         }
                     }
                 }
             )
+
+            if (query.trim().length >= 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        enabled = !isSearchingRemote,
+                        onClick = {
+                            val currentQ = query.trim()
+                            isSearchingRemote = true
+                            remoteStatusMsg = null
+                            scope.launch {
+                                val res = GlobalCatalogRemoteSearch.searchAndMerge(currentQ)
+                                isSearchingRemote = false
+                                catalogVersion++
+                                remoteStatusMsg = res.errorMessage ?: if (res.fetchedRecords.isNotEmpty()) {
+                                    "${res.providerLabel}: ${res.fetchedRecords.size} hallados (+${res.newlyAddedCount} nuevos al catálogo · sin activar alertas)"
+                                } else {
+                                    "Sin resultados adicionales en bolsas remotas para «$currentQ»."
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_remote_global_search")
+                    ) {
+                        Text(
+                            text = if (isSearchingRemote) "Buscando en bolsas mundiales..." else "Ampliar búsqueda mundial (API)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+                remoteStatusMsg?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
 
             if (showFilters) {
                 // Class filters

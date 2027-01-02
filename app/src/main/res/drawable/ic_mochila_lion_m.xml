@@ -3,40 +3,56 @@
     android:height="48dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Secondary MOCHILA brand seal: rounded deep pine square -->
+    <!-- Faithful MOCHILA secondary seal (PDF p. 3–4 & v2 p. 2):
+         Bold unmistakable right-facing lion profile with sculpted flowing mane above smooth M-path ribbon.
+         Zero decorative green dot. Legible at 28–36dp in header and cards. -->
     <path
         android:fillColor="#153B2C"
-        android:pathData="M11,2 L37,2 C41.97,2 46,6.03 46,11 L46,37 C46,41.97 41.97,46 37,46 L11,46 C6.03,46 2,41.97 2,37 L2,11 C2,6.03 6.03,2 11,2 Z" />
+        android:pathData="M11,1 L37,1 C42.52,1 47,5.48 47,11 L47,37 C47,42.52 42.52,47 37,47 L11,47 C5.48,47 1,42.52 1,37 L1,11 C1,5.48 5.48,1 11,1 Z" />
 
-    <!-- Bold recognizable lion head & flowing mane silhouette (facing right) -->
+    <!-- Bold solid right-facing lion head & flowing mane silhouette (PDF p. 4 Monograma de marca) -->
     <path
-        android:fillColor="#F7F4EC"
-        android:pathData="M9.5,27.5 C8.5,20.5 12.2,13.2 19.2,10.2 C23.8,8.2 29.8,8.6 33.8,11.6 C35.5,12.8 36.8,14.8 36.5,16.8 C36.3,18.0 37.9,19.4 39.2,20.8 C40.1,21.8 40.2,23.2 39.1,24.1 C37.9,25.0 35.8,25.2 34.4,24.8 L33.5,26.0 C35.1,26.5 36.8,27.1 37.2,28.3 C37.6,29.6 36.2,30.8 33.8,30.8 C31.0,30.8 28.4,29.6 26.5,27.8 C24.6,25.9 22.0,25.6 19.6,26.8 C16.6,28.3 13.8,30.2 10.6,31.2 C9.9,30.1 9.6,28.8 9.5,27.5 Z" />
+        android:fillColor="#F4F1EA"
+        android:pathData="M12.2,29.4 C9.6,25.2 9.4,19.4 11.8,14.8 C14.2,10.2 19.2,7.6 25.0,7.8 C29.8,8.0 33.4,10.0 35.6,13.0 C36.9,14.8 37.8,16.5 39.2,18.2 C40.2,19.4 40.3,21.0 39.1,22.0 C38.0,22.9 36.8,23.2 35.8,23.4 L36.6,24.8 C36.9,25.6 36.2,26.6 35.0,26.8 L31.2,27.0 C29.5,27.0 28.0,25.9 26.8,24.8 C25.2,26.2 23.0,27.2 20.4,27.4 C18.5,28.8 15.6,29.8 12.2,29.4 Z" />
 
-    <!-- Internal pine cutouts giving unmistakable lion ear, brow, eye, mane lock & mouth definition -->
-    <!-- Mane flowing sweep cutout -->
-    <path
-        android:fillColor="#153B2C"
-        android:pathData="M13.2,25.8 C13.5,20.2 17.0,15.6 22.5,14.0 C20.4,16.6 18.8,19.6 18.6,23.2 C16.8,23.8 14.9,24.8 13.2,25.8 Z" />
-    <!-- Lion eye & brow notch -->
-    <path
-        android:fillColor="#153B2C"
-        android:pathData="M28.2,16.8 C29.8,16.4 31.6,17.0 32.3,18.2 C30.8,18.6 29.2,18.5 28.2,17.6 Z" />
-    <!-- Nose tip & mouth recess -->
-    <path
-        android:fillColor="#153B2C"
-        android:pathData="M34.2,22.2 L38.6,22.4 L36.6,24.4 L33.6,24.1 Z" />
-    <!-- Lower mane cheek carve -->
-    <path
-        android:fillColor="#153B2C"
-        android:pathData="M22.2,20.8 C24.2,20.4 26.2,21.2 27.6,23.0 C25.2,22.8 23.4,22.4 22.2,20.8 Z" />
-
-    <!-- Smooth integrated MOCHILA "M" trail wave along the base -->
+    <!-- Negative-space sculpting cutouts (deep pine) for instant feline legibility at small header sizes -->
+    <!-- Upper flowing mane wave separating crown & cheek locks -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F7F4EC"
-        android:strokeWidth="3.6"
+        android:strokeColor="#153B2C"
+        android:strokeWidth="2.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M9.5,38.2 C12.0,30.2 16.5,29.6 20.2,34.8 C22.1,37.4 25.5,37.4 27.4,34.8 C31.0,29.8 35.6,30.4 38.5,38.2" />
+        android:pathData="M14.2,22.4 C15.8,17.2 19.8,13.6 25.2,12.8" />
+    <!-- Lower mane lock curve -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#153B2C"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:pathData="M17.0,25.8 C19.4,22.4 22.0,20.8 24.8,20.4" />
+    <!-- Distinct small rounded ear notch on crown -->
+    <path
+        android:fillColor="#153B2C"
+        android:pathData="M24.2,10.6 C25.4,9.8 27.0,10.2 27.4,11.6 C26.2,12.0 24.9,11.7 24.2,10.6 Z" />
+    <!-- Proud lion eye facing right -->
+    <path
+        android:fillColor="#153B2C"
+        android:pathData="M29.4,16.4 C30.6,15.6 32.3,15.8 33.2,16.8 C32.2,17.6 30.5,17.6 29.4,16.4 Z" />
+    <!-- Nose tip & mouth line -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#153B2C"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M37.8,20.2 L39.2,20.2 M32.6,23.5 L35.8,23.4" />
+
+    <!-- Bold smooth M-path ribbon anchored cleanly below the lion (PDF p. 4 Monograma) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4F1EA"
+        android:strokeWidth="4.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.4,39.2 C12.4,30.2 17.6,29.4 21.8,34.8 C23.1,36.5 24.9,36.5 26.2,34.8 C30.4,29.4 35.6,30.2 38.6,39.2" />
 </vector>

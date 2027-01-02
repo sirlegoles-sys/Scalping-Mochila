@@ -258,18 +258,19 @@ fun AssetResultsDeepDiveDialog(
                                 contentColor = CrimsonOnContainer
                             )
                             SemanticPill(
-                                text = "🏔️ Ganada Largo (16h): $longWins",
+                                text = "🏔️ Ganada Intradía/Swing: $longWins",
                                 containerColor = CyanContainer.copy(alpha = 0.85f),
                                 contentColor = CyanOnContainer
                             )
                             SemanticPill(
-                                text = "🏔️ Perdida Largo (16h): $longLosses",
+                                text = "🏔️ No acertada Intradía/Swing: $longLosses",
                                 containerColor = CrimsonContainer.copy(alpha = 0.70f),
                                 contentColor = CrimsonOnContainer
                             )
-                            if (rapidToLongCount > 0) {
+                            val legacy16hAssetCount = sortedNewest.count { it.verified?.isLegacy16hRecord == true }
+                            if (legacy16hAssetCount > 0) {
                                 SemanticPill(
-                                    text = "🔄 Seguimiento Rápida → Largo 16h: $rapidToLongCount",
+                                    text = "🗂️ Histórico 16h conservado: $legacy16hAssetCount",
                                     containerColor = AmberContainer.copy(alpha = 0.85f),
                                     contentColor = AmberOnContainer
                                 )

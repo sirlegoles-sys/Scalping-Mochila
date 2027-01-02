@@ -102,19 +102,19 @@ import java.util.TimeZone
 
 private enum class UnifiedHistoryCategory(val label: String) {
     TODOS("Todos"),
-    EN_SEGUIMIENTO("Seguimiento 16h"),
-    GANADA_RAPIDA("⚡ Ganada Rápida (30m)"),
-    PERDIDA_RAPIDA("⚡ Perdida Rápida (30m)"),
-    GANADA_LARGO("🏔️ Ganada Largo (16h)"),
-    PERDIDA_LARGO("🏔️ Perdida Largo (16h)")
+    EN_SEGUIMIENTO("En horizonte"),
+    GANADA_RAPIDA("⚡ Ganada 30m"),
+    PERDIDA_RAPIDA("⚡ No acertada 30m"),
+    GANADA_LARGO("🏔️ Ganada Intradía/Swing"),
+    PERDIDA_LARGO("🏔️ No acertada Intradía/Swing")
 }
 
 private enum class ResultsOutcomeTab(val label: String) {
     TODOS("Todos"),
-    GANADA_RAPIDA("Ganada Rápida"),
-    PERDIDA_RAPIDA("Perdida Rápida"),
-    GANADA_LARGO("Ganada Largo"),
-    PERDIDA_LARGO("Perdida Largo")
+    GANADA_RAPIDA("Ganada 30m"),
+    PERDIDA_RAPIDA("No acertada 30m"),
+    GANADA_LARGO("Ganada Intradía/Swing"),
+    PERDIDA_LARGO("No acertada Intradía/Swing")
 }
 
 private enum class ResultsPeriodFilter(val label: String, val daysWindow: Int) {
@@ -651,41 +651,46 @@ fun AvisosScreen(
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         val totalHist = globalEff?.totalSignals ?: (winsCount + pendingCount + failsCount)
+                                        val legacy16hCount = verifiedMap.values.count { it.isLegacy16hRecord }
                                         DonutLegendRow("Total histórico", "$totalHist avisos", CyanLab)
                                         DonutLegendRow("Ganadoras", "$winsCount", EmeraldPrimary)
-                                        DonutLegendRow("Seguimiento 16h", "$pendingCount", AmberWarning)
-                                        DonutLegendRow("Perdidas (16h)", "$failsCount", CrimsonBlocked)
+                                        DonutLegendRow("En horizonte", "$pendingCount", AmberWarning)
+                                        DonutLegendRow("No acertadas", "$failsCount", CrimsonBlocked)
+                                        if (legacy16hCount > 0) {
+                                            DonutLegendRow("Histórico 16h", "$legacy16hCount", MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                     }
                                 }
 
-                                if (globalEff != null) {
-                                    Row(
+                                val familyBreakdown = state.effectivenessBoard?.perFamily.orEmpty()
+                                if (familyBreakdown.isNotEmpty()) {
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Surface(
-                                            modifier = Modifier.weight(1f),
-                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text(
-                                                text = "⚡ Rápidas 30m: ${globalEff.rapidWinsCount}G / ${globalEff.rapidLossesCount}P",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                            )
-                                        }
-                                        Surface(
-                                            modifier = Modifier.weight(1f),
-                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text(
-                                                text = "🏔️ Largo 16h: ${globalEff.longWinsCount}G / ${globalEff.longLossesCount}P",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                            )
+                                        familyBreakdown.forEach { fb ->
+                                            val label = when (fb.family) {
+                                                com.example.domain.StrategyFamily.SCALPING_INTRADAY ->
+                                                    "⚡ Scalping/Intradía: ${fb.hits}G / ${fb.misses}P"
+                                                com.example.domain.StrategyFamily.SWING_CORTO ->
+                                                    "📈 Swing 2–3d: ${fb.hits}G / ${fb.misses}P"
+                                                com.example.domain.StrategyFamily.SWING_LARGO ->
+                                                    "🏔️ Semanas/Meses: ${fb.hits}G / ${fb.misses}P"
+                                                com.example.domain.StrategyFamily.LABORATORIO ->
+                                                    "🧪 Laboratorio: ${fb.emitted} obs."
+                                            }
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -695,14 +700,14 @@ fun AvisosScreen(
 
                     item {
                         Text(
-                            text = "Top ${top8List.size}/8 activos con mayor viabilidad (⚡ rápidas 30m y 🏔️ largo plazo 16h).",
+                            text = "Top ${top8List.size}/8 activos con mayor viabilidad (4 familias: Scalping 30m, Intradía ≤4h, Swing 2–3d y Semanas/Meses).",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (top8List.isEmpty()) {
                         item {
-                            EmptyAvisosNote("No hay entradas abiertas en el Top 8 en este instante. Cuando una señal rápida supera su ventana o se resuelve tras el seguimiento Swing 16h, pasa automáticamente hacia Resultados e Histórico.")
+                            EmptyAvisosNote("No hay entradas abiertas en el Top 8 en este instante. Cada aviso se evalúa estrictamente en su horizonte propio (30m, ≤4h, 2–3d o semanas/meses) sin convertir rápidas fallidas en swing.")
                         }
                     } else {
                         items(top8List, key = { it.signalId }) { folio ->
@@ -803,7 +808,7 @@ fun AvisosScreen(
                                         val g = state.effectivenessBoard?.global
                                         if (g != null) {
                                             Text(
-                                                text = "Inventario unificado: ${g.totalSignals} avisos · ${g.hitsCount}G / ${g.failsCount}P (16h) · ${g.pendingCount} seg. · ${"%.0f".format(Locale.US, g.hitRatePct)}%",
+                                                text = "Inventario unificado (4 familias): ${g.totalSignals} avisos · ${g.hitsCount}G / ${g.failsCount}P · ${g.pendingCount} en horizonte · ${"%.0f".format(Locale.US, g.hitRatePct)}%",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                                 color = MaterialTheme.colorScheme.primary
                                             )
@@ -974,11 +979,15 @@ fun AvisosScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        val legacy16hRes = verifiedMap.values.count { it.isLegacy16hRecord }
                                         DonutLegendRow("Ganadoras totales", "$wins", EmeraldPrimary)
-                                        DonutLegendRow("Perdidas definitivas (16h)", "$losses", CrimsonBlocked)
-                                        DonutLegendRow("Seguimiento 16h activo", "$pendingTotal ($rapidToLongCnt eval.)", AmberWarning)
+                                        DonutLegendRow("No acertadas", "$losses", CrimsonBlocked)
+                                        DonutLegendRow("En horizonte activo", "$pendingTotal", AmberWarning)
                                         DonutLegendRow("⚡ Rápidas 30m (G/P)", "${rapidWins}G / ${rapidLosses}P", CyanLab)
-                                        DonutLegendRow("🏔️ Largo 16h (G/P)", "${longWins}G / ${longLosses}P", CyanLab)
+                                        DonutLegendRow("🏔️ Intradía / Swing (G/P)", "${longWins}G / ${longLosses}P", CyanLab)
+                                        if (legacy16hRes > 0) {
+                                            DonutLegendRow("🗂️ Histórico 16h", "$legacy16hRes reg.", MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
                                         val netSign = if (netUsdTotal >= 0.0) "+" else ""
                                         DonutLegendRow(
                                             "Neto (post-swap)",
@@ -988,25 +997,25 @@ fun AvisosScreen(
                                     }
                                 }
 
-                                // Dual Horizon Percentage Pills (Rápidas 30m vs Largo 16h)
+                                // 4-Family Breakdown Pills (Rápidas 30m vs Intradía/Swing + Laboratorio aparte)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     SemanticPill(
-                                        text = "⚡ Acierto Rápidas (30m): ${"%.0f".format(Locale.US, rapidPct)}% (${rapidWins}G / ${rapidLosses}P)",
+                                        text = "⚡ Scalping 30m: ${"%.0f".format(Locale.US, rapidPct)}% (${rapidWins}G / ${rapidLosses}P)",
                                         containerColor = CyanContainer,
                                         contentColor = CyanOnContainer
                                     )
                                     SemanticPill(
-                                        text = "🏔️ Acierto Largo (16h): ${"%.0f".format(Locale.US, longPct)}% (${longWins}G / ${longLosses}P)",
+                                        text = "🏔️ Intradía y Swing: ${"%.0f".format(Locale.US, longPct)}% (${longWins}G / ${longLosses}P)",
                                         containerColor = EmeraldContainer,
                                         contentColor = EmeraldOnContainer
                                     )
                                 }
 
                                 Text(
-                                    text = "Nota anti-doble conteo: si una rápida (30m) no cumple en 30 min, se registra en «Perdida Rápida» pero pasa automáticamente a Seguimiento 16h; solo suma como «Perdida definitiva» si tampoco logra el objetivo al completar las 16 horas.",
+                                    text = "Regla de 4 familias: cada estrategia se evalúa estrictamente en su propio horizonte (30m, ≤4h, 2–3d o semanas/meses). Una rápida fallida en 30m NO se convierte en acierto largo; los registros antiguos de 16h se conservan identificados como «Histórico 16h» y Laboratorio se contabiliza aparte.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1057,7 +1066,7 @@ fun AvisosScreen(
 
                     if (groupedAssetSummaries.isEmpty()) {
                         item {
-                            EmptyAvisosNote("Sin resultados cerrados en «${resultsSubTab.label}» para ${resultsPeriod.label} (${resultsAssetFilter.label}). Recuerda que las rápidas permanecen en seguimiento Swing 16h antes de declararse perdidas.")
+                            EmptyAvisosNote("Sin resultados cerrados en «${resultsSubTab.label}» para ${resultsPeriod.label} (${resultsAssetFilter.label}). Cada estrategia se cierra al completar su horizonte propio (30m, ≤4h, 2–3d o semanas/meses).")
                         }
                     } else {
                         items(groupedAssetSummaries, key = { "grp_${it.symbol}" }) { stat ->
@@ -1332,7 +1341,7 @@ private fun EvolutionCurveChartCanvasOnly(
         chartHeightDp = chartHeightDp,
         showZoomControls = true,
         valueFormatter = { v -> if (v % 1.0 == 0.0) v.toInt().toString() else "%.1f".format(Locale.US, v) },
-        explanation = "Muestra la evolución en el tiempo de $scopeName: la curva verde indica avisos ganadores, la roja las pérdidas definitivas tras el ciclo 16h y la ámbar el ritmo ponderado que proyecta la consistencia actual del activo."
+        explanation = "Muestra la evolución en el tiempo de $scopeName: la curva verde indica avisos ganadores en su horizonte, la roja los no acertados y la ámbar el ritmo ponderado de consistencia actual del activo."
     )
 }
 
@@ -1373,9 +1382,9 @@ private fun Top10InstrumentsChartCard(
                     Text(
                         text = when (subTab) {
                             ResultsOutcomeTab.GANADA_RAPIDA -> "Ranking Top 10 · Ganada Rápida (30m)"
-                            ResultsOutcomeTab.PERDIDA_RAPIDA -> "Ranking Top 10 · Perdida Rápida (30m)"
-                            ResultsOutcomeTab.GANADA_LARGO -> "Ranking Top 10 · Ganada Largo (16h)"
-                            ResultsOutcomeTab.PERDIDA_LARGO -> "Ranking Top 10 · Perdida Largo (16h)"
+                            ResultsOutcomeTab.PERDIDA_RAPIDA -> "Ranking Top 10 · No Acertada Rápida (30m)"
+                            ResultsOutcomeTab.GANADA_LARGO -> "Ranking Top 10 · Ganada Intradía / Swing"
+                            ResultsOutcomeTab.PERDIDA_LARGO -> "Ranking Top 10 · No Acertada Intradía / Swing"
                             ResultsOutcomeTab.TODOS -> "Ranking Top 10 · Rendimiento por Activo"
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)

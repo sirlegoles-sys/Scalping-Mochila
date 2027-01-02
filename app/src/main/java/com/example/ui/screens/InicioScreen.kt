@@ -144,7 +144,7 @@ fun InicioScreen(
         if (effBoard != null && effBoard.global.totalSignals > 0) {
             "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ${effBoard.global.hitsCount}G/${effBoard.global.failsCount}P"
         } else {
-            "Rápidas · 16h"
+            "4 familias"
         }
     }
 

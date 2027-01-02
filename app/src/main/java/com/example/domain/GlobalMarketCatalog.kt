@@ -280,7 +280,7 @@ object GlobalMarketCatalog {
      * Unified global catalog merging Radar-monitored instruments (with exact MIC/class/GICS metadata)
      * plus all multi-region international exchanges. Zero duplicate IDs.
      */
-    val allRecords: List<GlobalInstrumentRecord> by lazy {
+    private val seedRecords: List<GlobalInstrumentRecord> by lazy {
         val map = LinkedHashMap<String, GlobalInstrumentRecord>()
 
         // 1. Existing Radar-authorized core instruments (preserving 100% existing symbols)
@@ -395,9 +395,53 @@ object GlobalMarketCatalog {
         map.values.toList()
     }
 
-    val availableRegions: List<String> by lazy { allRecords.map { it.region }.distinct().sorted() }
-    val availableCountries: List<String> by lazy { allRecords.map { it.country }.distinct().sorted() }
-    val availableExchanges: List<String> by lazy { allRecords.map { it.exchangeMic }.distinct().sorted() }
+    private val dynamicRecords = java.util.concurrent.ConcurrentHashMap<String, GlobalInstrumentRecord>()
+
+    val allRecords: List<GlobalInstrumentRecord>
+        get() {
+            if (dynamicRecords.isEmpty()) return seedRecords
+            val merged = LinkedHashMap<String, GlobalInstrumentRecord>(seedRecords.size + dynamicRecords.size)
+            seedRecords.forEach { merged[it.id] = it }
+            dynamicRecords.values.forEach { rec ->
+                if (!merged.containsKey(rec.id)) {
+                    merged[rec.id] = rec
+                }
+            }
+            return merged.values.toList()
+        }
+
+    /**
+     * Progressively merges instruments discovered from authorized remote search endpoints
+     * into the global catalog. Discovered records NEVER enable automatic radar alerts
+     * (`isRadarAuthorized` is forced to `false`) and never overwrite curated seed records.
+     */
+    fun registerDynamicRecords(records: List<GlobalInstrumentRecord>): Int {
+        var added = 0
+        val seedIds = seedRecords.map { it.id }.toHashSet()
+        val seedKeys = seedRecords.map { "${it.symbol.uppercase(Locale.US)}|${it.exchangeMic.uppercase(Locale.US)}" }.toHashSet()
+        records.forEach { raw ->
+            val safe = raw.copy(isRadarAuthorized = false)
+            val key = "${safe.symbol.uppercase(Locale.US)}|${safe.exchangeMic.uppercase(Locale.US)}"
+            if (safe.id !in seedIds && key !in seedKeys && !dynamicRecords.containsKey(safe.id)) {
+                dynamicRecords[safe.id] = safe
+                added++
+            }
+        }
+        return added
+    }
+
+    fun dynamicRecordCount(): Int = dynamicRecords.size
+
+    fun clearDynamicRecordsForTests() {
+        dynamicRecords.clear()
+    }
+
+    val availableRegions: List<String>
+        get() = allRecords.map { it.region }.distinct().sorted()
+    val availableCountries: List<String>
+        get() = allRecords.map { it.country }.distinct().sorted()
+    val availableExchanges: List<String>
+        get() = allRecords.map { it.exchangeMic }.distinct().sorted()
 
     fun findById(id: String): GlobalInstrumentRecord? =
         allRecords.firstOrNull { it.id.equals(id, ignoreCase = true) }

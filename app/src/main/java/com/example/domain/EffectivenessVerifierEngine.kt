@@ -12,23 +12,23 @@ import kotlin.math.abs
 
 enum class EffectivenessVerdict(val label: String) {
     ACIERTO_5_USD("Cumplió (≥ $0.50 neto)"),
-    SEGUIMIENTO_SWING_16H("Seguimiento Swing 16h"),
-    FALLO("Fallida / Invalidada (16h)"),
-    EN_CURSO("En curso (evaluando)")
+    SEGUIMIENTO_SWING_16H("Histórico 16h (seguimiento)"),
+    FALLO("No acertada / Vencida"),
+    EN_CURSO("En curso (en horizonte)")
 }
 
 enum class Rapid30mVerdict(val label: String, val shortLabel: String) {
-    GANADA_RAPIDA("Ganada Rápida (30m)", "Ganada Rápida"),
-    PERDIDA_RAPIDA("Perdida Rápida (30m)", "Perdida Rápida"),
+    GANADA_RAPIDA("Ganada Rápida (30m)", "Ganada 30m"),
+    PERDIDA_RAPIDA("Perdida Rápida (30m)", "Perdida 30m"),
     EN_CURSO_30M("Rápida en curso (<30m)", "En curso 30m"),
-    NO_APLICA_LARGO("Señal Largo Plazo", "Largo Plazo")
+    NO_APLICA_LARGO("Intradía / Swing", "Otro horizonte")
 }
 
 enum class Long16hVerdict(val label: String, val shortLabel: String) {
-    GANADA_LARGO("Ganada Largo (16h)", "Ganada Largo"),
-    PERDIDA_LARGO("Perdida Largo (16h)", "Perdida Largo"),
-    SEGUIMIENTO_16H("Seguimiento → Largo 16h", "Seguimiento 16h"),
-    NO_APLICA("Resuelta en Rápida", "—")
+    GANADA_LARGO("Ganada (Intradía/Swing)", "Ganada"),
+    PERDIDA_LARGO("Perdida (Intradía/Swing)", "Perdida"),
+    SEGUIMIENTO_16H("En curso (horizonte propio)", "En curso"),
+    NO_APLICA("Evaluada en su horizonte", "—")
 }
 
 data class VerifiedSignalRecord(
@@ -62,7 +62,9 @@ data class VerifiedSignalRecord(
     val strategyFamily: StrategyFamily = StrategyFamilyTaxonomy.classify(strategyName).family,
     val strategySubtypeLabel: String = StrategyFamilyTaxonomy.classify(strategyName).subtype.label,
     val isLaboratoryRecord: Boolean = StrategyFamilyTaxonomy.classify(strategyName).family == StrategyFamily.LABORATORIO,
-    val isLegacy16hRecord: Boolean = false
+    val isLegacy16hRecord: Boolean = false,
+    val horizonWindowMinutes: Int = 30,
+    val postHorizonRecoveryNote: String? = null
 )
 
 data class AssetEffectivenessRow(
@@ -154,24 +156,34 @@ data class EffectivenessSummaryBoard(
 )
 
 /**
- * Continuous Real Effectiveness Verifier ("Radar Verificador de Efectividad") with:
- * - 3 strict asset classes: Divisas (TRAD_10), Acciones (STOCKS_10), Cripto (CRYPTO_10).
- * - 16-Hour Swing Hold Rule: fast signals that miss their initial 30m window transition to
- *   SEGUIMIENTO_SWING_16H instead of being declared 100% lost early, and are only marked FALLO
- *   after 16 full hours (960 min) without recovering.
- * - Overnight Swap Cost Deduction: when a trade crosses a day boundary (midnight rollover),
- *   estimated overnight swap cost is deducted before checking the >= $0.50 USD net profit threshold.
+ * Continuous Real Effectiveness Verifier ("Radar Verificador de Efectividad") — 4-Family Model (Instructivo v2 p. 12–13):
+ * - Family 1 (Scalping & Intradía): Rápidas evaluated strictly at 30 min; Intradía evaluated strictly up to 4 hours (240 min).
+ *   A failed 30m rapid NEVER gets auto-promoted into a long-term win; any subsequent price recovery is stored
+ *   separately in [VerifiedSignalRecord.postHorizonRecoveryNote].
+ * - Family 2 (Swing Corto): evaluated on 2–3 days (4320 min) with overnight swap deduction.
+ * - Family 3 (Swing Semanas/Meses): evaluated on strategy's own horizon (default 21d = 30240 min) with overnight swap deduction.
+ * - Family 4 (Laboratorio / Observador): tracked separately, NEVER inflates confirmed trading hit rate.
+ * - Legacy 16h records: historical folios tagged with legacy 16h retain [VerifiedSignalRecord.isLegacy16hRecord] = true
+ *   without relabeling their historical verdict.
  */
 object EffectivenessVerifierEngine {
 
     const val TARGET_UTILITY_USD = 0.50
     const val RAPID_WINDOW_MIN = 30
-    const val SWING_HOLD_WINDOW_MIN = 960 // 16 hours
-    const val LONG_TERM_WINDOW_MIN = 960  // 16 hours
+    const val INTRADAY_WINDOW_MIN = 240         // 4 hours max for Intradía
+    const val SWING_SHORT_WINDOW_MIN = 4_320    // 3 days (72h) for Swing Corto 2–3d
+    const val SWING_LONG_WINDOW_MIN = 30_240    // 21 days for Swing Semanas/Meses
+    const val LEGACY_16H_WINDOW_MIN = 960       // Preserved ONLY for legacy 16h historical records
 
     const val FX_DAILY_SWAP_USD = 0.18
     const val STOCK_DAILY_SWAP_USD = 0.25
     const val CRYPTO_DAILY_SWAP_USD = 0.35
+
+    fun isLegacy16hFolio(folio: SignalFolio): Boolean {
+        return folio.horizonLabel.contains("16h", ignoreCase = true) ||
+            folio.signalId.startsWith("NY18", ignoreCase = true) ||
+            folio.signalId.startsWith("LEGACY16H", ignoreCase = true)
+    }
 
     private fun createUtcParser(): java.text.SimpleDateFormat =
         java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
@@ -429,9 +441,38 @@ object EffectivenessVerifierEngine {
         }
         val isFx = resolvedBasket == BasketBlock.TRAD_10
         val isStock = resolvedBasket == BasketBlock.STOCKS_10
-        val isLongTerm = SignalLifecycleEvaluator.isLongTermSignal(folio)
-        val fullWindowMin = SWING_HOLD_WINDOW_MIN // 16 hours full swing evaluation window
-        val horizonLabel = if (isLongTerm) "Largo plazo / Swing (16h)" else "Rápida (30m → Swing 16h)"
+        val cleanStratName = StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId)
+        val taxonomyEntry = StrategyFamilyTaxonomy.classify(
+            folio.strategyName.ifBlank { cleanStratName },
+            folio.engineId
+        )
+        val family = taxonomyEntry.family
+        val subtype = taxonomyEntry.subtype
+        val isLab = family == StrategyFamily.LABORATORIO
+        val isLegacy16h = isLegacy16hFolio(folio)
+        val isLongTerm = family == StrategyFamily.SWING_CORTO ||
+            family == StrategyFamily.SWING_LARGO ||
+            subtype == StrategySubtype.INTRADIA_4H
+
+        val evaluableWindowMin = when {
+            isLegacy16h -> LEGACY_16H_WINDOW_MIN
+            isLab -> (taxonomyEntry.evaluableHorizonMinutes ?: 1_440).coerceAtLeast(1_440)
+            subtype == StrategySubtype.RAPIDA_30M -> RAPID_WINDOW_MIN
+            subtype == StrategySubtype.INTRADIA_4H -> INTRADAY_WINDOW_MIN
+            family == StrategyFamily.SWING_CORTO -> SWING_SHORT_WINDOW_MIN
+            family == StrategyFamily.SWING_LARGO -> (taxonomyEntry.evaluableHorizonMinutes ?: SWING_LONG_WINDOW_MIN).coerceAtLeast(SWING_LONG_WINDOW_MIN)
+            else -> (taxonomyEntry.evaluableHorizonMinutes ?: RAPID_WINDOW_MIN).coerceAtLeast(RAPID_WINDOW_MIN)
+        }
+
+        val horizonLabel = when {
+            isLegacy16h -> "Histórico 16h (conservado)"
+            isLab -> "Laboratorio · ${subtype.label}"
+            subtype == StrategySubtype.RAPIDA_30M -> "Scalping Rápida (30m)"
+            subtype == StrategySubtype.INTRADIA_4H -> "Intradía (máx. 4h)"
+            family == StrategyFamily.SWING_CORTO -> "Swing Corto (2–3 días)"
+            family == StrategyFamily.SWING_LARGO -> "Swing Semanas/Meses"
+            else -> subtype.label
+        }
 
         val viableEval = RiskGate.assessViableSpot(folio)
         val entry = folio.annotation.entryRefPrice
@@ -447,13 +488,19 @@ object EffectivenessVerifierEngine {
 
         val anchorUtc = folio.bars.lastOrNull()?.closeTimeUtc
         val anchorMs = anchorUtc?.let { parseUtcFast(it, sdf) }
-        val maxWindowMs = fullWindowMin * 60_000L
+        val maxWindowMs = evaluableWindowMin * 60_000L
+        // Keep an observation scan horizon after 30m strictly to record informational recovery notes without changing verdict
+        val scanHorizonMs = if (!isLegacy16h && subtype == StrategySubtype.RAPIDA_30M) {
+            maxOf(maxWindowMs, 240L * 60_000L)
+        } else {
+            maxWindowMs
+        }
 
         val subsequent = if (anchorMs != null && sortedClosedBars.isNotEmpty()) {
             val out = ArrayList<Pair<MarketBar, Long>>(minOf(sortedClosedBars.size, 64))
             for ((bar, bMs) in sortedClosedBars) {
                 val delta = bMs - anchorMs
-                if (delta > 0L && delta <= maxWindowMs) {
+                if (delta > 0L && delta <= scanHorizonMs) {
                     out.add(bar to bMs)
                 }
             }
@@ -462,35 +509,39 @@ object EffectivenessVerifierEngine {
             emptyList()
         }
 
-        val elapsedMin = subsequent.size * 5
+        val inWindowBars = if (anchorMs != null) {
+            subsequent.filter { (_, bMs) -> (bMs - anchorMs) <= maxWindowMs }
+        } else subsequent
+
+        val elapsedMin = inWindowBars.size * 5
         val wallElapsedMin = if (anchorMs != null && nowMillis > anchorMs) {
             ((nowMillis - anchorMs) / 60_000L).toInt()
         } else elapsedMin
-        val effectiveElapsedMin = maxOf(elapsedMin, if (subsequent.isNotEmpty()) elapsedMin else 0)
+        val effectiveElapsedMin = maxOf(elapsedMin, if (inWindowBars.isNotEmpty()) elapsedMin else 0)
 
         var maxFavDist = 0.0
         var maxNetAfterSwapUsd = 0.0
-        var hitTargetNetOfSwap = false
-        var hitRapidInvalidation = false
+        var hitTargetInHorizon = false
+        var hitInvalidationInHorizon = false
         var maxCrossedDays = 0
         var resolvedSwapUsd = 0.0
 
-        // Explicit 30-minute Rapid evaluation trackers
+        // Separate post-horizon recovery tracker (informational ONLY for failed rapid 30m — NEVER promotes to win!)
+        var postHorizonRecoveryPeakUsd = 0.0
+        var postHorizonRecovered = false
+
         val rapidWindowMs = RAPID_WINDOW_MIN * 60_000L
         var rapidMaxFavDist = 0.0
         var hitTargetWithin30m = false
         var hitInvalidationWithin30m = false
-        var hasPost30mBars = false
-        var hitTargetPost30mNetOfSwap = false
 
         for ((idx, pair) in subsequent.withIndex()) {
             val (bar, bMs) = pair
             val deltaMs = if (anchorMs != null) (bMs - anchorMs) else ((idx + 1) * 5 * 60_000L)
+            val isWithinOwnHorizon = deltaMs <= maxWindowMs
             val isWithin30m = deltaMs <= rapidWindowMs
-            if (!isWithin30m) hasPost30mBars = true
 
             val crossedDaysAtBar = if (anchorMs != null) countCrossedDays(anchorMs, bMs) else 0
-            if (crossedDaysAtBar > maxCrossedDays) maxCrossedDays = crossedDaysAtBar
             val swapAtBar = crossedDaysAtBar * dailySwapRate
 
             val favDist = when (folio.direction) {
@@ -498,9 +549,6 @@ object EffectivenessVerifierEngine {
                 SignalDirection.SHORT -> (entry - bar.low).coerceAtLeast(0.0)
                 SignalDirection.NEUTRAL -> 0.0
             }
-            if (favDist > maxFavDist) maxFavDist = favDist
-            if (isWithin30m && favDist > rapidMaxFavDist) rapidMaxFavDist = favDist
-
             val reachedInv = when (folio.direction) {
                 SignalDirection.LONG -> bar.low <= inv
                 SignalDirection.SHORT -> bar.high >= inv
@@ -508,9 +556,6 @@ object EffectivenessVerifierEngine {
             }
             val grossUtilAtBar = (favDist / stopDist) * estCostUsd
             val netUtilAtBar = grossUtilAtBar - swapAtBar
-            if (netUtilAtBar > maxNetAfterSwapUsd) {
-                maxNetAfterSwapUsd = netUtilAtBar
-            }
 
             val favPct = if (entry > 0.0) favDist / entry else 0.0
             val minRealMovePct = if (isFx) 0.0005 else 0.0020
@@ -519,38 +564,47 @@ object EffectivenessVerifierEngine {
                 SignalDirection.SHORT -> bar.low <= target
                 SignalDirection.NEUTRAL -> false
             }
-            // Overnight Swap Rule: after day rollover, gross gain MUST cover swap AND still yield >= $0.50 USD net!
             val reachedNetWin = (netUtilAtBar >= TARGET_UTILITY_USD && favPct >= minRealMovePct) ||
                 (reachedTargetPrice && netUtilAtBar >= TARGET_UTILITY_USD)
 
-            if (isWithin30m) {
-                if (reachedNetWin && !hitInvalidationWithin30m) {
-                    hitTargetWithin30m = true
-                } else if (reachedInv && !hitTargetWithin30m) {
-                    hitInvalidationWithin30m = true
-                }
-            } else {
-                if (reachedNetWin) {
-                    hitTargetPost30mNetOfSwap = true
-                }
-            }
+            if (isWithinOwnHorizon) {
+                if (crossedDaysAtBar > maxCrossedDays) maxCrossedDays = crossedDaysAtBar
+                if (favDist > maxFavDist) maxFavDist = favDist
+                if (isWithin30m && favDist > rapidMaxFavDist) rapidMaxFavDist = favDist
+                if (netUtilAtBar > maxNetAfterSwapUsd) maxNetAfterSwapUsd = netUtilAtBar
 
-            if (reachedNetWin && !hitTargetNetOfSwap) {
-                hitTargetNetOfSwap = true
-                resolvedSwapUsd = swapAtBar
-                // For long-term or already past 30m, we can break once 16h win is confirmed.
-                // If rapid won within 30m and there are post-30m bars, continue scanning so we also record 16h follow-up!
-                if (isLongTerm || !isWithin30m) break
-            }
-            if (reachedInv) {
-                // Fast signal hit stop -> enters 16h Swing follow-up (keeps scanning subsequent bars up to 16h to see if reversal recovers >= $0.50 net!)
-                hitRapidInvalidation = true
+                if (isWithin30m) {
+                    if (reachedNetWin && !hitInvalidationWithin30m) {
+                        hitTargetWithin30m = true
+                    } else if (reachedInv && !hitTargetWithin30m) {
+                        hitInvalidationWithin30m = true
+                    }
+                }
+
+                if (reachedNetWin && !hitTargetInHorizon && !hitInvalidationInHorizon) {
+                    hitTargetInHorizon = true
+                    resolvedSwapUsd = swapAtBar
+                    if (isLegacy16h || isLongTerm) break
+                } else if (reachedInv && !hitTargetInHorizon) {
+                    hitInvalidationInHorizon = true
+                    if (!isLegacy16h && subtype == StrategySubtype.RAPIDA_30M) {
+                        // Rapid 30m invalidated — stop counting toward horizon; subsequent bars only check post-horizon recovery note!
+                    }
+                }
+            } else if (!isLegacy16h && subtype == StrategySubtype.RAPIDA_30M && !hitTargetWithin30m) {
+                // Strictly informational recovery observation AFTER 30m rapid horizon closed!
+                if (netUtilAtBar > postHorizonRecoveryPeakUsd) {
+                    postHorizonRecoveryPeakUsd = netUtilAtBar
+                }
+                if (reachedNetWin) {
+                    postHorizonRecovered = true
+                }
             }
         }
 
         val totalCrossedDays = maxCrossedDays
-        val finalSwapUsd = if (hitTargetNetOfSwap) resolvedSwapUsd else (totalCrossedDays * dailySwapRate)
-        val peakGrossUtilityUsd = if (subsequent.isNotEmpty()) {
+        val finalSwapUsd = if (hitTargetInHorizon) resolvedSwapUsd else (totalCrossedDays * dailySwapRate)
+        val peakGrossUtilityUsd = if (inWindowBars.isNotEmpty()) {
             ((maxFavDist / stopDist) * estCostUsd).coerceAtMost(estCostUsd * 6.0)
         } else {
             when (folio.outcomeLight) {
@@ -559,7 +613,7 @@ object EffectivenessVerifierEngine {
                 else -> 0.0
             }
         }
-        val rapidPeakUtilityUsd = if (subsequent.isNotEmpty()) {
+        val rapidPeakUtilityUsd = if (inWindowBars.isNotEmpty()) {
             ((rapidMaxFavDist / stopDist) * estCostUsd).coerceAtMost(estCostUsd * 6.0)
         } else if (!isLongTerm && folio.outcomeLight == OutcomeTrafficLight.VERDE) {
             peakGrossUtilityUsd
@@ -567,92 +621,97 @@ object EffectivenessVerifierEngine {
             0.0
         }
         val netUtilityAfterSwap = (peakGrossUtilityUsd - finalSwapUsd).coerceAtLeast(0.0)
-        val swing16hFinished = effectiveElapsedMin >= SWING_HOLD_WINDOW_MIN ||
-            (wallElapsedMin >= SWING_HOLD_WINDOW_MIN && subsequent.isNotEmpty())
-
-        val isLiveSignal = !folio.signalId.startsWith("NY18", ignoreCase = true)
+        val horizonFinished = effectiveElapsedMin >= evaluableWindowMin ||
+            (wallElapsedMin >= evaluableWindowMin && (inWindowBars.isNotEmpty() || isLegacy16h || subtype == StrategySubtype.RAPIDA_30M))
 
         val verdict = when {
-            hitTargetNetOfSwap -> EffectivenessVerdict.ACIERTO_5_USD
-            hitRapidInvalidation && !swing16hFinished -> EffectivenessVerdict.SEGUIMIENTO_SWING_16H
-            swing16hFinished -> EffectivenessVerdict.FALLO
-            folio.outcomeLight == OutcomeTrafficLight.VERDE -> EffectivenessVerdict.ACIERTO_5_USD
-            folio.outcomeLight == OutcomeTrafficLight.ROJO -> {
-                if (!isLongTerm && wallElapsedMin < SWING_HOLD_WINDOW_MIN && isLiveSignal) {
-                    EffectivenessVerdict.SEGUIMIENTO_SWING_16H
-                } else {
-                    EffectivenessVerdict.FALLO
-                }
+            isLab -> EffectivenessVerdict.EN_CURSO // Laboratory records are observational only, never confirmed trading wins/losses
+            isLegacy16h -> when {
+                hitTargetInHorizon -> EffectivenessVerdict.ACIERTO_5_USD
+                folio.outcomeLight == OutcomeTrafficLight.VERDE -> EffectivenessVerdict.ACIERTO_5_USD
+                horizonFinished || folio.outcomeLight == OutcomeTrafficLight.ROJO -> EffectivenessVerdict.FALLO
+                else -> EffectivenessVerdict.SEGUIMIENTO_SWING_16H
             }
-            else -> EffectivenessVerdict.EN_CURSO
+            // Active 4-Family strict evaluation (NO rapid -> swing auto-promotion!)
+            subtype == StrategySubtype.RAPIDA_30M -> when {
+                hitTargetWithin30m -> EffectivenessVerdict.ACIERTO_5_USD
+                hitInvalidationWithin30m -> EffectivenessVerdict.FALLO
+                horizonFinished -> EffectivenessVerdict.FALLO
+                inWindowBars.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.VERDE -> EffectivenessVerdict.ACIERTO_5_USD
+                inWindowBars.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.ROJO -> EffectivenessVerdict.FALLO
+                else -> EffectivenessVerdict.EN_CURSO
+            }
+            else -> when {
+                // Intradía <=4h, Swing Corto 2-3d, Swing Semanas/Meses evaluated strictly in their own horizon
+                hitTargetInHorizon -> EffectivenessVerdict.ACIERTO_5_USD
+                hitInvalidationInHorizon && horizonFinished -> EffectivenessVerdict.FALLO
+                hitInvalidationInHorizon && subtype == StrategySubtype.INTRADIA_4H -> EffectivenessVerdict.FALLO
+                horizonFinished -> EffectivenessVerdict.FALLO
+                inWindowBars.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.VERDE -> EffectivenessVerdict.ACIERTO_5_USD
+                inWindowBars.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.ROJO -> EffectivenessVerdict.FALLO
+                else -> EffectivenessVerdict.EN_CURSO
+            }
         }
 
-        // 1) Explicit 30-Minute Rapid Verdict (Ganada Rápida vs Perdida Rápida vs En curso <30m)
-        val rapid30mElapsed = effectiveElapsedMin >= RAPID_WINDOW_MIN ||
-            (wallElapsedMin >= RAPID_WINDOW_MIN && (subsequent.isNotEmpty() || !isLiveSignal))
         val rapid30mVerdict = when {
-            isLongTerm -> Rapid30mVerdict.NO_APLICA_LARGO
-            hitTargetWithin30m -> Rapid30mVerdict.GANADA_RAPIDA
-            hitInvalidationWithin30m -> Rapid30mVerdict.PERDIDA_RAPIDA
-            rapid30mElapsed -> Rapid30mVerdict.PERDIDA_RAPIDA
-            subsequent.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.VERDE -> Rapid30mVerdict.GANADA_RAPIDA
-            subsequent.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.ROJO -> Rapid30mVerdict.PERDIDA_RAPIDA
+            isLab || isLongTerm || isLegacy16h -> Rapid30mVerdict.NO_APLICA_LARGO
+            verdict == EffectivenessVerdict.ACIERTO_5_USD -> Rapid30mVerdict.GANADA_RAPIDA
+            verdict == EffectivenessVerdict.FALLO -> Rapid30mVerdict.PERDIDA_RAPIDA
             else -> Rapid30mVerdict.EN_CURSO_30M
         }
 
-        // 2) Explicit 16-Hour Long-Term Verdict (native Largo Plazo OR Rápida passed to 16h Follow-Up)
-        // Rule: any Rápida that misses 30m OR continues into 16h follow-up keeps its 30m label
-        // (Rápida Ganada / Rápida Perdida) AND receives a 16h Largo outcome (Ganada Largo / Perdida Largo / Seguimiento 16h).
-        val isRapidToLongFollowUp = !isLongTerm && (
-            rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA ||
-                hitRapidInvalidation ||
-                hasPost30mBars ||
-                (rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA && !folio.isActive && wallElapsedMin >= RAPID_WINDOW_MIN)
-            )
+        // NEVER promote a failed 30m rapid into a swing/long-term win!
+        val isRapidToLongFollowUp = false
         val long16hVerdict = when {
-            isLongTerm -> when (verdict) {
+            isLab -> Long16hVerdict.NO_APLICA
+            isLegacy16h || isLongTerm -> when (verdict) {
                 EffectivenessVerdict.ACIERTO_5_USD -> Long16hVerdict.GANADA_LARGO
                 EffectivenessVerdict.FALLO -> Long16hVerdict.PERDIDA_LARGO
                 else -> Long16hVerdict.SEGUIMIENTO_16H
             }
-            isRapidToLongFollowUp -> when {
-                hitTargetPost30mNetOfSwap -> Long16hVerdict.GANADA_LARGO
-                rapid30mVerdict == Rapid30mVerdict.PERDIDA_RAPIDA && hitTargetNetOfSwap -> Long16hVerdict.GANADA_LARGO
-                rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA && hitTargetNetOfSwap && swing16hFinished -> Long16hVerdict.GANADA_LARGO
-                swing16hFinished -> Long16hVerdict.PERDIDA_LARGO
-                verdict == EffectivenessVerdict.FALLO -> Long16hVerdict.PERDIDA_LARGO
-                subsequent.isEmpty() && folio.outcomeLight == OutcomeTrafficLight.VERDE && wallElapsedMin >= SWING_HOLD_WINDOW_MIN -> Long16hVerdict.GANADA_LARGO
-                else -> Long16hVerdict.SEGUIMIENTO_16H
-            }
             else -> Long16hVerdict.NO_APLICA
         }
+
+        val postHorizonRecoveryNote = if (!isLegacy16h && subtype == StrategySubtype.RAPIDA_30M &&
+            verdict == EffectivenessVerdict.FALLO && postHorizonRecovered
+        ) {
+            "Recuperación posterior observada (+$${"%.2f".format(Locale.US, postHorizonRecoveryPeakUsd)} tras cerrar ventana 30m) · no altera el resultado original de Rápida 30m."
+        } else null
 
         val swapTag = if (totalCrossedDays > 0) {
             " · cambio de día ($totalCrossedDays d) swap -$${"%.2f".format(Locale.US, finalSwapUsd)}"
         } else ""
 
         val detail = when {
-            isLongTerm -> when (long16hVerdict) {
-                Long16hVerdict.GANADA_LARGO ->
-                    "Ganada a Largo Plazo (16h): +$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag."
-                Long16hVerdict.PERDIDA_LARGO ->
-                    "Perdida a Largo Plazo (16h): no alcanzó +$0.50 USD neto (pico +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+            isLab -> "Observación de Laboratorio (${subtype.label}): registro investigativo, no cuenta en tasa de acierto confirmada."
+            isLegacy16h -> when (verdict) {
+                EffectivenessVerdict.ACIERTO_5_USD ->
+                    "Histórico 16h conservado · Acierto (+$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag)."
+                EffectivenessVerdict.FALLO ->
+                    "Histórico 16h conservado · No alcanzó +$0.50 USD neto (pico +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
                 else ->
-                    "Largo Plazo en seguimiento (${elapsedMin / 60}h/16h · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+                    "Histórico 16h en seguimiento (${elapsedMin / 60}h/16h$swapTag)."
             }
-            isRapidToLongFollowUp -> {
-                val rapidTxt = rapid30mVerdict.shortLabel
-                val longTxt = when (long16hVerdict) {
-                    Long16hVerdict.GANADA_LARGO -> "Ganada a Largo (16h · +$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag)"
-                    Long16hVerdict.PERDIDA_LARGO -> "Perdida a Largo (16h · pico +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)"
-                    else -> "Seguimiento Rápida → Largo (${elapsedMin / 60}h/16h$swapTag)"
+            subtype == StrategySubtype.RAPIDA_30M -> when (verdict) {
+                EffectivenessVerdict.ACIERTO_5_USD ->
+                    "Ganada Rápida (30m): cumplió ≥ $0.50 neto (+$${"%.2f".format(Locale.US, maxOf(netUtilityAfterSwap, rapidPeakUtilityUsd))}) en su ventana de 30 min."
+                EffectivenessVerdict.FALLO -> buildString {
+                    append("No acertada en Rápida (30m): cerró sin cumplir objetivo en 30 min (pico +$${"%.2f".format(Locale.US, rapidPeakUtilityUsd)}).")
+                    if (postHorizonRecoveryNote != null) {
+                        append(" $postHorizonRecoveryNote")
+                    }
                 }
-                "$rapidTxt (30m) · $longTxt."
+                else ->
+                    "Rápida en curso (${elapsedMin.coerceAtMost(RAPID_WINDOW_MIN)}m/30m · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)})."
             }
-            rapid30mVerdict == Rapid30mVerdict.GANADA_RAPIDA ->
-                "Ganada Rápida (30m): cumplió ≥ $0.50 neto (+$${"%.2f".format(Locale.US, maxOf(netUtilityAfterSwap, rapidPeakUtilityUsd))}) en ventana rápida."
-            else ->
-                "Rápida en curso (${elapsedMin}m/30m · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+            else -> when (verdict) {
+                EffectivenessVerdict.ACIERTO_5_USD ->
+                    "Ganada en $horizonLabel: +$${"%.2f".format(Locale.US, netUtilityAfterSwap)} neto$swapTag."
+                EffectivenessVerdict.FALLO ->
+                    "No acertada en $horizonLabel: cerró sin alcanzar +$0.50 USD neto (pico +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+                else ->
+                    "$horizonLabel en curso (${elapsedMin}m/${evaluableWindowMin}m · avance neto +$${"%.2f".format(Locale.US, netUtilityAfterSwap)}$swapTag)."
+            }
         }
 
         return VerifiedSignalRecord(
@@ -661,7 +720,7 @@ object EffectivenessVerifierEngine {
             displayName = InstrumentCatalog.shortFullName(folio.symbol),
             isFx = isFx,
             basket = resolvedBasket,
-            strategyName = StrategyCatalog.cleanDisplayName(folio.strategyName, folio.engineId),
+            strategyName = cleanStratName,
             direction = folio.direction,
             cotTime = folio.cotDisplayTime,
             scorePct = viableEval.scorePct,
@@ -677,12 +736,18 @@ object EffectivenessVerifierEngine {
             crossedDays = totalCrossedDays,
             estimatedSwapUsd = finalSwapUsd,
             netUtilityAfterSwapUsd = netUtilityAfterSwap,
-            swing16hCompleted = swing16hFinished,
+            swing16hCompleted = horizonFinished,
             isLongTermSignal = isLongTerm,
             rapid30mVerdict = rapid30mVerdict,
             long16hVerdict = long16hVerdict,
             isRapidToLongFollowUp = isRapidToLongFollowUp,
-            rapidPeakUtilityUsd = rapidPeakUtilityUsd
+            rapidPeakUtilityUsd = rapidPeakUtilityUsd,
+            strategyFamily = family,
+            strategySubtypeLabel = subtype.label,
+            isLaboratoryRecord = isLab,
+            isLegacy16hRecord = isLegacy16h,
+            horizonWindowMinutes = evaluableWindowMin,
+            postHorizonRecoveryNote = postHorizonRecoveryNote
         )
     }
 

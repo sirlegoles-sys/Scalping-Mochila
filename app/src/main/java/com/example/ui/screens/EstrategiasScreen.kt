@@ -231,7 +231,7 @@ fun EstrategiasScreen(
                         UnifiedStrategyPillarSummaryCard(
                             pillarTag = "BLOQUE 1 · RÁPIDAS (🚨 SIRENA)",
                             title = "Scalping M1 / M5 · Evaluación rápida a 30 min",
-                            summary = "Entradas rápidas de 2 a 5 min con alerta prioritaria 🚨. Si no se cumple a 30 min pasa a seguimiento de 16h sin contarse doble.",
+                            summary = "Entradas rápidas de 2 a 5 min evaluadas estrictamente a 30 min (e intradía hasta 4h). Si falla en 30 min no se convierte en swing.",
                             metricsLine = "$rapidCatalogCount estrategias · 4 subgrupos · $activeInstrumentsCount instrumentos activos en vivo",
                             accentBg = CyanContainer.copy(alpha = 0.55f),
                             accentFg = CyanOnContainer
@@ -461,7 +461,7 @@ fun EstrategiasScreen(
                         UnifiedStrategyPillarSummaryCard(
                             pillarTag = "BLOQUE 4 · RESULTADOS POR ESTRATEGIA",
                             title = "Comparativo real de efectividad ponderada",
-                            summary = "Compara cada estrategia lado a lado: cuántas ganó, cuántas perdió a cierre definitivo (16h) y su puntaje ponderado por volumen de avisos.",
+                            summary = "Compara cada estrategia por familia y horizonte (30m, ≤4h, 2–3d, semanas/meses): cuántas acertó, cuántas no acertó y su puntaje ponderado.",
                             metricsLine = "${strategyResultsRows.size} estrategias evaluadas · Regla cero doble conteo activa",
                             accentBg = EmeraldContainer.copy(alpha = 0.55f),
                             accentFg = EmeraldOnContainer
@@ -649,7 +649,7 @@ private fun StrategyResultsBarChartCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "■ Verde: Ganadoras   ■ Rojo: Perdedoras (16h)   % = Acierto",
+                        text = "■ Verde: Ganadoras   ■ Rojo: No acertadas   % = Acierto en horizonte",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -734,7 +734,7 @@ private fun StrategyWeightedComparisonTableCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "El puntaje ponderado combina % de acierto con volumen de muestra evaluada (las pérdidas rápidas de 30m en seguimiento 16h NO se cuentan doble).",
+                text = "El puntaje ponderado combina % de acierto con volumen de muestra evaluada en el horizonte propio de cada familia (Laboratorio se contabiliza aparte).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -781,7 +781,7 @@ private fun StrategyWeightedComparisonTableCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (row.isLongTerm) "Largo 16h" else "Rápida 30m → 16h",
+                                text = "${row.strategyFamily.shortTitle} · ${row.strategySubtypeLabel}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

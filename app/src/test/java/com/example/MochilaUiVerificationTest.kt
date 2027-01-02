@@ -81,9 +81,18 @@ class MochilaUiVerificationTest {
         val overboughtCloses = List(24) { i ->
             if (i < 16) 100.0 + i * 0.15 else 102.4 + (i - 15) * 3.8
         }
-        // Asset B: steady healthy uptrend (moderate RSI) -> clean constructive forward drift
-        val steadyCloses = List(24) { i ->
-            100.0 + i * 0.45 + (if (i % 3 == 0) -0.25 else 0.15)
+        // Asset B: steady healthy uptrend with realistic pullbacks (RSI ~63 < 72, n=32 -> >=8 walk-forward OOS folds)
+        val steadyCloses = buildList {
+            var p = 100.0
+            for (i in 0 until 32) {
+                p += when (i % 4) {
+                    0 -> 0.90
+                    1 -> -0.55
+                    2 -> 0.80
+                    else -> -0.45
+                }
+                add(p)
+            }
         }
 
         val barsOverbought = buildSyntheticBars("SOL/USD", overboughtCloses)
@@ -118,7 +127,8 @@ class MochilaUiVerificationTest {
         assertTrue("Forward projection must provide P20 < central < P80 cone",
             projSteady.bearishP20Price < projSteady.centralPrice && projSteady.centralPrice < projSteady.bullishP80Price
         )
-        assertTrue("Calibrated sample flag must be true for n=24 closed bars", projSteady.isSampleCalibrated)
+        assertTrue("Walk-forward OOS calibrated flag must be true for n=32 steady bars (folds=${projSteady.outOfSampleFolds})", projSteady.isSampleCalibrated)
+        assertTrue("Walk-forward OOS folds must be >= 8", projSteady.outOfSampleFolds >= 8)
     }
 
     @Test
@@ -148,8 +158,8 @@ class MochilaUiVerificationTest {
         }
         composeRule.waitForIdle()
 
-        // Verify disclaimer and all 4 fixed tabs
-        composeRule.onNodeWithText("Proyección estadística informativa · no señal automática.").assertIsDisplayed()
+        // Verify explicit non-recommendation disclaimer and all 4 fixed tabs
+        composeRule.onNodeWithText("No constituye recomendación de compra ni venta.", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("tendencias_family_tab_scalping_intraday").assertIsDisplayed()
         composeRule.onNodeWithTag("tendencias_family_tab_swing_corto").assertIsDisplayed()
         composeRule.onNodeWithTag("tendencias_family_tab_swing_largo").assertIsDisplayed()
