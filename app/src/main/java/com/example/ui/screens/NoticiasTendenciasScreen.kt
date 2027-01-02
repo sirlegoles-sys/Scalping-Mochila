@@ -973,9 +973,15 @@ private fun NewsDetailDeepDiveDialog(
                     }
                 }
 
-                if (item.sourceLink.startsWith("http")) {
+                val verifiedArticleUrl = item.sourceLink.trim().takeIf { url ->
+                    (url.startsWith("https://") || url.startsWith("http://")) &&
+                        !url.contains("news.google.com/search", ignoreCase = true) &&
+                        !item.source.contains("Scalping Mochila", ignoreCase = true)
+                }
+
+                if (verifiedArticleUrl != null) {
                     Button(
-                        onClick = { onOpenSourceLink(item.sourceLink) },
+                        onClick = { onOpenSourceLink(verifiedArticleUrl) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -989,23 +995,24 @@ private fun NewsDetailDeepDiveDialog(
                         Spacer(Modifier.width(6.dp))
                         Text("Leer artículo original en ${item.source}")
                     }
+                    Text(
+                        text = "Enlace directo al medio original (${item.source}). Scalping Mochila muestra únicamente síntesis informativa y no reproduce artículos completos.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 } else {
-                    OutlinedButton(
-                        onClick = {
-                            val q = Uri.encode("${item.title} ${item.source}")
-                            onOpenSourceLink("https://news.google.com/search?q=$q&hl=es-419&gl=CO&ceid=CO:es-419")
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = "Buscar cobertura original",
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = "Resumen informativo del día (síntesis interna generada por Scalping Mochila a partir de titulares públicos; no corresponde a un enlace único externo).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Ver cobertura original en la web")
                     }
                 }
             }

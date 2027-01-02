@@ -119,6 +119,7 @@ fun AjustesScreen(
     onSetBrokerClockOffset: (Int) -> Unit = {},
     onOpenTechnicalLogs: () -> Unit = {},
     onOpenParityTests: () -> Unit = {},
+    onOpenActivityHistory: () -> Unit = {},
     onPlanChanged: (com.example.data.LocalUserAccountState) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1157,7 +1158,7 @@ fun AjustesScreen(
             }
         }
 
-        // Sección comercial colapsable: Acerca de, Créditos y Registros Técnicos
+        // Sección comercial colapsable: Acerca de, Créditos, Pruebas e Historiales
         item {
             Surface(
                 modifier = Modifier
@@ -1181,11 +1182,11 @@ fun AjustesScreen(
                         Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column {
                             Text(
-                                "Acerca de, Créditos y Registros Técnicos",
+                                "Acerca de, Créditos, Pruebas e Historiales",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(
-                                "Versión v${com.example.BuildConfig.VERSION_NAME}, bitácora técnica, diagnósticos y auditoría interna.",
+                                "Versión v${com.example.BuildConfig.VERSION_NAME}, pruebas técnicas, historiales completos y documento de auditoría.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1193,7 +1194,7 @@ fun AjustesScreen(
                     }
                     Icon(
                         imageVector = if (showCreditsAndLogs) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                        contentDescription = if (showCreditsAndLogs) "Ocultar créditos y registros" else "Ver créditos y registros"
+                        contentDescription = if (showCreditsAndLogs) "Ocultar pruebas e historiales" else "Ver pruebas e historiales"
                     )
                 }
             }
@@ -1228,13 +1229,34 @@ fun AjustesScreen(
                                     onClick = onOpenTechnicalLogs,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("btn_open_technical_bitacora")
                                 ) {
-                                    Text("Registros técnicos y Bitácora")
+                                    Text("Bitácora y Diagnóstico")
                                 }
                                 OutlinedButton(
                                     onClick = onOpenParityTests,
                                     modifier = Modifier.heightIn(min = 48.dp).testTag("btn_open_parity_tests")
                                 ) {
-                                    Text("Pruebas y diagnóstico")
+                                    Text("Pruebas y Laboratorio")
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenActivityHistory,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_open_activity_history")
+                                ) {
+                                    Text("Historiales completos")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val ok = com.example.ui.ManualPdfExporter.shareBundledTechnicalAuditPdf(context)
+                                        if (!ok) {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "No se pudo abrir el PDF técnico en este dispositivo.",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_export_technical_audit_pdf")
+                                ) {
+                                    Text("Auditoría Técnica PDF")
                                 }
                             }
                         }

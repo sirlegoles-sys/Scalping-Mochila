@@ -207,8 +207,8 @@ fun MasScreen(
                 icon = Icons.Rounded.Description,
                 iconBg = AmberContainer,
                 iconTint = AmberOnContainer,
-                title = "Manual PDF (español)",
-                subtitle = "Guía rápida de 2 páginas lista para abrir o compartir"
+                title = "Manual Visual PDF (español)",
+                subtitle = "Guía ilustrada de 4 páginas con flechas, gráficas y paso a paso"
             ) {
                 val ok = ManualPdfExporter.generateAndShare(context)
                 if (!ok) {

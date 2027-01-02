@@ -679,6 +679,7 @@ private fun AuthenticatedScalpingShell(
                                 onSetBrokerClockOffset = viewModel::setBrokerClockOffsetSec,
                                 onOpenTechnicalLogs = { viewModel.navigateTo(AppScreen.BITACORA) },
                                 onOpenParityTests = { viewModel.navigateTo(AppScreen.PARIDAD) },
+                                onOpenActivityHistory = { viewModel.navigateTo(AppScreen.ACTIVIDAD) },
                                 onPlanChanged = onAccountUpdated,
                                 modifier = contentModifier
                             )

@@ -391,64 +391,110 @@ fun InicioScreen(
                         modifier = Modifier.weight(1f)
                     )
                     Surface(
-                        color = if (hasUpdate) EmeraldContainer else MaterialTheme.colorScheme.surface,
+                        color = if (hasUpdate || state.updateProgressPct != null) EmeraldContainer else MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, if (hasUpdate) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(1.dp, if (hasUpdate || state.updateProgressPct != null) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable {
+                            .clickable(enabled = state.updateProgressPct == null) {
                                 if (hasUpdate) onInstallUpdate() else onCheckUpdate()
                             }
                             .testTag("home_update_pill")
                     ) {
                         Text(
                             text = when {
+                                state.updateProgressPct != null -> "Descargando ${state.updateProgressPct}%"
                                 state.isCheckingUpdate -> "Buscando..."
                                 hasUpdate -> "↑ Actualizar ${state.updateStatus?.latestTag ?: ""}"
                                 else -> "v${BuildConfig.VERSION_NAME} · Actualizar"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (hasUpdate) EmeraldOnContainer else MaterialTheme.colorScheme.primary,
+                            color = if (hasUpdate || state.updateProgressPct != null) EmeraldOnContainer else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }
 
-                if (hasUpdate) {
+                if (hasUpdate || state.updateProgressPct != null) {
+                    val upd = state.updateStatus
+                    val dlPct = state.updateProgressPct
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { onInstallUpdate() }
+                            .clickable(enabled = dlPct == null) {
+                                if (upd?.apkDownloadUrl != null) {
+                                    onInstallUpdate()
+                                } else if (!upd?.releasePageUrl.isNullOrBlank()) {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(upd?.releasePageUrl)
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    onInstallUpdate()
+                                }
+                            }
                             .testTag("home_update_available_banner"),
-                        color = EmeraldContainer,
+                        color = if (dlPct != null) CyanContainer else EmeraldContainer,
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, EmeraldPrimary)
+                        border = BorderStroke(1.dp, if (dlPct != null) MaterialTheme.colorScheme.primary else EmeraldPrimary)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Nueva actualización disponible (${state.updateStatus?.latestTag ?: ""})",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = EmeraldOnContainer
-                                )
-                                Text(
-                                    text = "Toca aquí para descargar e instalar directamente.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = EmeraldOnContainer
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (dlPct != null) {
+                                            "Descargando ${upd?.latestTag ?: "actualización"} ($dlPct%)..."
+                                        } else {
+                                            "Nueva actualización disponible (${upd?.latestTag ?: ""})"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (dlPct != null) CyanOnContainer else EmeraldOnContainer
+                                    )
+                                    Text(
+                                        text = state.updateActionMessage
+                                            ?: if (dlPct != null) {
+                                                "Descarga directa dentro de la app; al terminar se abrirá el instalador."
+                                            } else {
+                                                "Toca aquí para descargar e instalar directamente."
+                                            },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (dlPct != null) CyanOnContainer else EmeraldOnContainer
+                                    )
+                                }
+                                if (dlPct != null) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.5.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Instalar actualización",
+                                        tint = EmeraldOnContainer
+                                    )
+                                }
+                            }
+                            if (dlPct != null) {
+                                LinearProgressIndicator(
+                                    progress = { (dlPct / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Instalar actualización",
-                                tint = EmeraldOnContainer
-                            )
                         }
                     }
                 }
@@ -914,56 +960,6 @@ fun InicioScreen(
                 ) {
                     Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(20.dp))
                     Text("Activar avisos en el celular (solo ≥ 80%)", modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-        }
-
-        // One-tap APK Update Pill Banner
-        state.updateStatus?.takeIf { it.isUpdateAvailable }?.let { upd ->
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    color = CyanContainer,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                if (upd.apkDownloadUrl != null) {
-                                    onInstallUpdate()
-                                } else {
-                                    runCatching {
-                                        context.startActivity(
-                                            android.content.Intent(
-                                                android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(upd.releasePageUrl)
-                                            )
-                                        )
-                                    }
-                                }
-                            },
-                            enabled = state.updateProgressPct == null,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("btn_update_apk_home")
-                        ) {
-                            Text(
-                                if (state.updateProgressPct != null) "Descargando ${upd.latestTag ?: ""} (${state.updateProgressPct}%)..."
-                                else "Actualizar a ${upd.latestTag ?: "nueva versión"} (1 toque)"
-                            )
-                        }
-                        state.updateProgressPct?.let { pct ->
-                            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
-                        }
-                        state.updateActionMessage?.let { msg ->
-                            Text(msg, style = MaterialTheme.typography.labelSmall, color = CyanOnContainer)
-                        }
-                    }
                 }
             }
         }
