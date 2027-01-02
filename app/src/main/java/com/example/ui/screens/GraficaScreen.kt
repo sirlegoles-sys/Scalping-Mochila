@@ -58,7 +58,7 @@ import com.example.domain.CountryProjectEngine
 import com.example.domain.InstrumentCatalog
 import com.example.ui.AppScreen
 import com.example.ui.ScalpingUiState
-import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -559,7 +559,7 @@ private fun IndependentCandlestickCanvas(
 
                 drawPath(
                     path = emaPath,
-                    color = CommandGoldAccent,
+                    color = AmberWarning,
                     style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }

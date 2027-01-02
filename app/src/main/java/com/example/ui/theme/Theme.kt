@@ -30,25 +30,39 @@ data class MochilaBrandTokens(
     val watermarkFill: Color,
     val heroBannerBg: Color,
     val heroBannerContent: Color,
-    val isDarkCanvas: Boolean
+    val isDarkCanvas: Boolean,
+    val canvasGradientTop: Color = Color(0xFF0E3022),
+    val canvasGradientBottom: Color = Color(0xFF184B36),
+    val onCanvasAccent: Color = Color(0xFF9EE2BD),
+    val chipContainer: Color = Color(0xFF1C4E39),
+    val chipContent: Color = Color(0xFFF3EFE5),
+    val chipSelectedContainer: Color = Color(0xFFFAF6EE),
+    val chipSelectedContent: Color = Color(0xFF123526)
 )
 
 val LocalMochilaTokens = staticCompositionLocalOf {
     MochilaBrandTokens(
-        headerBg = Color(0xFF102E22),
+        headerBg = Color(0xFF0D2B1F),
         headerContent = Color(0xFFF7F4EC),
         headerSubtle = Color(0xFFC7DBD0),
         headerDivider = Color(0xFF285843),
-        dockBg = Color(0xFF102E22),
+        dockBg = Color(0xFF0D2B1F),
         dockDivider = Color(0xFF244D3B),
         dockActivePill = Color(0xFF2C664B),
         dockActiveContent = Color(0xFFFFFFFF),
         dockInactiveContent = Color(0xFFB7CFC1),
-        watermarkStroke = Color(0xFF2B6048),
-        watermarkFill = Color(0xFF1F4B37),
+        watermarkStroke = Color(0xFF2B684E),
+        watermarkFill = Color(0xFF1E523C),
         heroBannerBg = Color(0xFF102E22),
         heroBannerContent = Color(0xFFF7F4EC),
-        isDarkCanvas = true
+        isDarkCanvas = true,
+        canvasGradientTop = Color(0xFF0E3022),
+        canvasGradientBottom = Color(0xFF184B36),
+        onCanvasAccent = Color(0xFF9EE2BD),
+        chipContainer = Color(0xFF1B4C38),
+        chipContent = Color(0xFFF3EFE5),
+        chipSelectedContainer = Color(0xFFFAF6EE),
+        chipSelectedContent = Color(0xFF123526)
     )
 }
 
@@ -249,23 +263,30 @@ private val LavandaColorScheme = lightColorScheme(
 
 private fun brandTokensFor(style: AppThemeStyle): MochilaBrandTokens = when (style) {
     AppThemeStyle.BOSQUE -> MochilaBrandTokens(
-        headerBg = Color(0xFF102E22),
+        headerBg = Color(0xFF0D2B1F),
         headerContent = Color(0xFFF7F4EC),
         headerSubtle = Color(0xFFC7DBD0),
         headerDivider = Color(0xFF285843),
-        dockBg = Color(0xFF102E22),
+        dockBg = Color(0xFF0D2B1F),
         dockDivider = Color(0xFF244D3B),
         dockActivePill = Color(0xFF2C664B),
         dockActiveContent = Color(0xFFFFFFFF),
         dockInactiveContent = Color(0xFFB7CFC1),
-        watermarkStroke = Color(0xFF2C6149),
-        watermarkFill = Color(0xFF1F4B37),
-        heroBannerBg = Color(0xFF102E22),
+        watermarkStroke = Color(0xFF337356),
+        watermarkFill = Color(0xFF1D513B),
+        heroBannerBg = Color(0xFF0D2B1F),
         heroBannerContent = Color(0xFFF7F4EC),
-        isDarkCanvas = true
+        isDarkCanvas = true,
+        canvasGradientTop = Color(0xFF0F3224),
+        canvasGradientBottom = Color(0xFF194F39),
+        onCanvasAccent = Color(0xFF9EE2BD),
+        chipContainer = Color(0xFF1B4C38),
+        chipContent = Color(0xFFF3EFE5),
+        chipSelectedContainer = Color(0xFFFAF6EE),
+        chipSelectedContent = Color(0xFF123526)
     )
     AppThemeStyle.MARFIL -> MochilaBrandTokens(
-        headerBg = Color(0xFFF6F2E8),
+        headerBg = Color(0xFFF6F1E6),
         headerContent = Color(0xFF153B2C),
         headerSubtle = Color(0xFF475B51),
         headerDivider = Color(0xFFDFD9CA),
@@ -274,11 +295,18 @@ private fun brandTokensFor(style: AppThemeStyle): MochilaBrandTokens = when (sty
         dockActivePill = Color(0xFFDCECE2),
         dockActiveContent = Color(0xFF153B2C),
         dockInactiveContent = Color(0xFF5A6D63),
-        watermarkStroke = Color(0xFFD6CEBE),
-        watermarkFill = Color(0xFFE7E1D3),
+        watermarkStroke = Color(0xFFD8D0C0),
+        watermarkFill = Color(0xFFE7E0D1),
         heroBannerBg = Color(0xFF153B2C),
         heroBannerContent = Color(0xFFF7F4EC),
-        isDarkCanvas = false
+        isDarkCanvas = false,
+        canvasGradientTop = Color(0xFFF7F3E9),
+        canvasGradientBottom = Color(0xFFEEE8DA),
+        onCanvasAccent = Color(0xFF153B2C),
+        chipContainer = Color(0xFFFFFFFF),
+        chipContent = Color(0xFF1E382C),
+        chipSelectedContainer = Color(0xFF153B2C),
+        chipSelectedContent = Color(0xFFF7F4EC)
     )
     AppThemeStyle.SALVIA -> MochilaBrandTokens(
         headerBg = Color(0xFFDCE8DD),
@@ -290,11 +318,18 @@ private fun brandTokensFor(style: AppThemeStyle): MochilaBrandTokens = when (sty
         dockActivePill = Color(0xFFCBE2D0),
         dockActiveContent = Color(0xFF153B2C),
         dockInactiveContent = Color(0xFF4C685A),
-        watermarkStroke = Color(0xFFC3D7C7),
-        watermarkFill = Color(0xFFD6E5D9),
+        watermarkStroke = Color(0xFFBDD4C2),
+        watermarkFill = Color(0xFFD2E4D6),
         heroBannerBg = Color(0xFF21523C),
         heroBannerContent = Color(0xFFFFFFFF),
-        isDarkCanvas = false
+        isDarkCanvas = false,
+        canvasGradientTop = Color(0xFFEAF2EB),
+        canvasGradientBottom = Color(0xFFDDEADE),
+        onCanvasAccent = Color(0xFF1E523B),
+        chipContainer = Color(0xFFFFFFFF),
+        chipContent = Color(0xFF1A3A2B),
+        chipSelectedContainer = Color(0xFF275C44),
+        chipSelectedContent = Color(0xFFFFFFFF)
     )
     AppThemeStyle.LAVANDA -> MochilaBrandTokens(
         headerBg = Color(0xFFE9E4F4),
@@ -306,11 +341,18 @@ private fun brandTokensFor(style: AppThemeStyle): MochilaBrandTokens = when (sty
         dockActivePill = Color(0xFFDFD8F0),
         dockActiveContent = Color(0xFF322852),
         dockInactiveContent = Color(0xFF635A7C),
-        watermarkStroke = Color(0xFFD4CCE6),
-        watermarkFill = Color(0xFFE3DDF0),
+        watermarkStroke = Color(0xFFD0C7E4),
+        watermarkFill = Color(0xFFE1DAF0),
         heroBannerBg = Color(0xFF3B315E),
         heroBannerContent = Color(0xFFFFFFFF),
-        isDarkCanvas = false
+        isDarkCanvas = false,
+        canvasGradientTop = Color(0xFFF3F0F9),
+        canvasGradientBottom = Color(0xFFE7E1F4),
+        onCanvasAccent = Color(0xFF4B3F72),
+        chipContainer = Color(0xFFFFFFFF),
+        chipContent = Color(0xFF2E2549),
+        chipSelectedContainer = Color(0xFF4B3F72),
+        chipSelectedContent = Color(0xFFFFFFFF)
     )
 }
 

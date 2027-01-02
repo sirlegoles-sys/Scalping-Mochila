@@ -175,51 +175,20 @@ fun InicioScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Clean Operational Subtitle + Single Unified Update Pill (no duplicated slogan)
+        // 1. Clean Centered Operational Subtitle (matches approved PDF p. 2–3)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Tu mercado, a tu ritmo",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val hasUpdate = state.updateStatus?.isUpdateAvailable == true
-                    val dlPct = state.updateProgressPct
-                    Surface(
-                        onClick = {
-                            if (dlPct == null) {
-                                if (hasUpdate) onInstallUpdate() else onCheckUpdate()
-                            }
-                        },
-                        color = if (hasUpdate || dlPct != null) EmeraldContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(
-                            1.dp,
-                            if (hasUpdate || dlPct != null) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier.testTag("home_update_pill")
-                    ) {
-                        Text(
-                            text = when {
-                                dlPct != null -> "Descargando $dlPct%"
-                                state.isCheckingUpdate -> "Verificando..."
-                                hasUpdate -> "↑ Actualizar ${state.updateStatus?.latestTag ?: ""}"
-                                else -> "v${BuildConfig.VERSION_NAME}"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (hasUpdate || dlPct != null) EmeraldOnContainer else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "Tu mercado, a tu ritmo",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp)
+                )
 
                 // Single in-place update banner only when a newer release exists or is downloading
                 val upd = state.updateStatus
@@ -290,20 +259,20 @@ fun InicioScreen(
             }
         }
 
-        // 2. Real Operational Radar Status Bar (Estado del radar + Switch + Consultar >)
+        // 2. Sleek Operational Radar Status Bar (Estado del radar + Consultar > + compact motor toggle)
         item {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("home_radar_status_bar"),
                 color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 2.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -312,7 +281,7 @@ fun InicioScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (state.autoScanEnabled) EmeraldContainer else MaterialTheme.colorScheme.surfaceVariant
@@ -323,7 +292,7 @@ fun InicioScreen(
                                 imageVector = Icons.Outlined.Sensors,
                                 contentDescription = "Estado del radar",
                                 tint = if (state.autoScanEnabled) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -352,7 +321,7 @@ fun InicioScreen(
                                 text = when {
                                     !state.autoScanEnabled -> "En pausa · activa el motor"
                                     state.isScanning -> state.scanProgressText ?: "Consultando velas en vivo..."
-                                    else -> "Activo · cada ${state.scanIntervalSeconds}s · $activeWinSummary"
+                                    else -> "Cada ${state.scanIntervalSeconds}s · $activeWinSummary"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -370,14 +339,14 @@ fun InicioScreen(
                                 disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.86f),
                                 disabledContentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_live_scan")
                         ) {
                             if (state.isScanning) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(15.dp),
+                                    modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
@@ -419,8 +388,8 @@ fun InicioScreen(
                                 modifier = Modifier.testTag("switch_auto_scan")
                             )
                             Text(
-                                text = if (state.autoScanEnabled) "Motor automático activo" else "Motor en pausa",
-                                style = MaterialTheme.typography.labelMedium,
+                                text = if (state.autoScanEnabled) "Motor automático" else "Motor en pausa",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -428,7 +397,8 @@ fun InicioScreen(
                             Surface(
                                 onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                                 color = CrimsonContainer,
-                                shape = RoundedCornerShape(50)
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.heightIn(min = 48.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -447,6 +417,31 @@ fun InicioScreen(
                                         color = CrimsonBlocked
                                     )
                                 }
+                            }
+                        } else {
+                            val hasUpdate = state.updateStatus?.isUpdateAvailable == true
+                            val dlPct = state.updateProgressPct
+                            Surface(
+                                onClick = {
+                                    if (dlPct == null) {
+                                        if (hasUpdate) onInstallUpdate() else onCheckUpdate()
+                                    }
+                                },
+                                color = if (hasUpdate || dlPct != null) EmeraldContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.testTag("home_update_pill")
+                            ) {
+                                Text(
+                                    text = when {
+                                        dlPct != null -> "Descargando $dlPct%"
+                                        state.isCheckingUpdate -> "Verificando..."
+                                        hasUpdate -> "↑ ${state.updateStatus?.latestTag ?: "Actualizar"}"
+                                        else -> "v${BuildConfig.VERSION_NAME}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (hasUpdate || dlPct != null) EmeraldOnContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     }
@@ -789,25 +784,25 @@ private fun MochilaPrimaryTile(
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp,
         modifier = modifier
-            .heightIn(min = 104.dp)
+            .heightIn(min = 92.dp)
             .testTag(tag)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,
                 tint = accentTint,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(27.dp)
             )
             Text(
                 text = title,
@@ -845,13 +840,13 @@ private fun MochilaCompactTile(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 1.dp,
         modifier = modifier
-            .heightIn(min = 60.dp)
+            .heightIn(min = 54.dp)
             .testTag(tag)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {

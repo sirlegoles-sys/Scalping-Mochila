@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -46,18 +47,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.network.AppUpdateStatus
-import com.example.ui.theme.CeruleanPrimary
+import com.example.ui.components.MochilaF1F2Backdrop
 import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.IceWhiteBg
-import com.example.ui.theme.PureWhiteCard
-import com.example.ui.theme.SoftIceElevated
-import com.example.ui.theme.SubtleSlateBorder
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.LocalMochilaTokens
 
 /**
  * Mandatory Full-Screen Blocking Update Gate shown when the app is launched from closed
- * and a newer release is already published. Styled in official Shield Daylight palette.
+ * and a newer release is already published. Styled in official MOCHILA MaterialTheme tokens.
  */
 @Composable
 fun MandatoryUpdateGateScreen(
@@ -71,153 +67,158 @@ fun MandatoryUpdateGateScreen(
 ) {
     val context = LocalContext.current
     val isDownloading = downloadProgressPct != null
+    val tokens = LocalMochilaTokens.current
 
-    Box(
+    MochilaF1F2Backdrop(
         modifier = modifier
             .fillMaxSize()
-            .background(IceWhiteBg)
+            .background(MaterialTheme.colorScheme.background)
             .safeDrawingPadding()
-            .testTag("mandatory_update_gate_screen"),
-        contentAlignment = Alignment.Center
+            .testTag("mandatory_update_gate_screen")
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 480.dp)
-                .padding(20.dp),
-            shape = RoundedCornerShape(24.dp),
-            color = PureWhiteCard,
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, SubtleSlateBorder)
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 480.dp)
+                    .padding(20.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_lion_shield_logo),
-                    contentDescription = "Escudo Scalping Mochila",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(84.dp)
-                )
-
-                Text(
-                    text = "Actualización obligatoria disponible",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = TextPrimary,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = "Tu versión actual es v${status.currentVersionName} y ya existe la nueva versión ${status.latestTag ?: "reciente"}. Para continuar usando Scalping Mochila debes actualizar primero.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-
-                if (isDownloading) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        LinearProgressIndicator(
-                            progress = { (downloadProgressPct ?: 0).coerceIn(0, 100) / 100f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = EmeraldPrimary,
-                            trackColor = SoftIceElevated
-                        )
-                        Text(
-                            text = "Descargando actualización: ${downloadProgressPct ?: 0}%",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = EmeraldPrimary,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                if (!actionMessage.isNullOrBlank()) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = SoftIceElevated,
-                        border = BorderStroke(1.dp, SubtleSlateBorder)
-                    ) {
-                        Text(
-                            text = actionMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary,
-                            modifier = Modifier.padding(12.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = onInstallNow,
-                    enabled = !isDownloading && status.apkDownloadUrl != null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("btn_mandatory_update_install"),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CeruleanPrimary,
-                        contentColor = Color.White
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_mochila_emblem),
+                        contentDescription = "Emblema MOCHILA",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(72.dp)
                     )
-                ) {
+
+                    Text(
+                        text = "Actualización obligatoria disponible",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = "Tu versión actual es v${status.currentVersionName} y ya existe la nueva versión ${status.latestTag ?: "reciente"}. Para continuar usando MOCHILA debes actualizar primero conservando tu cuenta e historial.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+
                     if (isDownloading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = Color.White,
-                            strokeWidth = 2.5.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text("Descargando APK...", fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Descargar e instalar ahora", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onRecheck,
-                    enabled = !isDownloading && !isRechecking,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("btn_mandatory_update_recheck"),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, SubtleSlateBorder)
-                ) {
-                    if (isRechecking) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CeruleanPrimary)
-                        Spacer(Modifier.width(8.dp))
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text("Comprobar de nuevo", color = TextPrimary)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(status.releasePageUrl)))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { (downloadProgressPct ?: 0).coerceIn(0, 100) / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = EmeraldPrimary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                            Text(
+                                text = "Descargando actualización: ${downloadProgressPct ?: 0}%",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = EmeraldPrimary,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
+                            )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, SubtleSlateBorder)
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Abrir página de descargas", color = TextSecondary)
+                    }
+
+                    if (!actionMessage.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = actionMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onInstallNow,
+                        enabled = !isDownloading && status.apkDownloadUrl != null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("btn_mandatory_update_install"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        if (isDownloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.5.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("Descargando APK...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Descargar e instalar ahora", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onRecheck,
+                        enabled = !isDownloading && !isRechecking,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_mandatory_update_recheck"),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        if (isRechecking) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("Comprobar de nuevo", color = MaterialTheme.colorScheme.onSurface)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(status.releasePageUrl)))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Abrir página de descargas", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

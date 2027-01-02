@@ -124,11 +124,23 @@ jobs:
       - name: Dar permiso de ejecución a gradlew
         run: chmod +x ./gradlew
 
+      - name: Calcular versión sincronizada (APK = Release Tag)
+        id: ver
+        run: |
+          RUN_NUM="${GITHUB_RUN_NUMBER:-41}"
+          if [ "$RUN_NUM" -lt 41 ]; then
+            RESOLVED=41
+          else
+            RESOLVED="$RUN_NUM"
+          fi
+          echo "version=$RESOLVED" >> "$GITHUB_OUTPUT"
+          echo "Versión sincronizada: v1.0.$RESOLVED (versionCode=$RESOLVED)"
+
       - name: Compilar APK Debug
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Ejecutar pruebas unitarias JVM y verificación v2
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ParityFixturesTest" --tests "com.example.PillarEnginesTest" --tests "com.example.MochilaV2InstructivoTest" --no-daemon
+      - name: Ejecutar pruebas unitarias JVM, Compose UI y verificación v2
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ParityFixturesTest" --tests "com.example.PillarEnginesTest" --tests "com.example.MochilaV2InstructivoTest" --tests "com.example.MochilaUiVerificationTest" --no-daemon
 
       - name: Subir APK descargable (Actions Artifacts)
         uses: actions/upload-artifact@v4
@@ -142,8 +154,8 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: MOCHILA v1.0.${{ github.run_number }}
-          body: "APK Debug compilada automáticamente. Instala encima para conservar cuenta, historial SQLite y preferencias."
+          tag_name: v1.0.${{ steps.ver.outputs.version }}
+          name: MOCHILA v1.0.${{ steps.ver.outputs.version }}
+          body: "APK Debug MOCHILA v1.0.${{ steps.ver.outputs.version }} (versionCode=${{ steps.ver.outputs.version }}). Instala encima para conservar cuenta, historial SQLite y preferencias."
           make_latest: "true"
           files: app/build/outputs/apk/debug/app-debug.apk

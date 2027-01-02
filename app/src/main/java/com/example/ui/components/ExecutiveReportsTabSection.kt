@@ -61,8 +61,7 @@ import com.example.ui.ExecutiveFinanceAnalytics
 import com.example.ui.ExecutiveReportPdfExporter
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
-import com.example.ui.theme.CommandGoldAccent
-import com.example.ui.theme.CommandNavyDark
+import com.example.ui.theme.LocalMochilaTokens
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -181,11 +180,12 @@ fun ExecutiveReportsTabSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. EXECUTIVE HEADER & DOWNLOADABLE PDF + ATTACH BROKER REPORT CONTROLS
+        val tokens = LocalMochilaTokens.current
         Surface(
             modifier = Modifier.fillMaxWidth().testTag("card_executive_reports_header"),
-            color = CommandNavyDark,
+            color = tokens.heroBannerBg,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.65f))
+            border = BorderStroke(1.2.dp, tokens.headerDivider)
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -194,12 +194,12 @@ fun ExecutiveReportsTabSection(
                 Text(
                     text = "INFORME GERENCIAL · REAL VS SIMULACIÓN",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                    color = CommandGoldAccent
+                    color = MaterialTheme.colorScheme.tertiaryContainer
                 )
                 Text(
                     text = "Evalúa rentabilidad neta, activos más asertivos, mayores pérdidas, descarga tu PDF gerencial o adjunta un informe de $brokerName (PDF o foto) para análisis con IA.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.88f)
+                    color = tokens.heroBannerContent.copy(alpha = 0.88f)
                 )
                 Button(
                     onClick = {
@@ -263,12 +263,12 @@ fun ExecutiveReportsTabSection(
 
                 if (analyzingReport) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = CommandGoldAccent, strokeWidth = 2.dp)
-                        Text("Procesando informe con Gemini AI...", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = MaterialTheme.colorScheme.tertiaryContainer, strokeWidth = 2.dp)
+                        Text("Procesando informe con Gemini AI...", style = MaterialTheme.typography.labelMedium, color = tokens.heroBannerContent)
                     }
                 }
                 aiStatusNote?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = CommandGoldAccent)
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiaryContainer)
                 }
                 if (pendingExtractedTrades.isNotEmpty()) {
                     Button(

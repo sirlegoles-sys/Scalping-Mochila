@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,14 +12,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,30 +37,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.SignalDirection
+import com.example.domain.HorizonForwardProjection
 import com.example.domain.InstrumentCatalog
 import com.example.domain.LongTermResearchEngine
+import com.example.domain.ScientificProjectionEngine
 import com.example.domain.StrategyFamily
 import com.example.domain.StrategyFamilyTaxonomy
-import com.example.domain.TrendBias
 import com.example.ui.ScalpingUiState
 import com.example.ui.components.GlobalMarketSearchPanel
 import com.example.ui.components.IntradayTrendBoardCard
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
+import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.CyanContainer
 import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
+import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalMochilaTokens
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 
 private data class FamilyTrendRankingItem(
     val symbol: String,
@@ -64,18 +80,21 @@ private data class FamilyTrendRankingItem(
     val semaphoreLabel: String,
     val isBullish: Boolean?,
     val horizonLabel: String,
+    val forwardHeadline: String,
     val reason: String,
     val evidence: String,
-    val scoreOrder: Double
+    val scoreOrder: Double,
+    val projection: HorizonForwardProjection? = null
 )
 
 /**
- * Tendencias por 4 Familias Estratégicas (Instructivo v2, páginas 12–13):
+ * Tendencias y Proyecciones por 4 Familias Estratégicas (Instructivo v2, páginas 11–13):
  * - 4 pestañas fijas: Scalping/Intradía | Swing 2–3d | Semanas/Meses | Laboratorio
+ * - Proyección futura real via [ScientificProjectionEngine.projectHorizon] (central, P20–P80, invalidez, prob. calibrada)
+ *   en lugar de ordenar simplemente retornos históricos pasados.
  * - Subfiltros subordinados: Rápidas 30m vs Intradía ≤4h (Tab 1); Semana / Mes / Horizonte propio (Tab 3)
  * - Ranking hasta Top 10 evaluables por familia (sin rellenar con candidatos no evaluables)
- * - Aviso explícito: "La tendencia es informativa, no señal automática"
- * - Buscador global integrado (consulta sin emitir alertas) + tablero M15/H1 completo conservado
+ * - Contraste verificado en Bosque, Marfil, Salvia y Lavanda via [LocalMochilaTokens].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,6 +104,7 @@ fun TendenciasScreen(
     onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalMochilaTokens.current
     var selectedFamily by remember { mutableStateOf(StrategyFamily.SCALPING_INTRADAY) }
     var intradaySubFilter by remember { mutableIntStateOf(0) } // 0=Todas, 1=Rápidas 30m, 2=Intradía ≤4h
     var longSwingSubFilter by remember { mutableIntStateOf(0) } // 0=Semana, 1=Mes, 2=Horizonte propio
@@ -96,89 +116,63 @@ fun TendenciasScreen(
         )
     }
 
-    // Build honest evaluable Top 10 ranking per selected family (NEVER padded with non-evaluable candidates!)
+    // Build honest forward-looking Top 10 ranking per family (NEVER padded with non-evaluable candidates!)
     val top10Evaluable = remember(
         selectedFamily, intradaySubFilter, longSwingSubFilter,
-        state.trendSnapshots, state.monthlyDailyBarsCache, labFindings
+        state.liveM5BySymbol, state.monthlyDailyBarsCache, labFindings
     ) {
         when (selectedFamily) {
             StrategyFamily.SCALPING_INTRADAY -> {
-                val horizonTxt = when (intradaySubFilter) {
-                    1 -> "Rápida 30 min"
-                    2 -> "Intradía ≤4h"
-                    else -> "Scalping 30m / Intradía ≤4h"
+                val (stepsAhead, horizonTxt) = when (intradaySubFilter) {
+                    1 -> 6 to "Proyección +30m (Rápida)"
+                    2 -> 48 to "Proyección ≤4h (Intradía)"
+                    else -> 12 to "Proyección +1h (Scalping/Intradía)"
                 }
-                state.trendSnapshots
-                    .filter { (it.livePrice ?: 0.0) > 0.0 && it.openAnchorPrice > 0.0 }
-                    .filter { snap ->
-                        when (intradaySubFilter) {
-                            1 -> abs(snap.openReturnPct) >= 0.15
-                            2 -> abs(snap.openReturnPct) >= 0.30
-                            else -> true
-                        }
-                    }
-                    .sortedByDescending { abs(it.openReturnPct) }
-                    .take(10)
-                    .map { snap ->
-                        val (semLabel, bull) = when (snap.overallBias) {
-                            TrendBias.ALCISTA -> "Alza" to true
-                            TrendBias.BAJISTA -> "Baja" to false
-                            else -> "Lateral / neutro" to null
-                        }
-                        val priceDisplay = snap.livePrice ?: snap.openAnchorPrice
-                        FamilyTrendRankingItem(
-                            symbol = snap.symbol,
-                            displayName = InstrumentCatalog.shortFullName(snap.symbol),
-                            semaphoreLabel = semLabel,
-                            isBullish = bull,
+                state.liveM5BySymbol.entries
+                    .mapNotNull { (sym, bars) ->
+                        val proj = ScientificProjectionEngine.projectHorizon(
+                            symbol = sym,
+                            bars = bars,
+                            stepsAhead = stepsAhead,
                             horizonLabel = horizonTxt,
-                            reason = snap.summary.ifBlank { "Lectura intradía desde apertura." },
-                            evidence = "Apertura ${String.format(Locale.US, "%+.2f%%", snap.openReturnPct)} · Precio ${String.format(Locale.US, "%.4f", priceDisplay)}",
-                            scoreOrder = abs(snap.openReturnPct)
-                        )
+                            isDailyBars = false
+                        ) ?: return@mapNotNull null
+                        projectionToRankingItem(proj)
                     }
+                    .sortedByDescending { it.scoreOrder }
+                    .take(10)
             }
             StrategyFamily.SWING_CORTO -> {
                 state.monthlyDailyBarsCache.entries
                     .mapNotNull { (sym, dailyBars) ->
-                        val closed = dailyBars.filter { it.isClosed }.takeLast(3)
-                        if (closed.size < 2 || closed.first().open <= 0.0) return@mapNotNull null
-                        val pct3d = 100.0 * ((closed.last().close / closed.first().open) - 1.0)
-                        FamilyTrendRankingItem(
+                        val proj = ScientificProjectionEngine.projectHorizon(
                             symbol = sym,
-                            displayName = InstrumentCatalog.shortFullName(sym),
-                            semaphoreLabel = if (pct3d >= 0.5) "Impulso alza 2–3d" else if (pct3d <= -0.5) "Impulso baja 2–3d" else "Rango 2–3d",
-                            isBullish = if (pct3d >= 0.5) true else if (pct3d <= -0.5) false else null,
-                            horizonLabel = "Swing corto · 2–3 días",
-                            reason = "Desplazamiento acumulado de ${closed.size} sesiones diarias cerradas.",
-                            evidence = "Variación ${closed.size}d: ${String.format(Locale.US, "%+.2f%%", pct3d)} · Último cierre ${String.format(Locale.US, "%.4f", closed.last().close)}",
-                            scoreOrder = abs(pct3d)
-                        )
+                            bars = dailyBars,
+                            stepsAhead = 3,
+                            horizonLabel = "Proyección 2–3 días",
+                            isDailyBars = true
+                        ) ?: return@mapNotNull null
+                        projectionToRankingItem(proj)
                     }
                     .sortedByDescending { it.scoreOrder }
                     .take(10)
             }
             StrategyFamily.SWING_LARGO -> {
-                val (barsNeeded, hLabel) = when (longSwingSubFilter) {
-                    0 -> 5 to "Swing · Semana (5 sesiones)"
-                    1 -> 20 to "Swing · Mes (~20 sesiones)"
-                    else -> 12 to "Swing · Horizonte propio"
+                val (stepsAhead, hLabel) = when (longSwingSubFilter) {
+                    0 -> 5 to "Proyección 1 semana (5 sesiones)"
+                    1 -> 20 to "Proyección 1 mes (~20 sesiones)"
+                    else -> 12 to "Proyección horizonte propio (12 sesiones)"
                 }
                 state.monthlyDailyBarsCache.entries
                     .mapNotNull { (sym, dailyBars) ->
-                        val closed = dailyBars.filter { it.isClosed }.takeLast(barsNeeded)
-                        if (closed.size < 3 || closed.first().open <= 0.0) return@mapNotNull null
-                        val pct = 100.0 * ((closed.last().close / closed.first().open) - 1.0)
-                        FamilyTrendRankingItem(
+                        val proj = ScientificProjectionEngine.projectHorizon(
                             symbol = sym,
-                            displayName = InstrumentCatalog.shortFullName(sym),
-                            semaphoreLabel = if (pct >= 1.5) "Tendencia alcista" else if (pct <= -1.5) "Tendencia bajista" else "Consolidación",
-                            isBullish = if (pct >= 1.5) true else if (pct <= -1.5) false else null,
+                            bars = dailyBars,
+                            stepsAhead = stepsAhead,
                             horizonLabel = hLabel,
-                            reason = "Tendencia estructural sobre ${closed.size} velas D1 verificadas.",
-                            evidence = "Acumulado ${closed.size}d: ${String.format(Locale.US, "%+.2f%%", pct)}",
-                            scoreOrder = abs(pct)
-                        )
+                            isDailyBars = true
+                        ) ?: return@mapNotNull null
+                        projectionToRankingItem(proj)
                     }
                     .sortedByDescending { it.scoreOrder }
                     .take(10)
@@ -193,14 +187,29 @@ fun TendenciasScreen(
                             semaphoreLabel = "Lab · ${finding.phenomenon.badge}",
                             isBullish = null,
                             horizonLabel = "Laboratorio / Observador (sin aviso verde)",
+                            forwardHeadline = "Hipótesis en observación · refutable con nuevas velas",
                             reason = finding.headlineSpanish,
                             evidence = "${finding.explanationSpanish} (RSI ${String.format(Locale.US, "%.0f", finding.rsi14)} · Z ${String.format(Locale.US, "%.1f", finding.zScore)}σ)",
-                            scoreOrder = finding.priorityScore
+                            scoreOrder = finding.priorityScore,
+                            projection = null
                         )
                     }
             }
         }
     }
+
+    val chipColors = FilterChipDefaults.filterChipColors(
+        containerColor = tokens.chipContainer,
+        labelColor = tokens.chipContent,
+        selectedContainerColor = tokens.chipSelectedContainer,
+        selectedLabelColor = tokens.chipSelectedContent
+    )
+    val chipBorder = FilterChipDefaults.filterChipBorder(
+        enabled = true,
+        selected = false,
+        borderColor = tokens.chipContent.copy(alpha = 0.28f),
+        selectedBorderColor = tokens.chipSelectedContainer
+    )
 
     LazyColumn(
         modifier = modifier
@@ -214,18 +223,26 @@ fun TendenciasScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("tendencias_back_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Volver",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
                 }
                 Column {
                     Text(
-                        text = "Tendencias por Horizonte",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                        text = "Tendencias y Proyecciones",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "La tendencia es informativa, no señal automática.",
+                        text = "Proyección estadística informativa · no señal automática.",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.primary
+                        color = tokens.onCanvasAccent
                     )
                 }
             }
@@ -243,8 +260,17 @@ fun TendenciasScreen(
                     FilterChip(
                         selected = selectedFamily == fam,
                         onClick = { selectedFamily = fam },
-                        label = { Text(fam.shortTitle, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.testTag("tendencias_family_tab_${fam.name.lowercase()}")
+                        label = {
+                            Text(
+                                text = fam.shortTitle,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        },
+                        colors = chipColors,
+                        border = chipBorder,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("tendencias_family_tab_${fam.name.lowercase()}")
                     )
                 }
             }
@@ -253,34 +279,52 @@ fun TendenciasScreen(
         // Subordinate sub-filters inside Family 1 & Family 3
         if (selectedFamily == StrategyFamily.SCALPING_INTRADAY) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Todas", "Rápidas 30m", "Intradía ≤4h").forEachIndexed { idx, lbl ->
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Todas (+1h)", "Rápidas 30m", "Intradía ≤4h").forEachIndexed { idx, lbl ->
                         FilterChip(
                             selected = intradaySubFilter == idx,
                             onClick = { intradaySubFilter = idx },
-                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                            colors = chipColors,
+                            border = chipBorder,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tendencias_sub_intraday_$idx")
                         )
                     }
                 }
             }
         } else if (selectedFamily == StrategyFamily.SWING_LARGO) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Semana", "Mes", "Horizonte propio").forEachIndexed { idx, lbl ->
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Semana (5d)", "Mes (20d)", "Horizonte propio").forEachIndexed { idx, lbl ->
                         FilterChip(
                             selected = longSwingSubFilter == idx,
                             onClick = { longSwingSubFilter = idx },
-                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                            colors = chipColors,
+                            border = chipBorder,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tendencias_sub_long_$idx")
                         )
                     }
                 }
             }
         }
 
-        // Top 10 Evaluable Ranking Card for Active Family
+        // Top 10 Forward-Projected Evaluable Ranking Card for Active Family
         item {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tendencias_ranking_card"),
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -290,14 +334,15 @@ fun TendenciasScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "${selectedFamily.fullTitle} · Ranking evaluable (${top10Evaluable.size}/10)",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                        text = "${selectedFamily.fullTitle} · Proyecciones evaluables (${top10Evaluable.size}/10)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (selectedFamily == StrategyFamily.LABORATORIO) {
                             "Laboratorio: seguimiento de hipótesis (3+3+3, burbuja/pánico, anomalías). No emite aviso verde ni cuenta como trading confirmado."
                         } else {
-                            "${selectedFamily.horizonSummary} · Solo muestra candidatos con datos evaluables (sin rellenar huecos)."
+                            "${selectedFamily.horizonSummary} · Ordenado por escenario proyectado futuro (deriva μ, pendiente EMA, equilibrio VWAP y freno RSI), no por retorno pasado."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -305,7 +350,7 @@ fun TendenciasScreen(
 
                     if (top10Evaluable.isEmpty()) {
                         Text(
-                            text = "Sin candidatos evaluables aún para ${selectedFamily.shortTitle}. No se rellena el ranking con datos incompletos.",
+                            text = "Sin candidatos evaluables con suficientes velas cerradas para proyectar ${selectedFamily.shortTitle}. No se rellena el ranking con datos incompletos.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -319,9 +364,10 @@ fun TendenciasScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
+                                    .heightIn(min = 68.dp)
                                     .clickable { onOpenAsset(row.symbol) }
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 6.dp)
+                                    .testTag("tendencias_row_${row.symbol}"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -333,7 +379,10 @@ fun TendenciasScreen(
                                     ),
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -341,12 +390,23 @@ fun TendenciasScreen(
                                         Text(
                                             text = row.displayName,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
                                         SemanticPill(row.semaphoreLabel, pillBg, pillFg)
                                     }
+                                    Text(
+                                        text = row.forwardHeadline,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         text = "${row.horizonLabel} · ${row.evidence}",
                                         style = MaterialTheme.typography.labelSmall,
@@ -360,6 +420,14 @@ fun TendenciasScreen(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (row.projection != null) {
+                                    MiniForwardConeChart(
+                                        projection = row.projection,
+                                        modifier = Modifier
+                                            .width(74.dp)
+                                            .height(48.dp)
                                     )
                                 }
                             }
@@ -405,4 +473,127 @@ fun TendenciasScreen(
             )
         }
     }
+}
+
+private fun projectionToRankingItem(proj: HorizonForwardProjection): FamilyTrendRankingItem {
+    val dominantProb = max(proj.bullishProbPct, proj.bearishProbPct)
+    val (semLabel, bull) = when (proj.expectedDirection) {
+        SignalDirection.LONG -> "Alza ${proj.bullishProbPct}%" to true
+        SignalDirection.SHORT -> "Baja ${proj.bearishProbPct}%" to false
+        SignalDirection.NEUTRAL -> "Neutro ${proj.bullishProbPct}/${proj.bearishProbPct}%" to null
+    }
+    val probNote = if (proj.isSampleCalibrated) "n=${proj.sampleSize}" else "n=${proj.sampleSize} (sin calibrar)"
+    val forwardHeadline = "Central ${formatCompactPrice(proj.centralPrice)} (${String.format(Locale.US, "%+.2f%%", proj.centralDeltaPct)}) · $probNote"
+    val evidence = "P20–P80 [${formatCompactPrice(proj.bearishP20Price)}–${formatCompactPrice(proj.bullishP80Price)}] · Invalidez ${formatCompactPrice(proj.invalidationPrice)}"
+    // Rank by forward directional signal-to-noise (projected Δ% weighted by calibrated directional edge)
+    val calibrationWeight = if (proj.isSampleCalibrated) 1.0 else 0.7
+    val directionalEdge = (dominantProb - 50).coerceAtLeast(1) / 32.0
+    val score = abs(proj.centralDeltaPct) * (0.45 + directionalEdge) * calibrationWeight
+    return FamilyTrendRankingItem(
+        symbol = proj.symbol,
+        displayName = InstrumentCatalog.shortFullName(proj.symbol),
+        semaphoreLabel = semLabel,
+        isBullish = bull,
+        horizonLabel = proj.horizonLabel,
+        forwardHeadline = forwardHeadline,
+        reason = proj.rationaleEs,
+        evidence = evidence,
+        scoreOrder = score,
+        projection = proj
+    )
+}
+
+/**
+ * Compact observed-tail + projected-cone mini chart:
+ * - Solid left curve: observed recent closes
+ * - Dashed right curve + shaded P20–P80 fan: forward statistical projection
+ */
+@Composable
+private fun MiniForwardConeChart(
+    projection: HorizonForwardProjection,
+    modifier: Modifier = Modifier
+) {
+    val obsColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val projColor = when (projection.expectedDirection) {
+        SignalDirection.LONG -> EmeraldPrimary
+        SignalDirection.SHORT -> CrimsonBlocked
+        SignalDirection.NEUTRAL -> AmberOnContainer
+    }
+    Canvas(modifier = modifier) {
+        val obs = projection.observedTailPrices
+        val fwd = projection.forwardCurvePoints
+        val upper = projection.upperBandPoints
+        val lower = projection.lowerBandPoints
+        if (obs.size < 2 || fwd.size < 2) return@Canvas
+
+        val allValues = obs + fwd + upper + lower
+        val minVal = allValues.minOrNull() ?: return@Canvas
+        val maxVal = allValues.maxOrNull() ?: return@Canvas
+        val span = (maxVal - minVal).takeIf { it > 1e-9 } ?: 1.0
+
+        val splitX = size.width * 0.50f
+        fun mapY(v: Double): Float {
+            val norm = ((v - minVal) / span).toFloat().coerceIn(0f, 1f)
+            return size.height * (0.90f - 0.80f * norm)
+        }
+
+        // 1. Observed solid line (left half)
+        val obsPath = Path()
+        obs.forEachIndexed { idx, v ->
+            val x = (idx.toFloat() / (obs.lastIndex).coerceAtLeast(1)) * splitX
+            val y = mapY(v)
+            if (idx == 0) obsPath.moveTo(x, y) else obsPath.lineTo(x, y)
+        }
+        drawPath(
+            path = obsPath,
+            color = obsColor.copy(alpha = 0.72f),
+            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // 2. Shaded P20–P80 forward cone (right half)
+        val conePath = Path()
+        val fwdSteps = fwd.lastIndex.coerceAtLeast(1)
+        upper.forEachIndexed { idx, v ->
+            val x = splitX + (idx.toFloat() / fwdSteps) * (size.width - splitX)
+            val y = mapY(v)
+            if (idx == 0) conePath.moveTo(x, y) else conePath.lineTo(x, y)
+        }
+        for (idx in lower.lastIndex downTo 0) {
+            val x = splitX + (idx.toFloat() / fwdSteps) * (size.width - splitX)
+            val y = mapY(lower[idx])
+            conePath.lineTo(x, y)
+        }
+        conePath.close()
+        drawPath(path = conePath, color = projColor.copy(alpha = 0.18f))
+
+        // 3. Dashed central projection line
+        val fwdPath = Path()
+        fwd.forEachIndexed { idx, v ->
+            val x = splitX + (idx.toFloat() / fwdSteps) * (size.width - splitX)
+            val y = mapY(v)
+            if (idx == 0) fwdPath.moveTo(x, y) else fwdPath.lineTo(x, y)
+        }
+        drawPath(
+            path = fwdPath,
+            color = projColor,
+            style = Stroke(
+                width = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
+            )
+        )
+
+        // Anchor dot separating observed vs projected
+        drawCircle(
+            color = projColor,
+            radius = 2.6.dp.toPx(),
+            center = Offset(splitX, mapY(projection.anchorPrice))
+        )
+    }
+}
+
+private fun formatCompactPrice(p: Double): String = when {
+    p >= 1000.0 -> String.format(Locale.US, "%.2f", p)
+    p >= 10.0 -> String.format(Locale.US, "%.3f", p)
+    else -> String.format(Locale.US, "%.5f", p)
 }

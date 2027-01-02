@@ -102,7 +102,6 @@ import com.example.ui.auth.signInExistingEmailAccount
 import com.example.ui.components.MochilaBrandLockup
 import com.example.ui.components.MochilaF1F2Backdrop
 import com.example.ui.components.MochilaLionSecondarySeal
-import com.example.ui.theme.CommandGoldAccent
 import com.example.ui.theme.LocalMochilaTokens
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -654,9 +653,9 @@ fun WelcomeAuthScreen(
                     .fillMaxWidth()
                     .testTag("auth_plan_selector_card"),
                 shape = RoundedCornerShape(20.dp),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 2.dp,
-                border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.55f))
+                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f))
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -1261,10 +1260,10 @@ fun WelcomeAuthScreen(
                     OutlinedButton(
                         onClick = {
                             val cleanEmail = emailInput.trim()
-                            val receiptSubject = Uri.encode("Confirmación de registro y condiciones · Scalping Mochila")
+                            val receiptSubject = Uri.encode("Confirmación de registro y condiciones · MOCHILA")
                             val receiptBody = Uri.encode(
                                 "Hola ${displayName.trim().ifBlank { "Trader" }},\n\n" +
-                                    "Confirmo que me registré en Scalping Mochila con el correo $cleanEmail " +
+                                    "Confirmo que me registré en MOCHILA con el correo $cleanEmail " +
                                     "y acepto que la aplicación es una guía educativa y de análisis técnico bajo mi exclusiva responsabilidad."
                             )
                             val mailIntent = Intent(Intent.ACTION_SENDTO).apply {

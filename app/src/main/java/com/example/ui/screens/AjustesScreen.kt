@@ -1377,7 +1377,7 @@ fun AjustesScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Scalping Mochila · v${com.example.BuildConfig.VERSION_NAME}",
+                                text = "MOCHILA · v${com.example.BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                             Text(

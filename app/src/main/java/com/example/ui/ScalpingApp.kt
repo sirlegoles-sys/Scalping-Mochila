@@ -429,6 +429,7 @@ private fun AuthenticatedScalpingShell(
             val showGlobalHeader = state.currentScreen in setOf(
                 AppScreen.INICIO,
                 AppScreen.AVISOS,
+                AppScreen.TENDENCIAS,
                 AppScreen.VOLATILIDAD,
                 AppScreen.INVERSION,
                 AppScreen.MAS
@@ -836,6 +837,7 @@ private fun AuthenticatedScalpingShell(
                                 state = state,
                                 onBack = { viewModel.navigateBack() },
                                 onOpenAsset = viewModel::openAssetSheet,
+                                onOpenFourFamilyTrends = { viewModel.navigateTo(AppScreen.TENDENCIAS) },
                                 onRefreshNews = viewModel::refreshMacroNewsNow,
                                 highlightedNewsTitle = highlightedNewsTitle,
                                 onHighlightedNewsConsumed = { highlightedNewsTitle = null },
@@ -929,8 +931,8 @@ private fun GlobalShieldHeaderBar(
                 MochilaBrandLockup(
                     wordmarkTint = tokens.headerContent,
                     descriptorColor = tokens.headerSubtle,
-                    emblemSize = 32.dp,
-                    wordmarkHeight = 16.dp,
+                    emblemSize = 35.dp,
+                    wordmarkHeight = 18.dp,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
                 )
 
@@ -938,7 +940,7 @@ private fun GlobalShieldHeaderBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    MochilaLionSecondarySeal(size = 30.dp)
+                    MochilaLionSecondarySeal(size = 32.dp)
 
                     IconButton(
                         onClick = onOpenAlerts,

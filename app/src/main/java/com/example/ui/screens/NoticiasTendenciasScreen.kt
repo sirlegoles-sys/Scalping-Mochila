@@ -73,10 +73,7 @@ import com.example.ui.ScalpingUiState
 import com.example.ui.components.SemanticPill
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
-import com.example.ui.theme.CommandGoldAccent
-import com.example.ui.theme.CommandNavyBorder
-import com.example.ui.theme.CommandNavyDark
-import com.example.ui.theme.CommandNavySurface
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -85,6 +82,7 @@ import com.example.ui.theme.CyanOnContainer
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.LocalMochilaTokens
 import java.util.Locale
 import kotlin.math.abs
 
@@ -117,10 +115,12 @@ fun NoticiasTendenciasScreen(
     onBack: () -> Unit,
     onOpenAsset: (String) -> Unit,
     onRefreshNews: () -> Unit,
+    onOpenFourFamilyTrends: () -> Unit = {},
     highlightedNewsTitle: String? = null,
     onHighlightedNewsConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalMochilaTokens.current
     val context = LocalContext.current
     var selectedFilter by remember { mutableStateOf(NewsMarketFilter.TODOS) }
     var viewTab by remember { mutableStateOf(0) } // 0 = Noticias (Resumen 30m + Cronológico), 1 = Activos con Tendencia
@@ -165,7 +165,7 @@ fun NoticiasTendenciasScreen(
             selectedNewsForDetail = matched ?: DedicatedInstrumentNewsItem(
                 id = "notified_${target.hashCode()}",
                 title = target,
-                source = "Alerta en vivo Scalping Mochila",
+                source = "Alerta en vivo MOCHILA",
                 publishedCot = state.macroSnapshot?.checkedAtUtc?.let { SessionCalendar.formatCotFromUtcIso(it) } ?: "Reciente (COT)",
                 marketGroup = "Macro Global",
                 impactedSymbol = null,
@@ -241,13 +241,13 @@ fun NoticiasTendenciasScreen(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Bold Command Header
+        // Theme-coherent MOCHILA Noticias Header
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = CommandNavyDark,
+                color = tokens.heroBannerBg,
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.45f))
+                border = BorderStroke(1.dp, tokens.headerDivider)
             ) {
                 Row(
                     modifier = Modifier
@@ -263,25 +263,25 @@ fun NoticiasTendenciasScreen(
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Volver",
-                            tint = Color.White
+                            tint = tokens.heroBannerContent
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (viewTab == 0) "Noticias Globales en Vivo" else "Activos con Tendencia Hoy",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                            color = Color.White,
+                            color = tokens.heroBannerContent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (viewTab == 0) {
-                                "Barrido 30s · Corte cada 30 min (COT)"
+                                "Barrido 30s · Corte real cada 30 min (COT)"
                             } else {
-                                "Dirección clara por precio y noticias"
+                                "Dirección por precio, noticias y proyecciones"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = CommandGoldAccent,
+                            color = tokens.heroBannerContent.copy(alpha = 0.80f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -295,13 +295,13 @@ fun NoticiasTendenciasScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
                                 strokeWidth = 2.dp,
-                                color = CommandGoldAccent
+                                color = tokens.heroBannerContent
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Actualizar noticias en vivo",
-                                tint = CommandGoldAccent
+                                tint = tokens.heroBannerContent
                             )
                         }
                     }
@@ -390,9 +390,9 @@ fun NoticiasTendenciasScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("weekly_outlook_card"),
-                        color = CommandNavySurface,
+                        color = tokens.heroBannerBg,
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, CommandNavyBorder)
+                        border = BorderStroke(1.dp, tokens.headerDivider)
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -406,19 +406,19 @@ fun NoticiasTendenciasScreen(
                                 Text(
                                     text = "RESUMEN GLOBAL CADA 30 MIN",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                    color = CommandGoldAccent
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
                                 )
                                 SemanticPill(text = report.overallBias.label, containerColor = bg, contentColor = fg)
                             }
                             Text(
                                 text = "Escaneando fuentes globales (Bloomberg, Forbes, Reuters, Europa, Asia, EE.UU. y LatAm) cada 30 segundos. Pulsa actualizar arriba si deseas forzar un corte inmediato.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.88f)
+                                color = tokens.heroBannerContent.copy(alpha = 0.88f)
                             )
                             Text(
                                 text = "${countryProfile.flag} ${countryProfile.nameEs} · Corte: $lastUpdatedCot",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.75f)
+                                color = tokens.heroBannerContent.copy(alpha = 0.75f)
                             )
                         }
                     }
@@ -489,9 +489,9 @@ fun NoticiasTendenciasScreen(
                 val bearCount = trendingAssets.count { it.expectedBias == NewsImpactBias.BAJA || it.openChangePct < 0.0 }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = CommandNavySurface,
+                    color = tokens.heroBannerBg,
                     shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, tokens.headerDivider)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -500,12 +500,12 @@ fun NoticiasTendenciasScreen(
                         Text(
                             text = "ACTIVOS CON TENDENCIA GENERAL DEL DÍA",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                            color = CommandGoldAccent
+                            color = MaterialTheme.colorScheme.tertiaryContainer
                         )
                         Text(
-                            text = "A diferencia de la ventana de Volatilidad (que detecta momentos e impulsos puntuales), aquí verás únicamente los instrumentos con tendencia general definida en la jornada: aunque tengan rebotes o retrocesos temporales, su comportamiento global confirma dirección alcista o bajista. Toca cualquiera para ver su curva en vivo.",
+                            text = "La tendencia es informativa, no señal automática. Toca un activo para ver su curva en vivo o abre la vista completa por 4 familias y proyecciones futuras.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
+                            color = tokens.heroBannerContent.copy(alpha = 0.88f)
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -514,12 +514,26 @@ fun NoticiasTendenciasScreen(
                             SemanticPill(
                                 text = "Tendencia Alcista: $bullCount",
                                 containerColor = EmeraldPrimary.copy(alpha = 0.25f),
-                                contentColor = Color.White
+                                contentColor = tokens.heroBannerContent
                             )
                             SemanticPill(
                                 text = "Tendencia Bajista: $bearCount",
                                 containerColor = CrimsonBlocked.copy(alpha = 0.25f),
-                                contentColor = Color.White
+                                contentColor = tokens.heroBannerContent
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onOpenFourFamilyTrends,
+                            border = BorderStroke(1.dp, tokens.heroBannerContent.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("noticias_open_four_family_trends")
+                        ) {
+                            Text(
+                                text = "Abrir Tendencias por 4 Familias y Proyección Futura ›",
+                                color = tokens.heroBannerContent,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -583,14 +597,15 @@ private fun Global30mConclusionCard(
     tomorrowCount: Int,
     totalSaved: Int
 ) {
+    val tokens = LocalMochilaTokens.current
     val (bg, fg) = biasColors(overallBias)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("weekly_outlook_card"),
-        color = CommandNavySurface,
+        color = tokens.heroBannerBg,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, tokens.headerDivider)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -609,20 +624,20 @@ private fun Global30mConclusionCard(
                     Icon(
                         imageVector = Icons.Rounded.Public,
                         contentDescription = null,
-                        tint = CommandGoldAccent,
+                        tint = MaterialTheme.colorScheme.tertiaryContainer,
                         modifier = Modifier.size(19.dp)
                     )
                     Column {
                         Text(
                             text = "CONCLUSIÓN GLOBAL",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                            color = CommandGoldAccent,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
                             maxLines = 1
                         )
                         Text(
                             text = "${conclusion.windowLabelCot} · Corte ${conclusion.nextCutoffMinutes}m",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.82f),
+                            color = tokens.heroBannerContent.copy(alpha = 0.82f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -634,14 +649,14 @@ private fun Global30mConclusionCard(
             Text(
                 text = conclusion.executiveSummary,
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = Color.White
+                color = tokens.heroBannerContent
             )
 
             // Qué sube / Qué baja / Lateral / Pánico-Corporativo
             Surface(
-                color = CommandNavyDark.copy(alpha = 0.78f),
+                color = tokens.heroBannerContent.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CommandNavyBorder),
+                border = BorderStroke(1.dp, tokens.headerDivider),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -661,14 +676,14 @@ private fun Global30mConclusionCard(
                     Text(
                         text = "↔ Lateral / en espera: ${conclusion.neutralOutlook}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.85f)
+                        color = tokens.heroBannerContent.copy(alpha = 0.85f)
                     )
                     if (conclusion.panicOrCorporateNote.isNotBlank()) {
-                        HorizontalDivider(color = CommandNavyBorder)
+                        HorizontalDivider(color = tokens.headerDivider)
                         Text(
                             text = "⚡ Empresas / Pánico: ${conclusion.panicOrCorporateNote}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CommandGoldAccent
+                            color = MaterialTheme.colorScheme.tertiaryContainer
                         )
                     }
                 }
@@ -681,14 +696,14 @@ private fun Global30mConclusionCard(
                 conclusion.regionsCovered.take(5).forEach { reg ->
                     SemanticPill(
                         text = reg,
-                        containerColor = CommandNavyDark,
-                        contentColor = Color.White.copy(alpha = 0.9f)
+                        containerColor = tokens.heroBannerContent.copy(alpha = 0.12f),
+                        contentColor = tokens.heroBannerContent.copy(alpha = 0.92f)
                     )
                 }
                 SemanticPill(
                     text = "Hoy: $todayCount · Mañana: $tomorrowCount · Total: $totalSaved",
                     containerColor = EmeraldPrimary.copy(alpha = 0.25f),
-                    contentColor = Color.White
+                    contentColor = tokens.heroBannerContent
                 )
             }
 
@@ -699,13 +714,13 @@ private fun Global30mConclusionCard(
                 Icon(
                     imageVector = Icons.Rounded.Schedule,
                     contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.72f),
+                    tint = tokens.heroBannerContent.copy(alpha = 0.72f),
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
                     text = "$countryFlagName · Último barrido 30s: $lastUpdatedCot",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = tokens.heroBannerContent.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -729,7 +744,7 @@ private fun TimelineNewsCard(
     val accentBarColor = when (item.expectedBias) {
         NewsImpactBias.ALZA -> EmeraldPrimary
         NewsImpactBias.BAJA -> CrimsonBlocked
-        NewsImpactBias.VOLATILIDAD -> CommandGoldAccent
+        NewsImpactBias.VOLATILIDAD -> AmberWarning
         NewsImpactBias.TRANQUILO -> MaterialTheme.colorScheme.primary
     }
 
@@ -975,7 +990,8 @@ private fun NewsDetailDeepDiveDialog(
                 val verifiedArticleUrl = item.sourceLink.trim().takeIf { url ->
                     (url.startsWith("https://") || url.startsWith("http://")) &&
                         !url.contains("news.google.com/search", ignoreCase = true) &&
-                        !item.source.contains("Scalping Mochila", ignoreCase = true)
+                        !item.source.contains("Scalping Mochila", ignoreCase = true) &&
+                        !item.source.contains("MOCHILA", ignoreCase = true)
                 }
 
                 if (verifiedArticleUrl != null) {
@@ -995,7 +1011,7 @@ private fun NewsDetailDeepDiveDialog(
                         Text("Leer artículo original en ${item.source}")
                     }
                     Text(
-                        text = "Enlace directo al medio original (${item.source}). Scalping Mochila muestra únicamente síntesis informativa y no reproduce artículos completos.",
+                        text = "Enlace directo al medio original (${item.source}). MOCHILA muestra únicamente síntesis informativa y no reproduce artículos completos.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1007,7 +1023,7 @@ private fun NewsDetailDeepDiveDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Resumen informativo del día (síntesis interna generada por Scalping Mochila a partir de titulares públicos; no corresponde a un enlace único externo).",
+                            text = "Resumen informativo del día (síntesis interna generada por MOCHILA a partir de titulares públicos; no corresponde a un enlace único externo).",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(10.dp)

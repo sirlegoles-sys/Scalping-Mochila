@@ -25,9 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.CommandGoldAccent
-import com.example.ui.theme.CommandNavyDark
-import com.example.ui.theme.CommandNavySurface
+import com.example.ui.theme.LocalMochilaTokens
 
 /**
  * Clean commercial Pro feature gate shown to Plan Gratis users when accessing Pro-exclusive tools.
@@ -39,13 +37,14 @@ fun ProFeatureLockCard(
     onOpenPlanSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tokens = LocalMochilaTokens.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("pro_feature_lock_card"),
         shape = RoundedCornerShape(18.dp),
-        color = CommandNavyDark,
-        border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.7f))
+        color = tokens.heroBannerBg,
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -57,14 +56,14 @@ fun ProFeatureLockCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = CommandNavySurface,
-                    border = BorderStroke(1.dp, CommandGoldAccent),
+                    color = tokens.heroBannerContent.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary),
                     modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WorkspacePremium,
                         contentDescription = "Función exclusiva Plan Pro",
-                        tint = CommandGoldAccent,
+                        tint = MaterialTheme.colorScheme.tertiaryContainer,
                         modifier = Modifier.padding(7.dp)
                     )
                 }
@@ -72,25 +71,25 @@ fun ProFeatureLockCard(
                     Text(
                         text = "EXCLUSIVO PLAN PRO",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                        color = CommandGoldAccent
+                        color = MaterialTheme.colorScheme.tertiaryContainer
                     )
                     Text(
                         text = featureTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White
+                        color = tokens.heroBannerContent
                     )
                 }
                 Icon(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = "Bloqueado en Plan Gratis",
-                    tint = Color.White.copy(alpha = 0.75f),
+                    tint = tokens.heroBannerContent.copy(alpha = 0.75f),
                     modifier = Modifier.size(20.dp)
                 )
             }
             Text(
                 text = featureDescription,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.86f)
+                color = tokens.heroBannerContent.copy(alpha = 0.88f)
             )
             Button(
                 onClick = onOpenPlanSettings,
@@ -100,8 +99,8 @@ fun ProFeatureLockCard(
                     .testTag("btn_upgrade_to_pro"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = CommandGoldAccent,
-                    contentColor = CommandNavyDark
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             ) {
                 Text(

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +84,13 @@ fun MasScreen(
             icon = Icons.Outlined.Newspaper,
             testTag = "mas_noticias",
             onClick = { onNavigate(AppScreen.NOTICIAS) }
+        ),
+        MasTileSpec(
+            title = "Tendencias (4 familias)",
+            subtitle = "Proyecciones por horizonte",
+            icon = Icons.Outlined.TrendingUp,
+            testTag = "mas_tendencias",
+            onClick = { onNavigate(AppScreen.TENDENCIAS) }
         ),
         MasTileSpec(
             title = "Formación",

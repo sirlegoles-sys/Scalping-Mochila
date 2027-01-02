@@ -17,7 +17,7 @@ android {
     minSdk = 24
     targetSdk = 37
     val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-    val resolvedVersion = maxOf(ciRunNumber ?: 40, 40)
+    val resolvedVersion = maxOf(ciRunNumber ?: 41, 41)
     versionCode = resolvedVersion
     versionName = "1.0.$resolvedVersion"
 
