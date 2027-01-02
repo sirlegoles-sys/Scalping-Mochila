@@ -322,22 +322,22 @@ fun InvestmentPlansScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(enabled = !board.isLoading, onClick = onRefresh)
                     .testTag("btn_refresh_investment"),
-                color = CommandNavyDark,
+                color = MaterialTheme.colorScheme.primary,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.65f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (board.isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.2.dp,
-                            color = CommandGoldAccent
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Actualizar mercado",
-                            tint = CommandGoldAccent,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -345,7 +345,7 @@ fun InvestmentPlansScreen(
             }
         }
 
-        // Institutional Segmented Pillar Bar (Planes | Entradas | Informes)
+        // Theme-coherent Segmented Pillar Bar (Planes | Entradas | Informes)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -374,9 +374,9 @@ fun InvestmentPlansScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { mainHubTab = idx }
                             .testTag(tag),
-                        color = if (selected) CommandNavyDark else Color.Transparent,
+                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                         shape = RoundedCornerShape(12.dp),
-                        border = if (selected) BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.55f)) else null,
+                        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) else null,
                         shadowElevation = if (selected) 2.dp else 0.dp
                     ) {
                         Box(
@@ -388,7 +388,7 @@ fun InvestmentPlansScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                                 ),
-                                color = if (selected) CommandGoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

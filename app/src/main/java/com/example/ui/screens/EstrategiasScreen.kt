@@ -179,7 +179,7 @@ fun EstrategiasScreen(
                 )
             }
             Text(
-                text = "Estructura unificada en 4 pestañas: Rápidas (🚨 30m), Largo / Swing (16h), Seguimiento y Resultados comparativos.",
+                text = "Cuatro familias por horizonte propio: Scalping/Intradía (30m y ≤4h), Swing corto (2–3d), Semanas/Meses y Laboratorio (3+3+3, burbuja/pánico).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

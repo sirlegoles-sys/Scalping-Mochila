@@ -237,14 +237,14 @@ fun EffectivenessScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Bold Command Header
+        // Cohesive Material 3 Header (adapts cleanly to Bosque, Marfil, Salvia & Lavanda)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            color = CommandNavyDark,
+            color = MaterialTheme.colorScheme.primary,
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.45f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 modifier = Modifier
@@ -257,20 +257,20 @@ fun EffectivenessScreen(
                     onClick = onBack,
                     modifier = Modifier.testTag("btn_back_effectiveness")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Eficiencia por Estrategia",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "8 Estrategias · Rápidas (30m) vs Swing",
+                        text = "4 Familias por horizonte · Laboratorio separado",
                         style = MaterialTheme.typography.labelSmall,
-                        color = CommandGoldAccent,
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -279,7 +279,7 @@ fun EffectivenessScreen(
                     onClick = onVerifyNow,
                     modifier = Modifier.testTag("btn_refresh_effectiveness")
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Recalcular efectividad", tint = CommandGoldAccent)
+                    Icon(Icons.Filled.Refresh, contentDescription = "Recalcular efectividad", tint = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         }
@@ -291,15 +291,23 @@ fun EffectivenessScreen(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // 0. Four Strategic Families Panel (Scalping/Intradía, Swing 2-3d, Semanas/Meses, Laboratorio)
+            item {
+                com.example.ui.components.FourFamilyEffectivenessPanel(
+                    perFamily = board?.perFamily.orEmpty(),
+                    perStrategy = allStrategies
+                )
+            }
+
             // 1. Global Weighted Analysis + Automatic Conclusion Card
             item {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("effectiveness_global_conclusion_card"),
-                    color = CommandNavySurface,
+                    color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.5f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -314,11 +322,11 @@ fun EffectivenessScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = CommandGoldAccent, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 Text(
                                     text = "ANÁLISIS PONDERADO GLOBAL",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
-                                    color = CommandGoldAccent
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             SemanticPill(
@@ -332,16 +340,16 @@ fun EffectivenessScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            SemanticPill("Lanzadas: $totalLaunched", CommandNavyDark, Color.White)
-                            SemanticPill("Ganadas: $totalHits", EmeraldPrimary.copy(alpha = 0.28f), Color.White)
-                            SemanticPill("Perdidas: $totalFails", CrimsonBlocked.copy(alpha = 0.28f), Color.White)
-                            SemanticPill("En curso: $totalPending", CommandGoldAccent.copy(alpha = 0.22f), CommandGoldAccent)
+                            SemanticPill("Lanzadas: $totalLaunched", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface)
+                            SemanticPill("Ganadas: $totalHits", EmeraldContainer, EmeraldOnContainer)
+                            SemanticPill("Perdidas: $totalFails", CrimsonContainer, CrimsonOnContainer)
+                            SemanticPill("En curso: $totalPending", AmberContainer, AmberOnContainer)
                         }
 
                         Surface(
-                            color = CommandNavyDark.copy(alpha = 0.8f),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, CommandNavyBorder),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -351,12 +359,12 @@ fun EffectivenessScreen(
                                 Text(
                                     text = "Conclusión Automática de Eficiencia",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = CommandGoldAccent
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = automaticConclusion,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.92f)
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -364,7 +372,7 @@ fun EffectivenessScreen(
                         Text(
                             text = "Corte auditado: ${board?.updatedAtCot ?: "Sincronizando..."}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

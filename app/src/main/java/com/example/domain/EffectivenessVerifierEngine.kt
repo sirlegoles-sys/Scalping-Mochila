@@ -58,7 +58,11 @@ data class VerifiedSignalRecord(
     val rapid30mVerdict: Rapid30mVerdict = Rapid30mVerdict.EN_CURSO_30M,
     val long16hVerdict: Long16hVerdict = Long16hVerdict.NO_APLICA,
     val isRapidToLongFollowUp: Boolean = false,
-    val rapidPeakUtilityUsd: Double = 0.0
+    val rapidPeakUtilityUsd: Double = 0.0,
+    val strategyFamily: StrategyFamily = StrategyFamilyTaxonomy.classify(strategyName).family,
+    val strategySubtypeLabel: String = StrategyFamilyTaxonomy.classify(strategyName).subtype.label,
+    val isLaboratoryRecord: Boolean = StrategyFamilyTaxonomy.classify(strategyName).family == StrategyFamily.LABORATORIO,
+    val isLegacy16hRecord: Boolean = false
 )
 
 data class AssetEffectivenessRow(
@@ -127,7 +131,10 @@ data class StrategyEffectivenessRow(
     val longLossesCount: Int = 0,
     val shortSummary: String = "",
     val unifiedFromNote: String = "",
-    val records: List<VerifiedSignalRecord> = emptyList()
+    val records: List<VerifiedSignalRecord> = emptyList(),
+    val strategyFamily: StrategyFamily = StrategyFamilyTaxonomy.classify(strategyName).family,
+    val strategySubtypeLabel: String = StrategyFamilyTaxonomy.classify(strategyName).subtype.label,
+    val isLaboratory: Boolean = StrategyFamilyTaxonomy.classify(strategyName).family == StrategyFamily.LABORATORIO
 )
 
 data class EffectivenessSummaryBoard(
@@ -142,7 +149,8 @@ data class EffectivenessSummaryBoard(
     val perAsset: List<AssetEffectivenessRow>,
     val updatedAtCot: String,
     val perStrategy: List<StrategyEffectivenessRow> = emptyList(),
-    val recordsBySignalId: Map<String, VerifiedSignalRecord> = emptyMap()
+    val recordsBySignalId: Map<String, VerifiedSignalRecord> = emptyMap(),
+    val perFamily: List<FamilyEffectivenessBreakdown> = emptyList()
 )
 
 /**
@@ -289,17 +297,18 @@ object EffectivenessVerifierEngine {
             UnifiedStrategyCatalog.resolveCanonical(eid, rec.strategyName).id
         }
 
-        // Always emit ALL 8 canonical unified strategies (5 Rápidas + 3 Swing) so none are ever hidden
+        // Always emit ALL 8 canonical unified strategies with their exact 4-family horizon classification
         val perStrategy = UnifiedStrategyCatalog.allStrategies
             .map { spec ->
                 val list = recordsByCanonicalId[spec.id].orEmpty().sortedByDescending { it.anchorEpochMs }
+                val reg = StrategyFamilyTaxonomy.byId(spec.id) ?: StrategyFamilyTaxonomy.classify(spec.displayName)
                 val hits = list.count { it.verdict == EffectivenessVerdict.ACIERTO_5_USD }
                 val fails = list.count { it.verdict == EffectivenessVerdict.FALLO }
                 val pending = list.count {
                     it.verdict == EffectivenessVerdict.EN_CURSO || it.verdict == EffectivenessVerdict.SEGUIMIENTO_SWING_16H
                 }
                 val evalCount = hits + fails
-                val rate = if (evalCount > 0) (hits.toDouble() / evalCount * 100.0) else 0.0
+                val rate = if (evalCount > 0 && reg.countsTowardConfirmedHitRate) (hits.toDouble() / evalCount * 100.0) else 0.0
                 val avgUtil = list.map { it.netUtilityAfterSwapUsd }.average().takeIf { !it.isNaN() } ?: 0.0
                 StrategyEffectivenessRow(
                     strategyKey = spec.id,
@@ -318,7 +327,10 @@ object EffectivenessVerifierEngine {
                     longLossesCount = list.count { it.long16hVerdict == Long16hVerdict.PERDIDA_LARGO },
                     shortSummary = spec.shortSummary,
                     unifiedFromNote = spec.unifiedFromNote,
-                    records = list
+                    records = list,
+                    strategyFamily = reg.family,
+                    strategySubtypeLabel = reg.subtype.label,
+                    isLaboratory = !reg.countsTowardConfirmedHitRate
                 )
             }
             .sortedWith(
@@ -328,10 +340,39 @@ object EffectivenessVerifierEngine {
                     .thenBy { it.isLongTerm }
             )
 
-        val globalSummary = buildCategorySummary("General Total (Divisas + Acciones + Cripto)", perAsset)
-        val fxSummary = buildCategorySummary("General Divisas (FX + País)", perAsset.filter { it.basket == BasketBlock.TRAD_10 })
-        val stocksSummary = buildCategorySummary("General Acciones CFD", perAsset.filter { it.basket == BasketBlock.STOCKS_10 })
-        val cryptoSummary = buildCategorySummary("General Cripto", perAsset.filter { it.basket == BasketBlock.CRYPTO_10 })
+        // Confirmed global trading summaries strictly exclude LABORATORIO records
+        val confirmedAssetRows = perAsset.mapNotNull { row ->
+            val nonLab = row.records.filter { !it.isLaboratoryRecord }
+            if (nonLab.isEmpty()) null else row
+        }
+        val globalSummary = buildCategorySummary("General Total (Divisas + Acciones + Cripto)", confirmedAssetRows)
+        val fxSummary = buildCategorySummary("General Divisas (FX + País)", confirmedAssetRows.filter { it.basket == BasketBlock.TRAD_10 })
+        val stocksSummary = buildCategorySummary("General Acciones CFD", confirmedAssetRows.filter { it.basket == BasketBlock.STOCKS_10 })
+        val cryptoSummary = buildCategorySummary("General Cripto", confirmedAssetRows.filter { it.basket == BasketBlock.CRYPTO_10 })
+
+        val perFamily = StrategyFamily.entries.map { fam ->
+            val famRecords = records.filter { it.strategyFamily == fam }
+            val hits = famRecords.count { it.verdict == EffectivenessVerdict.ACIERTO_5_USD }
+            val misses = famRecords.count { it.verdict == EffectivenessVerdict.FALLO }
+            val pending = famRecords.count {
+                it.verdict == EffectivenessVerdict.EN_CURSO || it.verdict == EffectivenessVerdict.SEGUIMIENTO_SWING_16H
+            }
+            val notEval = famRecords.count { it.entryPrice <= 0.0 }
+            val evaluable = (hits + misses).coerceAtLeast(0)
+            val rate = if (evaluable > 0 && fam.countsTowardConfirmedTrading) (hits * 100.0 / evaluable) else 0.0
+            FamilyEffectivenessBreakdown(
+                family = fam,
+                emitted = famRecords.size,
+                evaluable = evaluable,
+                hits = hits,
+                misses = misses,
+                pending = pending,
+                notEvaluable = notEval,
+                hitRatePct = rate,
+                estimatedCostUsd = famRecords.sumOf { it.estimatedSwapUsd },
+                isLaboratory = !fam.countsTowardConfirmedTrading
+            )
+        }
 
         return EffectivenessSummaryBoard(
             global = globalSummary,
@@ -341,7 +382,8 @@ object EffectivenessVerifierEngine {
             perAsset = perAsset,
             updatedAtCot = SessionCalendar.formatCotDisplay(nowMillis),
             perStrategy = perStrategy,
-            recordsBySignalId = records.associateBy { it.signalId }
+            recordsBySignalId = records.associateBy { it.signalId },
+            perFamily = perFamily
         )
     }
 

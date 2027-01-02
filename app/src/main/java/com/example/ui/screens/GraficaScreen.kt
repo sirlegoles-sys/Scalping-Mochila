@@ -93,20 +93,30 @@ fun GraficaScreen(
     }
 
     val chartBars = remember(state.liveM5BySymbol, selectedPair) {
-        state.liveM5BySymbol[selectedPair].orEmpty().filter { it.isClosed }.takeLast(36)
+        state.liveM5BySymbol[selectedPair].orEmpty().takeLast(96)
     }
+    var showFullscreenChart by remember { mutableStateOf(false) }
     val lastPrice = chartBars.lastOrNull()?.close
         ?: state.fxReferenceRates.firstOrNull { it.symbol.equals(selectedPair, ignoreCase = true) }?.rate
     val changePct = if (chartBars.size >= 2 && chartBars.first().open > 0.0) {
         ((chartBars.last().close - chartBars.first().open) / chartBars.first().open) * 100.0
     } else 0.0
     val isUp = changePct >= 0.0
-    val bullColor = Color(0xFF1CC98A)
-    val bearColor = Color(0xFFF05252)
-    val changeColor = if (isUp) bullColor else bearColor
+    val changeColor = if (isUp) EmeraldPrimary else CrimsonBlocked
 
     val highPrice = chartBars.maxOfOrNull { it.high }
     val lowPrice = chartBars.minOfOrNull { it.low }
+
+    if (showFullscreenChart) {
+        com.example.ui.components.InteractiveMochilaChartModal(
+            symbol = selectedPair,
+            bars = chartBars,
+            annotation = null,
+            takeProfitPrice = null,
+            onOpenTradingView = { showFullscreenChart = false },
+            onDismiss = { showFullscreenChart = false }
+        )
+    }
 
     LazyColumn(
         modifier = modifier
@@ -138,12 +148,12 @@ fun GraficaScreen(
                     }
                     Column {
                         Text(
-                            text = "Gráfica en vivo",
+                            text = "Gráfica interactiva",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Ventana independiente · velas M5 reales y EMA-5",
+                            text = "Temporalidad y ejes editables · zoom, cursor y TradingView",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
                         )
@@ -169,6 +179,21 @@ fun GraficaScreen(
                     }
                 }
             }
+        }
+
+        // Universal Global Market Search (open catalog, consultation only)
+        item {
+            var chartSearch by remember { mutableStateOf("") }
+            com.example.ui.components.UniversalInstrumentSearchBox(
+                query = chartSearch,
+                onQueryChange = { chartSearch = it },
+                onSelectInstrument = { item ->
+                    selectedPair = item.symbol
+                    chartSearch = ""
+                },
+                label = "Buscar cualquier activo global (SAP.DE, Volvo, Toyota, Oro, BTC)",
+                testTagPrefix = "grafica_global_search"
+            )
         }
 
         // Pair Selector Chips
@@ -209,7 +234,7 @@ fun GraficaScreen(
             }
         }
 
-        // High-Contrast Dedicated Chart Surface (isolated dark forest-slate chart area for crisp readability)
+        // Native Interactive Chart Card
         item {
             Surface(
                 modifier = Modifier
@@ -271,11 +296,13 @@ fun GraficaScreen(
                         }
                     }
 
-                    IndependentCandlestickCanvas(
+                    com.example.ui.components.InteractiveMochilaChartCanvas(
+                        symbol = selectedPair,
                         bars = chartBars,
-                        bullColor = bullColor,
-                        bearColor = bearColor,
-                        modifier = Modifier.fillMaxWidth()
+                        canvasHeight = 290.dp,
+                        showFullControls = true,
+                        onRequestFullscreen = { showFullscreenChart = true },
+                        onOpenTradingView = {}
                     )
 
                     // Key Session Metrics Row (High / Low / Velas)
@@ -284,19 +311,19 @@ fun GraficaScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MetricMiniPill(
-                            label = "Techo M5",
+                            label = "Techo sesión",
                             value = highPrice?.let { formatPriceCompact(it) } ?: "--",
                             accent = EmeraldPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         MetricMiniPill(
-                            label = "Piso M5",
+                            label = "Piso sesión",
                             value = lowPrice?.let { formatPriceCompact(it) } ?: "--",
                             accent = CrimsonBlocked,
                             modifier = Modifier.weight(1f)
                         )
                         MetricMiniPill(
-                            label = "Velas",
+                            label = "Velas base",
                             value = "${chartBars.size} M5",
                             accent = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)

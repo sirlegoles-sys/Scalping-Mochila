@@ -560,6 +560,7 @@ private fun AuthenticatedScalpingShell(
                                 onOpenFolio = viewModel::openFolioScreen,
                                 onOpenEffectiveness = { viewModel.navigateTo(AppScreen.EFECTIVIDAD) },
                                 onVerifyNow = viewModel::reVerifyLiveFolios,
+                                onOpenAsset = viewModel::openAssetSheet,
                                 modifier = contentModifier
                             )
                             AppScreen.VOLATILIDAD -> VolatilidadScreen(
@@ -937,17 +938,7 @@ private fun GlobalShieldHeaderBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        MochilaLionSecondarySeal(size = 28.dp)
-                        if (autoScanEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(EmeraldPrimary)
-                            )
-                        }
-                    }
+                    MochilaLionSecondarySeal(size = 30.dp)
 
                     IconButton(
                         onClick = onOpenAlerts,

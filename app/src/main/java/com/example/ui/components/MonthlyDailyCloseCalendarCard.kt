@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,9 +58,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MarketBar
-import com.example.domain.DailyCloseDayItem
+import com.example.domain.CalendarDayState
+import com.example.domain.CalendarMonthSlot
 import com.example.domain.InstrumentCatalog
+import com.example.domain.MonthlyCloseStripSummary
 import com.example.domain.MonthlyDailyCloseEngine
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -65,23 +72,15 @@ import com.example.ui.theme.CyanLab
 import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldOnContainer
 import com.example.ui.theme.EmeraldPrimary
-import java.util.Calendar
 import java.util.Locale
-import java.util.TimeZone
-import kotlin.math.abs
-
-private data class MonthGridSlot(
-    val dayNumber: Int,
-    val data: DailyCloseDayItem?, // null = future day of month or non-trading weekend/holiday
-    val cumulativePctAtSlot: Double? // running monthly cumulative % aligned directly to this day slot
-)
 
 /**
  * Horizontal 1-to-31 Straight Monthly Calendar + Synchronized Monthly Curve ("Calendario del Mes"):
- * - Runs straight horizontally from day 1 to day 31 in a single synchronized scroll track.
- * - Directly above the compact 1..31 squares, draws the continuous monthly curve aligned column-by-column
- *   so the user visually sees the exact curve the instrument is shaping across the entire month.
- * - Includes fullscreen Expand button and tap-to-inspect readout per day.
+ * - Opens the CURRENT month in America/Bogota by default (never stuck on Dec 2026 in Jan 2027).
+ * - Full month navigation (< Mes anterior / Mes siguiente > + Mes actual) to browse historical months like Dic 2026.
+ * - Handles 28/29/30/31 days, leap years, and year boundaries (31 Dic <-> 1 Ene).
+ * - Differentiates real data, future days, closed weekends, and pending/no-data days without inventing quotes.
+ * - Displays real last-updated date/time in COT.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,42 +92,46 @@ fun MonthlyDailyCloseCalendarCard(
     timezoneId: String = "America/Bogota",
     modifier: Modifier = Modifier
 ) {
+    val initialYm = remember(timezoneId) {
+        MonthlyDailyCloseEngine.currentYearMonth(timezoneId = timezoneId)
+    }
     var onlyCurrentMonth by remember(symbol) { mutableStateOf(true) }
+    var selectedYear by remember(symbol, timezoneId) { mutableIntStateOf(initialYm.first) }
+    var selectedMonthIndex by remember(symbol, timezoneId) { mutableIntStateOf(initialYm.second) }
     var selectedDateKey by remember(symbol) { mutableStateOf<String?>(null) }
     var expandedFullscreen by remember(symbol) { mutableStateOf(false) }
 
-    val summary = remember(symbol, dailyBars, fallbackM5Bars, timezoneId, onlyCurrentMonth) {
+    val summary = remember(symbol, dailyBars, fallbackM5Bars, timezoneId, onlyCurrentMonth, selectedYear, selectedMonthIndex) {
         MonthlyDailyCloseEngine.buildFromDailyBars(
             symbol = symbol,
             dailyBars = dailyBars,
             fallbackM5Bars = fallbackM5Bars,
             timezoneId = timezoneId,
-            onlyCurrentMonth = onlyCurrentMonth
+            onlyCurrentMonth = onlyCurrentMonth,
+            targetYear = selectedYear,
+            targetMonthIndex = selectedMonthIndex
         )
     }
 
-    val tz = remember(timezoneId) { TimeZone.getTimeZone(timezoneId.ifBlank { "America/Bogota" }) }
-    val monthGridSlots = remember(summary.days, onlyCurrentMonth, timezoneId) {
-        buildMonthSlots(summary.days, onlyCurrentMonth, tz)
-    }
-
-    val selectedDay = remember(summary.days, selectedDateKey) {
-        summary.days.firstOrNull { it.dateKey == selectedDateKey } ?: summary.days.lastOrNull()
+    val isViewingCurrentMonth = selectedYear == initialYm.first && selectedMonthIndex == initialYm.second
+    val selectedSlot = remember(summary.slots, selectedDateKey) {
+        summary.slots.firstOrNull { it.dateKey == selectedDateKey }
+            ?: summary.slots.lastOrNull { it.data != null }
+            ?: summary.slots.firstOrNull()
     }
 
     if (expandedFullscreen) {
         ExpandableVisualDialog(
-            title = "Calendario 1–31 · ${InstrumentCatalog.shortFullName(symbol)}",
-            subtitle = "Solo gráfica y tira 1–${monthGridSlots.size} completa en el ancho (usa zoom para acercar)",
+            title = "Calendario 1–${summary.daysInMonth} · ${InstrumentCatalog.shortFullName(symbol)}",
+            subtitle = "${summary.periodLabel} · Actualizado ${summary.updatedAtCot}",
             onDismiss = { expandedFullscreen = false }
         ) {
-            // Pure chart + 1..31 full-width calendar strip only (no card clutter!)
             FullWidthMonthlyChartAndStrip(
-                slots = monthGridSlots,
+                slots = summary.slots,
                 summary = summary,
-                selectedDay = selectedDay,
+                selectedSlot = selectedSlot,
                 expandedMode = true,
-                onSelectDay = { selectedDateKey = it }
+                onSelectSlot = { selectedDateKey = it.dateKey }
             )
         }
     }
@@ -144,13 +147,28 @@ fun MonthlyDailyCloseCalendarCard(
         MonthlyCalendarCardBody(
             symbol = symbol,
             summary = summary,
-            monthGridSlots = monthGridSlots,
-            selectedDay = selectedDay,
+            selectedSlot = selectedSlot,
             onlyCurrentMonth = onlyCurrentMonth,
+            isViewingCurrentMonth = isViewingCurrentMonth,
             isLoading = isLoading,
             expandedMode = false,
             onToggleMonthMode = { onlyCurrentMonth = it },
-            onSelectDay = { selectedDateKey = it },
+            onShiftMonth = { delta ->
+                val (ny, nm) = MonthlyDailyCloseEngine.shiftMonth(selectedYear, selectedMonthIndex, delta)
+                // Do not allow scrolling past the current real month into future months
+                val afterCurrent = ny > initialYm.first || (ny == initialYm.first && nm > initialYm.second)
+                if (!afterCurrent) {
+                    selectedYear = ny
+                    selectedMonthIndex = nm
+                    selectedDateKey = null
+                }
+            },
+            onJumpCurrentMonth = {
+                selectedYear = initialYm.first
+                selectedMonthIndex = initialYm.second
+                selectedDateKey = null
+            },
+            onSelectSlot = { selectedDateKey = it.dateKey },
             onExpandClick = { expandedFullscreen = true }
         )
     }
@@ -160,14 +178,16 @@ fun MonthlyDailyCloseCalendarCard(
 @Composable
 private fun MonthlyCalendarCardBody(
     symbol: String,
-    summary: com.example.domain.MonthlyCloseStripSummary,
-    monthGridSlots: List<MonthGridSlot>,
-    selectedDay: DailyCloseDayItem?,
+    summary: MonthlyCloseStripSummary,
+    selectedSlot: CalendarMonthSlot?,
     onlyCurrentMonth: Boolean,
+    isViewingCurrentMonth: Boolean,
     isLoading: Boolean,
     expandedMode: Boolean,
     onToggleMonthMode: (Boolean) -> Unit,
-    onSelectDay: (String) -> Unit,
+    onShiftMonth: (Int) -> Unit,
+    onJumpCurrentMonth: () -> Unit,
+    onSelectSlot: (CalendarMonthSlot) -> Unit,
     onExpandClick: (() -> Unit)?
 ) {
     Column(
@@ -192,12 +212,12 @@ private fun MonthlyCalendarCardBody(
                 )
                 Column {
                     Text(
-                        text = "Calendario 1–${monthGridSlots.size} (${summary.periodLabel})",
+                        text = "Calendario 1–${summary.slots.size.coerceAtLeast(summary.daysInMonth)} (${summary.periodLabel})",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${InstrumentCatalog.shortFullName(symbol)} · Todo el mes visible en el ancho sin desplazar",
+                        text = "${InstrumentCatalog.shortFullName(symbol)} · Actualizado ${summary.updatedAtCot}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -209,8 +229,8 @@ private fun MonthlyCalendarCardBody(
                 Button(
                     onClick = onExpandClick,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC62828),
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier
@@ -228,6 +248,75 @@ private fun MonthlyCalendarCardBody(
             }
         }
 
+        // Historical Month Navigator (< Mes anterior | Ene 2027 | Mes siguiente >)
+        if (onlyCurrentMonth) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { onShiftMonth(-1) },
+                        modifier = Modifier.testTag("btn_calendar_prev_month")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "Mes anterior",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "${MonthlyDailyCloseEngine.monthShortName(summary.monthIndex)} ${summary.year}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("calendar_active_month_label")
+                        )
+                        if (!isViewingCurrentMonth) {
+                            FilterChip(
+                                selected = false,
+                                onClick = onJumpCurrentMonth,
+                                label = { Text("Mes vigente", style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("btn_calendar_jump_current")
+                            )
+                        } else {
+                            SemanticPill(
+                                text = "Mes vigente COT",
+                                containerColor = EmeraldContainer.copy(alpha = 0.7f),
+                                contentColor = EmeraldOnContainer
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { onShiftMonth(1) },
+                        enabled = !isViewingCurrentMonth,
+                        modifier = Modifier.testTag("btn_calendar_next_month")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Mes siguiente",
+                            tint = if (isViewingCurrentMonth) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -235,7 +324,7 @@ private fun MonthlyCalendarCardBody(
             FilterChip(
                 selected = onlyCurrentMonth,
                 onClick = { onToggleMonthMode(true) },
-                label = { Text("Mes 1–31 derecho", style = MaterialTheme.typography.labelSmall) },
+                label = { Text("Mes 1–${summary.daysInMonth} derecho", style = MaterialTheme.typography.labelSmall) },
                 modifier = Modifier.testTag("calendar_mode_month")
             )
             FilterChip(
@@ -246,12 +335,12 @@ private fun MonthlyCalendarCardBody(
             )
             if (summary.days.isNotEmpty()) {
                 SemanticPill(
-                    text = "🟢 ${summary.greenDays}",
+                    text = "Alza: ${summary.greenDays}",
                     containerColor = EmeraldContainer.copy(alpha = 0.78f),
                     contentColor = EmeraldOnContainer
                 )
                 SemanticPill(
-                    text = "🔴 ${summary.redDays}",
+                    text = "Baja: ${summary.redDays}",
                     containerColor = CrimsonContainer.copy(alpha = 0.78f),
                     contentColor = CrimsonOnContainer
                 )
@@ -264,38 +353,45 @@ private fun MonthlyCalendarCardBody(
             }
         }
 
+        // Always render the 1..N calendar strip for the active month even when the month has just started (e.g. Jan 2)!
+        FullWidthMonthlyChartAndStrip(
+            slots = summary.slots,
+            summary = summary,
+            selectedSlot = selectedSlot,
+            expandedMode = expandedMode,
+            onSelectSlot = onSelectSlot
+        )
+
         if (summary.days.isEmpty()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp)
+                color = AmberContainer.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(0.8.dp, AmberOnContainer.copy(alpha = 0.35f))
             ) {
+                val hint = if (summary.lastAvailableDateKey != null) {
+                    "Sin cierres diarios cerrados aún para ${MonthlyDailyCloseEngine.monthShortName(summary.monthIndex)} ${summary.year} (último dato disponible: ${summary.lastAvailableDateKey}). Usa «<» para consultar el mes anterior sin inventar precios."
+                } else if (isLoading) {
+                    "Descargando cierres diarios reales..."
+                } else {
+                    "Sin cotizaciones diarias cerradas disponibles para $symbol en este mes. No se inventan datos."
+                }
                 Text(
-                    text = if (isLoading) {
-                        "Descargando cierres diarios reales del mes..."
-                    } else {
-                        "Aún sin cierres diarios descargados para $symbol. Toca actualizar o revisa tu conexión."
-                    },
+                    text = hint,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(12.dp)
+                    color = AmberOnContainer,
+                    modifier = Modifier.padding(10.dp)
                 )
             }
-        } else {
-            // Full-width 1..31 viewport — fits ALL 30/31 days across the screen width with ZERO horizontal scrolling!
-            FullWidthMonthlyChartAndStrip(
-                slots = monthGridSlots,
-                summary = summary,
-                selectedDay = selectedDay,
-                expandedMode = expandedMode,
-                onSelectDay = onSelectDay
-            )
+        }
 
-            // Selected Day concise readout
-            selectedDay?.let { day ->
+        // Selected Day / Slot concise readout (real data OR honest future / closed / pending status)
+        selectedSlot?.let { slot ->
+            val day = slot.data
+            if (day != null) {
                 val bg = if (day.isPositive) EmeraldContainer.copy(alpha = 0.45f) else CrimsonContainer.copy(alpha = 0.45f)
                 val fg = if (day.isPositive) EmeraldOnContainer else CrimsonOnContainer
-                val selectedSlotCum = monthGridSlots.firstOrNull { it.data?.dateKey == day.dateKey }?.cumulativePctAtSlot
+                val selectedSlotCum = slot.cumulativePctAtSlot
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = bg,
@@ -311,7 +407,7 @@ private fun MonthlyCalendarCardBody(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Día ${day.dayNumber} ${day.monthShort}: ${if (day.isPositive) "Cerró POSITIVO" else "Cerró NEGATIVO"}",
+                                text = "Día ${day.dayNumber} ${day.monthShort} ${day.year}: ${if (day.isPositive) "Cerró POSITIVO" else "Cerró NEGATIVO"}",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = fg
                             )
@@ -331,24 +427,50 @@ private fun MonthlyCalendarCardBody(
                         )
                     }
                 }
+            } else {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Día ${slot.dayNumber} ${MonthlyDailyCloseEngine.monthShortName(slot.monthIndex)} ${slot.year}: ${slot.state.labelEs}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Sin dato",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
-
-            Text(
-                text = "Días 1 al ${monthGridSlots.size} en línea horizontal · Verde = alza · Rojo = baja · Vacío = fin de semana o día futuro (${summary.sourceNote}).",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
+
+        Text(
+            text = "Verde = alza · Rojo = baja · Gris = sesión cerrada/pendiente (${summary.closedOrPendingDays}) · Claro = día futuro (${summary.futureDays}). Fuente: ${summary.sourceNote}.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
 private fun FullWidthMonthlyChartAndStrip(
-    slots: List<MonthGridSlot>,
-    summary: com.example.domain.MonthlyCloseStripSummary,
-    selectedDay: DailyCloseDayItem?,
+    slots: List<CalendarMonthSlot>,
+    summary: MonthlyCloseStripSummary,
+    selectedSlot: CalendarMonthSlot?,
     expandedMode: Boolean,
-    onSelectDay: (String) -> Unit
+    onSelectSlot: (CalendarMonthSlot) -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -370,15 +492,15 @@ private fun FullWidthMonthlyChartAndStrip(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Eje Y: % Acum. · Eje X: Días 1–${slots.size} (vista completa)",
+                    text = "Eje Y: % Acum. · Eje X: Días 1–${slots.size}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 val netSign = if (summary.cumulativePct >= 0.0) "+" else ""
                 Text(
-                    text = "$netSign${"%.2f".format(Locale.US, summary.cumulativePct)}%",
+                    text = if (summary.days.isNotEmpty()) "$netSign${"%.2f".format(Locale.US, summary.cumulativePct)}%" else "Pendiente",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (summary.cumulativePct >= 0.0) EmeraldPrimary else CrimsonBlocked
+                    color = if (summary.days.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else if (summary.cumulativePct >= 0.0) EmeraldPrimary else CrimsonBlocked
                 )
             }
 
@@ -393,7 +515,7 @@ private fun FullWidthMonthlyChartAndStrip(
                 ) {
                     AlignedMonthCurveCanvas(
                         slots = slots,
-                        selectedDateKey = selectedDay?.dateKey,
+                        selectedDateKey = selectedSlot?.dateKey,
                         height = if (expandedMode) 260.dp else 112.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -405,14 +527,13 @@ private fun FullWidthMonthlyChartAndStrip(
                         horizontalArrangement = Arrangement.spacedBy(gapDp)
                     ) {
                         slots.forEach { slot ->
-                            val item = slot.data
-                            val isSelected = item != null && selectedDay?.dateKey == item.dateKey
+                            val isSelected = selectedSlot?.dateKey == slot.dateKey
                             CompactHorizontalDayCell(
                                 slot = slot,
                                 isSelected = isSelected,
                                 expandedMode = expandedMode,
                                 cellWidth = computedCellWidth,
-                                onClick = { if (item != null) onSelectDay(item.dateKey) }
+                                onClick = { onSelectSlot(slot) }
                             )
                         }
                     }
@@ -424,7 +545,7 @@ private fun FullWidthMonthlyChartAndStrip(
 
 @Composable
 private fun AlignedMonthCurveCanvas(
-    slots: List<MonthGridSlot>,
+    slots: List<CalendarMonthSlot>,
     selectedDateKey: String?,
     height: Dp,
     modifier: Modifier = Modifier
@@ -435,14 +556,27 @@ private fun AlignedMonthCurveCanvas(
             if (slot.data != null && v != null) Triple(idx, v, slot.data) else null
         }
     }
-    if (activePoints.isEmpty()) return
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+
+    if (activePoints.isEmpty()) {
+        Box(
+            modifier = modifier.height(if (height > 120.dp) 120.dp else 56.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Curva en espera de cierres reales de este mes",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        return
+    }
 
     val minV = minOf(0.0, activePoints.minOf { it.second })
     val maxV = maxOf(0.0, activePoints.maxOf { it.second })
     val span = (maxV - minV).coerceAtLeast(0.6)
     val finalPos = activePoints.last().second >= 0.0
     val lineColor = if (finalPos) EmeraldPrimary else CrimsonBlocked
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
 
     Canvas(
         modifier = modifier.height(height)
@@ -459,10 +593,9 @@ private fun AlignedMonthCurveCanvas(
 
         val zeroY = mapY(0.0)
 
-        // Subtle vertical tick grid aligned to every day 1..31
         slots.forEachIndexed { idx, slot ->
             val cx = centerX(idx)
-            val isSelected = slot.data != null && slot.data.dateKey == selectedDateKey
+            val isSelected = slot.dateKey == selectedDateKey
             drawLine(
                 color = if (isSelected) CyanLab.copy(alpha = 0.65f) else gridColor.copy(alpha = 0.22f),
                 start = Offset(cx, 0f),
@@ -471,7 +604,6 @@ private fun AlignedMonthCurveCanvas(
             )
         }
 
-        // Zero baseline dashed line
         drawLine(
             color = gridColor.copy(alpha = 0.85f),
             start = Offset(0f, zeroY),
@@ -518,7 +650,6 @@ private fun AlignedMonthCurveCanvas(
             )
         }
 
-        // Draw crisp colored nodes at every active day
         activePoints.forEach { (slotIdx, cumVal, day) ->
             val x = centerX(slotIdx)
             val y = mapY(cumVal)
@@ -535,38 +666,43 @@ private fun AlignedMonthCurveCanvas(
 
 @Composable
 private fun CompactHorizontalDayCell(
-    slot: MonthGridSlot,
+    slot: CalendarMonthSlot,
     isSelected: Boolean,
     expandedMode: Boolean,
     cellWidth: Dp,
     onClick: () -> Unit
 ) {
     val item = slot.data
-    val bgColor = when {
-        item == null -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
-        item.isPositive -> EmeraldPrimary
-        else -> CrimsonBlocked
+    val bgColor = when (slot.state) {
+        CalendarDayState.HAS_DATA -> if (item?.isPositive == true) EmeraldPrimary else CrimsonBlocked
+        CalendarDayState.CLOSED_WEEKEND -> MaterialTheme.colorScheme.surfaceContainerHigh
+        CalendarDayState.PENDING_NO_DATA -> AmberContainer.copy(alpha = 0.55f)
+        CalendarDayState.FUTURE -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.35f)
     }
     val borderColor = when {
         isSelected -> CyanLab
-        item == null -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        slot.state == CalendarDayState.FUTURE -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        slot.state == CalendarDayState.PENDING_NO_DATA -> AmberOnContainer.copy(alpha = 0.45f)
+        slot.state == CalendarDayState.CLOSED_WEEKEND -> MaterialTheme.colorScheme.outlineVariant
         else -> Color.Transparent
     }
-    val compactPct = item?.let {
-        val sign = if (it.pctVsOpen >= 0.0) "+" else ""
-        if (abs(it.pctVsOpen) < 10.0) "$sign${"%.1f".format(Locale.US, it.pctVsOpen)}" else "$sign${"%.0f".format(Locale.US, it.pctVsOpen)}"
-    } ?: "·"
+    val textColor = when (slot.state) {
+        CalendarDayState.HAS_DATA -> Color.White
+        CalendarDayState.PENDING_NO_DATA -> AmberOnContainer
+        CalendarDayState.CLOSED_WEEKEND -> MaterialTheme.colorScheme.onSurfaceVariant
+        CalendarDayState.FUTURE -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    }
 
     Surface(
         modifier = Modifier
             .width(cellWidth)
             .height(if (expandedMode) 28.dp else 20.dp)
             .clip(RoundedCornerShape(3.dp))
-            .then(if (item != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .testTag(item?.let { "day_bar_${it.dateKey}" } ?: "day_slot_${slot.dayNumber}"),
+            .clickable(onClick = onClick)
+            .testTag(item?.let { "day_bar_${it.dateKey}" } ?: "day_slot_${slot.dateKey}"),
         shape = RoundedCornerShape(3.dp),
         color = bgColor,
-        border = BorderStroke(if (isSelected) 1.5.dp else 0.4.dp, borderColor)
+        border = BorderStroke(if (isSelected) 1.5.dp else 0.45.dp, borderColor)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -576,45 +712,12 @@ private fun CompactHorizontalDayCell(
                     fontWeight = FontWeight.ExtraBold,
                     lineHeight = 9.sp
                 ),
-                color = if (item != null) Color.White else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                color = textColor,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Clip,
                 textAlign = TextAlign.Center
             )
-        }
-    }
-}
-
-private fun buildMonthSlots(
-    days: List<DailyCloseDayItem>,
-    onlyCurrentMonth: Boolean,
-    tz: TimeZone
-): List<MonthGridSlot> {
-    if (!onlyCurrentMonth) {
-        var acc = 0.0
-        return days.takeLast(31).map { day ->
-            acc += day.pctVsOpen
-            MonthGridSlot(dayNumber = day.dayNumber, data = day, cumulativePctAtSlot = acc)
-        }
-    }
-    val cal = Calendar.getInstance(tz)
-    val latest = days.lastOrNull()
-    val targetYear = latest?.year ?: cal.get(Calendar.YEAR)
-    val targetMonth = latest?.monthIndex ?: cal.get(Calendar.MONTH)
-    cal.set(targetYear, targetMonth, 1)
-    val maxDayInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val byDay = days
-        .filter { it.year == targetYear && it.monthIndex == targetMonth }
-        .associateBy { it.dayNumber }
-    var acc = 0.0
-    return (1..maxDayInMonth).map { dayNum ->
-        val item = byDay[dayNum]
-        if (item != null) {
-            acc += item.pctVsOpen
-            MonthGridSlot(dayNumber = dayNum, data = item, cumulativePctAtSlot = acc)
-        } else {
-            MonthGridSlot(dayNumber = dayNum, data = null, cumulativePctAtSlot = null)
         }
     }
 }

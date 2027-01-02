@@ -74,6 +74,7 @@ class LocalNotifier(private val context: Context) {
         const val GROUP_VOLATILITY = "mochila.group.volatility"
         const val GROUP_SESSION = "mochila.group.session"
         const val GROUP_SYSTEM = "mochila.group.system"
+        const val GROUP_MONITOR = "mochila.group.monitor"
 
         private const val STABLE_ID_NEWS = 7101
         private const val STABLE_ID_NEWS_30M = 7102
@@ -110,7 +111,9 @@ class LocalNotifier(private val context: Context) {
         }
 
         /**
-         * Builds the compact single-line + expandable BigText specification for MOCHILA notifications.
+         * Builds the compact single-line + concise expandable BigText specification for MOCHILA notifications.
+         * Enforces anti-saturation limits: 1-line compact title (<=44 chars), 1-line summary (<=64 chars),
+         * and concise expanded detail (<=210 chars) pointing directly to the in-app detail screen.
          */
         fun buildCompactSpec(
             requestedId: Int,
@@ -129,8 +132,8 @@ class LocalNotifier(private val context: Context) {
                 .trim()
                 .ifBlank { "MOCHILA · Aviso" }
 
-            val compactTitle = if (cleanedTitle.length > 48) {
-                cleanedTitle.take(45).trimEnd() + "…"
+            val compactTitle = if (cleanedTitle.length > 44) {
+                cleanedTitle.take(41).trimEnd() + "…"
             } else {
                 cleanedTitle
             }
@@ -145,10 +148,17 @@ class LocalNotifier(private val context: Context) {
                 .substringBefore(". ")
                 .trim()
                 .ifBlank { cleanedBody }
-            val compactSummary = if (firstSentence.length > 68) {
-                firstSentence.take(65).trimEnd() + "…"
+            val compactSummary = if (firstSentence.length > 64) {
+                firstSentence.take(61).trimEnd() + "…"
             } else {
                 firstSentence
+            }
+
+            val conciseExpanded = if (cleanedBody.length > 210) {
+                val cut = cleanedBody.take(185).substringBeforeLast(' ').trimEnd('.', ',', ';', ' ')
+                "$cut… Toca para ver en MOCHILA."
+            } else {
+                cleanedBody
             }
 
             val isSilent = prefs.shouldDeliverSilently(category)
@@ -166,7 +176,7 @@ class LocalNotifier(private val context: Context) {
                 smallIconRes = R.drawable.ic_notification_mochila,
                 compactTitle = compactTitle,
                 compactSummary = compactSummary,
-                expandedBody = cleanedBody,
+                expandedBody = conciseExpanded,
                 groupKey = groupKeyFor(category),
                 onlyAlertOnce = true,
                 silent = isSilent,

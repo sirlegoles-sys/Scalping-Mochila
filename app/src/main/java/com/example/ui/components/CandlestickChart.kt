@@ -228,7 +228,7 @@ fun CandlestickChart(
                 val isBull = inspectedBar.close >= inspectedBar.open
                 val barCot = SessionCalendar.formatCotTimeOnlyFromUtcIso(inspectedBar.closeTimeUtc)
                 Text(
-                    text = if (selectedBarIndex != null) "Punto #${inspectedIdx + 1} ($barCot COT)" else "Actual ($barCot COT)",
+                    text = if (selectedBarIndex != null) "Punto #${inspectedIdx + 1} ($barCot)" else "Actual ($barCot)",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -284,7 +284,7 @@ fun CandlestickChart(
                 )
                 if (showCrossovers && lastCross != null) {
                     Text(
-                        text = "✕ ${lastCross.label} ${if (lastCross.isBullish) "ALZA ↑" else "BAJA ↓"} (${lastCross.cotTime} COT)",
+                        text = "✕ ${lastCross.label} ${if (lastCross.isBullish) "ALZA ↑" else "BAJA ↓"} (${lastCross.cotTime})",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = if (lastCross.isBullish) EmeraldPrimary else CrimsonBlocked
                     )
@@ -631,7 +631,7 @@ fun CandlestickChart(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(firstCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("$midCot COT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(midCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(lastCot, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
 

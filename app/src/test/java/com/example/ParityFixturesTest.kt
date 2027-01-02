@@ -2174,7 +2174,8 @@ class ParityFixturesTest {
             symbol = "BTC/USD",
             dailyBars = dailyBars,
             timezoneId = "America/Bogota",
-            onlyCurrentMonth = true
+            onlyCurrentMonth = true,
+            nowMillis = SessionCalendar.cotMillis(2026, 12, 10, 12, 0)
         )
         assertEquals(3, currentMonthOnly.days.size)
         assertEquals(2, currentMonthOnly.greenDays)
@@ -2208,7 +2209,8 @@ class ParityFixturesTest {
             symbol = "ETH/USD",
             dailyBars = emptyList(),
             fallbackM5Bars = m5Fallback,
-            timezoneId = "America/Bogota"
+            timezoneId = "America/Bogota",
+            nowMillis = SessionCalendar.cotMillis(2026, 12, 10, 12, 0)
         )
         assertEquals(1, fromM5.days.size)
         assertEquals(10, fromM5.days.first().dayNumber)

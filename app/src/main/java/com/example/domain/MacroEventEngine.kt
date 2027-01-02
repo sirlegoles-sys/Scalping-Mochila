@@ -755,12 +755,28 @@ object MacroEventEngine {
         val nextCutoffMin = if (min < 30) (30 - min) else (60 - min)
         val endHour = if (slotStartMin == 0) hour else (hour + 1) % 24
         val endMin = if (slotStartMin == 0) 30 else 0
+        val isWindowInProgress = (min != 0 && min != 30)
         val dateKey = String.format(
             java.util.Locale.US, "%04d-%02d-%02d",
             cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH)
         )
         val windowKey = String.format(java.util.Locale.US, "%s_%02d:%02d", dateKey, hour, slotStartMin)
-        val windowLabel = String.format(java.util.Locale.US, "%02d:%02d – %02d:%02d COT", hour, slotStartMin, endHour, endMin)
+        val lastCutLabel = String.format(java.util.Locale.US, "%02d:%02d COT", hour, slotStartMin)
+        val windowLabel = if (isWindowInProgress) {
+            String.format(
+                java.util.Locale.US,
+                "Corte %02d:%02d COT · ventana %02d:%02d–%02d:%02d en curso",
+                hour, slotStartMin, hour, slotStartMin, endHour, endMin
+            )
+        } else {
+            val prevStartHour = if (slotStartMin == 0) (hour + 23) % 24 else hour
+            val prevStartMin = if (slotStartMin == 0) 30 else 0
+            String.format(
+                java.util.Locale.US,
+                "Corte cerrado %02d:%02d–%02d:%02d COT",
+                prevStartHour, prevStartMin, hour, slotStartMin
+            )
+        }
 
         val recent = headlines.filter { h ->
             h.publishedEpochMs == 0L || (nowMillis - h.publishedEpochMs) <= 24L * 60L * 60L * 1000L
@@ -791,7 +807,7 @@ object MacroEventEngine {
             if (u.contains("PÁNICO") || u.contains("PANICO") || u.contains("CRISIS") || u.contains("DESPLOME") ||
                 u.contains("GUERRA") || u.contains("EMERGENCIA") || u.contains("BANCO CENTRAL") || u.contains("FED")
             ) {
-                if (panicTitles.size < 2) panicTitles.add(h.title.take(85))
+                if (panicTitles.size < 2) panicTitles.add(h.title.take(70))
             }
 
             val syms = h.affectedSymbols.ifEmpty { listOf(h.categoryTag) }
@@ -803,26 +819,26 @@ object MacroEventEngine {
         }
 
         val bullTxt = if (bullSymbols.isNotEmpty()) {
-            "Sesgo alcista en: ${bullSymbols.take(5).joinToString(", ")}."
+            "Alza: ${bullSymbols.take(3).joinToString(", ")}."
         } else {
-            "Sin catalizador alcista dominante en este corte."
+            "Sin sesgo alcista dominante."
         }
         val bearTxt = if (bearSymbols.isNotEmpty()) {
-            "Presión bajista / cautela en: ${bearSymbols.take(5).joinToString(", ")}."
+            "Cautela: ${bearSymbols.take(3).joinToString(", ")}."
         } else {
-            "Sin presión de venta masiva reportada en este bloque."
+            "Sin presión bajista masiva."
         }
         val neutralTxt = if (neutralSymbols.isNotEmpty()) {
-            "En espera / rango lateral: ${neutralSymbols.take(4).joinToString(", ")}."
+            "Lateral: ${neutralSymbols.take(3).joinToString(", ")}."
         } else {
-            "Mercado atento a próximos datos de la agenda económica."
+            "Mercado atento a próximos datos de agenda."
         }
         val panicTxt = if (panicTitles.isNotEmpty()) {
-            "Foco de alto impacto: ${panicTitles.joinToString(" · ")}"
+            "Foco: ${panicTitles.first().take(65)}"
         } else {
-            "Sin alertas de pánico institucional activo en los últimos 30 minutos."
+            "Sin alertas de pánico en el corte."
         }
-        val exec = "Corte $windowLabel (${recent.size} noticias mundiales consolidadas): $bullTxt $bearTxt $panicTxt"
+        val exec = "$lastCutLabel (${recent.size} noticias): $bullTxt $bearTxt"
 
         return Global30mNewsConclusion(
             windowKey = windowKey,

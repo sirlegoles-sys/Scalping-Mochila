@@ -188,6 +188,7 @@ fun AvisosScreen(
     onOpenFolio: (String) -> Unit,
     onOpenEffectiveness: () -> Unit = {},
     onVerifyNow: () -> Unit = {},
+    onOpenAsset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -496,7 +497,7 @@ fun AvisosScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Rápidas (30m) · Largo Plazo y Seguimiento (16h)",
+                    text = "4 Familias: Scalping/Intradía · Swing 2–3d · Semanas/Meses · Lab",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -546,6 +547,15 @@ fun AvisosScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                com.example.ui.components.GlobalMarketSearchPanel(
+                    liveBarsBySymbol = state.liveM5BySymbol,
+                    onOpenComparator = onOpenAsset,
+                    onOpenAssetDetail = onOpenAsset,
+                    title = "Consulta rápida catálogo mundial (sin emitir aviso)",
+                    initialCompact = true
+                )
+            }
             when (state.avisosSubTab) {
                 AvisosSubTab.VIGENTES -> {
                     // Shield Hero Effectiveness Donut Ring Card (Jade #3FA37C + Amber #E5A93C + Coral #D96B6B)

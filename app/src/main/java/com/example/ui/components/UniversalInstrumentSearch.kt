@@ -216,6 +216,25 @@ object UniversalInstrumentDirectory {
             }
         }
 
+        // 4. Open multi-region GlobalMarketCatalog (Europe, Asia, LatAm, Africa, Oceania, MIC & ISIN)
+        com.example.domain.GlobalMarketCatalog.allRecords.forEach { rec ->
+            val key = rec.symbol.uppercase(Locale.US)
+            val enrichedAliases = "${rec.exchangeMic} ${rec.country} ${rec.region} ${rec.sectorDisplay} ${rec.industrySubgroup} ${rec.isin.orEmpty()} ${rec.aliases}".trim()
+            val existing = bySymbol[key]
+            if (existing == null) {
+                bySymbol[key] = SearchableInstrument(
+                    symbol = rec.symbol,
+                    name = rec.name,
+                    category = "${rec.country} · ${rec.sectorDisplay} (${rec.exchangeMic})",
+                    aliases = enrichedAliases
+                )
+            } else {
+                bySymbol[key] = existing.copy(
+                    aliases = "${existing.aliases} $enrichedAliases".trim()
+                )
+            }
+        }
+
         bySymbol.values.toList()
     }
 

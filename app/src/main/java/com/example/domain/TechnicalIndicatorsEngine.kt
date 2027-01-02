@@ -346,7 +346,7 @@ object TechnicalIndicatorsEngine {
             else -> "mercado llano/lateral (ADX ${"%.0f".format(Locale.US, adx14)})"
         }
         val crossDesc = crossovers.lastOrNull()?.let { c ->
-            " Último cruce: ${c.label} ${if (c.isBullish) "ALZA ↑" else "BAJA ↓"} (${c.cotTime} COT)."
+            " Último cruce: ${c.label} ${if (c.isBullish) "ALZA ↑" else "BAJA ↓"} (${c.cotTime})."
         }.orEmpty()
         val summary = "${regime.label}: $emaPos, precio $vwapPos, $adxDesc, ATR ${"%.2f".format(Locale.US, atrPct)}% (R²=${"%.2f".format(Locale.US, r2)}).$crossDesc"
 
@@ -671,7 +671,7 @@ object TechnicalIndicatorsEngine {
         val matchingCross = bundle?.crossovers?.lastOrNull { (isLong && it.isBullish) || (isShort && !it.isBullish) }
             ?: bundle?.crossovers?.lastOrNull()
         val crossoverEvidence = if (matchingCross != null) {
-            "Intersección confirmada en el gráfico: ${matchingCross.label} hacia ${if (matchingCross.isBullish) "ALZA ↑" else "BAJA ↓"} en ${fmt(matchingCross.price)} a las ${matchingCross.cotTime} COT (marcado con ✕ sobre las velas)."
+            "Intersección confirmada en el gráfico: ${matchingCross.label} hacia ${if (matchingCross.isBullish) "ALZA ↑" else "BAJA ↓"} en ${fmt(matchingCross.price)} a las ${matchingCross.cotTime} (marcado con ✕ sobre las velas)."
         } else {
             "Sin cruce nuevo en las últimas velas; la confirmación se apoya en continuación sobre la estructura actual y cierre en ${fmt(folio.annotation.entryRefPrice)} (marcado con ◆ en la gráfica)."
         }
