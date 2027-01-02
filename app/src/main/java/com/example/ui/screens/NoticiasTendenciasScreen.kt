@@ -276,9 +276,9 @@ fun NoticiasTendenciasScreen(
                         )
                         Text(
                             text = if (viewTab == 0) {
-                                "Barrido mundial cada 30s · Conclusión cada 30 min (COT)"
+                                "Barrido 30s · Corte cada 30 min (COT)"
                             } else {
-                                "Solo instrumentos con dirección clara por precio, volatilidad y noticias"
+                                "Dirección clara por precio y noticias"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = CommandGoldAccent,
@@ -335,7 +335,7 @@ fun NoticiasTendenciasScreen(
                     onClick = { viewTab = 1 },
                     label = {
                         Text(
-                            text = "Activos con Tendencia (${trendingAssets.size})",
+                            text = "Tendencias (${trendingAssets.size})",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -614,16 +614,15 @@ private fun Global30mConclusionCard(
                     )
                     Column {
                         Text(
-                            text = "CONCLUSIÓN GLOBAL · ${conclusion.windowLabelCot}",
+                            text = "CONCLUSIÓN GLOBAL",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                             color = CommandGoldAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
                         )
                         Text(
-                            text = "Próximo corte en ${conclusion.nextCutoffMinutes} min · ${conclusion.headlinesAnalyzed} noticias únicas",
+                            text = "${conclusion.windowLabelCot} · Corte ${conclusion.nextCutoffMinutes}m",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

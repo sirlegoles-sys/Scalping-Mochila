@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.AccountBalance
@@ -94,6 +96,8 @@ import com.example.ui.components.WizardSelectionMode
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.CommandNavyDark
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -312,71 +316,86 @@ fun InvestmentPlansScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Button(
-                onClick = onRefresh,
-                enabled = !board.isLoading,
+            Surface(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = !board.isLoading, onClick = onRefresh)
+                    .testTag("btn_refresh_investment"),
+                color = CommandNavyDark,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("btn_refresh_investment")
+                border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.65f))
             ) {
-                if (board.isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Actualizar mercado", modifier = Modifier.size(18.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    if (board.isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.2.dp,
+                            color = CommandGoldAccent
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Actualizar mercado",
+                            tint = CommandGoldAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // Clean top action strip: 3 unified commercial pillars (Planes | Entradas | Informes)
-        Spacer(Modifier.height(2.dp))
-
-        TabRow(
-            selectedTabIndex = mainHubTab,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.primary
+        // Institutional Segmented Pillar Bar (Planes | Entradas | Informes)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Tab(
-                selected = mainHubTab == 0,
-                onClick = { mainHubTab = 0 },
-                text = {
-                    Text(
-                        "Planes",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (mainHubTab == 0) FontWeight.Bold else FontWeight.Medium
-                    )
-                },
-                modifier = Modifier.testTag("tab_finance_planes")
+            val hubTabs = listOf(
+                Triple(0, "Planes", "tab_finance_planes"),
+                Triple(1, "Entradas (${financeSnapshot.trades.size})", "tab_finance_entradas"),
+                Triple(2, "Informes", "tab_finance_informes")
             )
-            Tab(
-                selected = mainHubTab == 1,
-                onClick = { mainHubTab = 1 },
-                text = {
-                    Text(
-                        "Entradas (${financeSnapshot.trades.size})",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (mainHubTab == 1) FontWeight.Bold else FontWeight.Medium
-                    )
-                },
-                modifier = Modifier.testTag("tab_finance_entradas")
-            )
-            Tab(
-                selected = mainHubTab == 2,
-                onClick = { mainHubTab = 2 },
-                text = {
-                    Text(
-                        "Informes",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (mainHubTab == 2) FontWeight.Bold else FontWeight.Medium
-                    )
-                },
-                modifier = Modifier.testTag("tab_finance_informes")
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                hubTabs.forEach { (idx, label, tag) ->
+                    val selected = mainHubTab == idx
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { mainHubTab = idx }
+                            .testTag(tag),
+                        color = if (selected) CommandNavyDark else Color.Transparent,
+                        shape = RoundedCornerShape(12.dp),
+                        border = if (selected) BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.55f)) else null,
+                        shadowElevation = if (selected) 2.dp else 0.dp
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                ),
+                                color = if (selected) CommandGoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         LazyColumn(
@@ -507,7 +526,7 @@ fun InvestmentPlansScreen(
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (showCreateWizard) "Ocultar creador de plan" else "Crear nuevo plan de inversión",
+                                    text = if (showCreateWizard) "Ocultar creador" else "Nuevo plan",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -517,7 +536,7 @@ fun InvestmentPlansScreen(
                                     onClick = { subTab = 2 },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) {
-                                    Text("Planes creados (${state.savedInvestmentPlans.size})", style = MaterialTheme.typography.labelSmall)
+                                    Text("Creados (${state.savedInvestmentPlans.size})", style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }

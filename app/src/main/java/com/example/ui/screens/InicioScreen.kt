@@ -86,6 +86,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -108,6 +109,11 @@ import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AppThemeStyle
+import com.example.ui.theme.CeruleanPrimary
+import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.CommandNavyBorder
+import com.example.ui.theme.CommandNavyDark
+import com.example.ui.theme.CommandNavySurface
 import com.example.ui.theme.CrimsonBlocked
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
@@ -277,13 +283,9 @@ fun InicioScreen(
                         )
                         val firstName = state.userDisplayName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
                         Text(
-                            text = if (firstName != null) {
-                                "Hola, $firstName · $activeWinSummary"
-                            } else {
-                                activeWinSummary
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (firstName != null) "Hola, $firstName" else "Radar en vivo",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -382,7 +384,7 @@ fun InicioScreen(
                         text = when {
                             !state.autoScanEnabled -> "Motor en pausa · activa el interruptor"
                             state.isScanning -> state.scanProgressText ?: "Leyendo velas en vivo..."
-                            else -> "Escaneo cada ${state.scanIntervalSeconds}s · Avisos ≥ 80%"
+                            else -> "Cada ${state.scanIntervalSeconds}s · $activeWinSummary"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -501,10 +503,10 @@ fun InicioScreen(
             }
         }
 
-        // 2. HERO CLEAN CANDLESTICK CHART CARD (Matching the Shield Master Visual Guide!)
+        // 2. HERO OBSIDIANA NAVAL TRADING TERMINAL CARD (Velas + EMA Dorada + Techo/Piso + Acciones)
         item {
             val chartBars = remember(state.liveM5BySymbol, selectedChartPair) {
-                state.liveM5BySymbol[selectedChartPair].orEmpty().filter { it.isClosed }.takeLast(26)
+                state.liveM5BySymbol[selectedChartPair].orEmpty().filter { it.isClosed }.takeLast(28)
             }
             val lastPrice = chartBars.lastOrNull()?.close
                 ?: state.fxReferenceRates.firstOrNull { it.symbol.equals(selectedChartPair, ignoreCase = true) }?.rate
@@ -512,45 +514,82 @@ fun InicioScreen(
                 ((chartBars.last().close - chartBars.first().open) / chartBars.first().open) * 100.0
             } else 0.0
             val isUp = changePct >= 0.0
-            val chgColor = if (isUp) EmeraldPrimary else CrimsonBlocked
+            val terminalBullColor = Color(0xFF1CC98A)
+            val terminalBearColor = Color(0xFFF05252)
+            val chgColor = if (isUp) terminalBullColor else terminalBearColor
+            val effBoard = state.effectivenessBoard
+            val effCompactLabel = if (effBoard != null && effBoard.global.totalSignals > 0) {
+                "${"%.0f".format(Locale.US, effBoard.global.hitRatePct)}% · ${effBoard.global.hitsCount}G/${effBoard.global.failsCount}P"
+            } else {
+                "Rápidas 30m · 16h"
+            }
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .testTag("home_hero_candlestick_card"),
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 2.dp
+                color = CommandNavyDark,
+                shape = RoundedCornerShape(22.dp),
+                border = BorderStroke(1.2.dp, CommandGoldAccent.copy(alpha = 0.55f)),
+                shadowElevation = 6.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFF0E233D), CommandNavyDark)
+                            )
+                        )
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onOpenAsset(selectedChartPair) },
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onOpenAsset(selectedChartPair) }
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = selectedChartPair,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = selectedChartPair,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                                    color = Color.White
+                                )
+                                Surface(
+                                    color = CommandGoldAccent.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, CommandGoldAccent.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = "M5 VIVO",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = CommandGoldAccent,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = InstrumentCatalog.shortFullName(selectedChartPair),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = Color(0xFFA9BFD8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (lastPrice != null) {
                                 val priceStr = when {
@@ -561,14 +600,14 @@ fun InicioScreen(
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = priceStr,
-                                        style = MaterialTheme.typography.titleSmall.copy(
+                                        style = MaterialTheme.typography.titleMedium.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.ExtraBold
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = Color.White
                                     )
                                     Surface(
-                                        color = if (isUp) EmeraldContainer else CrimsonContainer,
+                                        color = chgColor.copy(alpha = 0.18f),
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
@@ -586,47 +625,133 @@ fun InicioScreen(
                             Icon(
                                 imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = "Abrir gráfica completa",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = CommandGoldAccent
                             )
                         }
                     }
 
-                    // Crisp Clean Daylight Candlestick Canvas (Verde Jade #3FA37C & Coral #D96B6B)
+                    // Dark Obsidian Institutional Candlestick Canvas (Velas + EMA Dorada + Techo/Piso)
                     HeroDaylightCandlestickCanvas(
                         bars = chartBars,
                         onClick = { onOpenAsset(selectedChartPair) }
                     )
 
-                    // Quick pair selector pills right below the chart (BTC/USD, EUR/USD, ...)
+                    // Gold-accented quick pair selector pills inside the dark terminal
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.testTag("home_pair_selector_row")
                     ) {
                         items(heroChartPairs, key = { it }) { pair ->
                             val active = pair == selectedChartPair
-                            Surface(
+                            Box(
                                 modifier = Modifier
-                                    .heightIn(min = 36.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(50))
                                     .clickable { selectedChartPair = pair }
                                     .testTag("home_pair_pill_$pair"),
-                                color = if (active) CyanContainer else MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                )
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                Surface(
+                                    color = if (active) CommandGoldAccent else CommandNavySurface,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (active) CommandGoldAccent else CommandNavyBorder
+                                    )
                                 ) {
                                     Text(
                                         text = pair,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = if (active) FontWeight.Black else FontWeight.SemiBold
                                         ),
-                                        color = if (active) CyanOnContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (active) CommandNavyDark else Color(0xFFD5E4F5),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Integrated Institutional Terminal Action Bar (Resultados + Comparar)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onNavigate(AppScreen.EFECTIVIDAD) }
+                                .testTag("btn_hero_resultados"),
+                            color = EmeraldPrimary,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = "Resultados",
+                                    tint = CommandGoldAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Resultados",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = effCompactLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                        color = Color(0xFFD8F3E8),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onNavigate(AppScreen.COMPARADOR) }
+                                .testTag("btn_hero_comparador"),
+                            color = CeruleanPrimary,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoGraph,
+                                    contentDescription = "Comparar gráficas",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Comparar",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = if (state.comparatorSymbols.isEmpty()) "Gráficas en vivo"
+                                        else "${state.comparatorSymbols.size} en vivo",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFDCECF9),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -636,7 +761,77 @@ fun InicioScreen(
             }
         }
 
-        // 3. 2x2 ROUNDED SQUARE QUICK-ACCESS CARDS (Top 8 · Noticias · Formación · Colombia)
+        // 2B. LIVE OBSIDIAN TICKER TAPE STRIP (Mercado en vivo con precios y % reales)
+        item {
+            val tickerItems = remember(state.liveM5BySymbol, state.fxReferenceRates, countryProfile.fxPair) {
+                val baseSymbols = listOf("BTC/USD", "ETH/USD", "SOL/USD", "EUR/USD", "NVDA", "XAU/USD", countryProfile.fxPair).distinct()
+                baseSymbols.mapNotNull { sym ->
+                    val bars = state.liveM5BySymbol[sym].orEmpty().filter { it.isClosed }
+                    val last = bars.lastOrNull()?.close
+                        ?: state.fxReferenceRates.firstOrNull { it.symbol.equals(sym, ignoreCase = true) }?.rate
+                        ?: return@mapNotNull null
+                    val pct = if (bars.size >= 2 && bars.first().open > 0.0) {
+                        ((bars.last().close - bars.first().open) / bars.first().open) * 100.0
+                    } else 0.0
+                    Triple(sym, last, pct)
+                }
+            }
+            if (tickerItems.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("home_live_ticker_strip")
+                ) {
+                    items(tickerItems, key = { it.first }) { (sym, price, pct) ->
+                        val positive = pct >= 0.0
+                        val priceFormatted = when {
+                            price >= 1000.0 -> String.format(Locale.US, "%,.0f", price)
+                            price >= 10.0 -> String.format(Locale.US, "%.2f", price)
+                            else -> String.format(Locale.US, "%.4f", price)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenAsset(sym) },
+                            color = CommandNavySurface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, CommandNavyBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text(
+                                    text = sym,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CommandGoldAccent
+                                )
+                                Text(
+                                    text = priceFormatted,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%+.2f%%", pct),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (positive) Color(0xFF1CC98A) else Color(0xFFF05252)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. 2x2 EXECUTIVE QUICK-ACCESS CARDS (Top 8 · Noticias · Formación · Plan País)
         item {
             Column(
                 modifier = Modifier
@@ -652,18 +847,20 @@ fun InicioScreen(
                         title = "Top 8",
                         subtitle = "${state.folios.count { it.isActive }} activas",
                         icon = Icons.Rounded.EmojiEvents,
-                        iconTint = AmberWarning,
+                        iconTint = AmberOnContainer,
                         iconBg = AmberContainer,
+                        accentBar = CommandGoldAccent,
                         tag = "bubble_top8",
                         onClick = { onNavigate(AppScreen.AVISOS) },
                         modifier = Modifier.weight(1f)
                     )
                     ShieldSquareQuickCard(
-                        title = "Noticias y Tendencias",
-                        subtitle = "Hoy, mañana y tendencia",
+                        title = "Noticias",
+                        subtitle = "Hoy y tendencia",
                         icon = Icons.Rounded.Newspaper,
-                        iconTint = MaterialTheme.colorScheme.onSurface,
-                        iconBg = MaterialTheme.colorScheme.surfaceContainerLow,
+                        iconTint = CrimsonOnContainer,
+                        iconBg = CrimsonContainer,
+                        accentBar = CrimsonBlocked,
                         tag = "bubble_noticias",
                         onClick = { onNavigate(AppScreen.NOTICIAS) },
                         modifier = Modifier.weight(1f)
@@ -677,8 +874,9 @@ fun InicioScreen(
                         title = "Formación",
                         subtitle = "Escuela y guías",
                         icon = Icons.Rounded.School,
-                        iconTint = CyanLab,
+                        iconTint = CyanOnContainer,
                         iconBg = CyanContainer,
+                        accentBar = CeruleanPrimary,
                         tag = "bubble_formacion",
                         onClick = { onNavigate(AppScreen.FORMACION) },
                         modifier = Modifier.weight(1f)
@@ -687,128 +885,13 @@ fun InicioScreen(
                         title = countryProfile.nameEs,
                         subtitle = "${countryProfile.flag} Plan País",
                         icon = Icons.Rounded.Savings,
-                        iconTint = EmeraldPrimary,
+                        iconTint = EmeraldOnContainer,
                         iconBg = EmeraldContainer,
+                        accentBar = EmeraldPrimary,
                         tag = "bubble_colombia",
                         onClick = { onNavigate(AppScreen.INVERSION) },
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-        }
-
-        // 4. RESULTS & COMPARATOR CLEAN ACTION TILES + SECONDARY SHORTCUTS
-        item {
-            val effBoard = state.effectivenessBoard
-            val effSubtitle = if (effBoard != null && effBoard.global.totalSignals > 0) {
-                val g = effBoard.global
-                "${"%.0f".format(Locale.US, g.hitRatePct)}% · ${g.hitsCount}G / ${g.failsCount}P · ${g.pendingCount} seg (${g.totalSignals})"
-            } else {
-                "Rápidas 30m · Largo 16h"
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 58.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onNavigate(AppScreen.EFECTIVIDAD) }
-                        .testTag("btn_hero_resultados"),
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEvents,
-                                contentDescription = "Resultados",
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Resultados",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = effSubtitle,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 58.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onNavigate(AppScreen.COMPARADOR) }
-                        .testTag("btn_hero_comparador"),
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(CyanContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoGraph,
-                                contentDescription = "Comparar gráficas",
-                                tint = CyanLab,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Comparar",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = if (state.comparatorSymbols.isEmpty()) "Gráficas en vivo"
-                                else "${state.comparatorSymbols.size} en vivo",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -1429,67 +1512,99 @@ private fun HeroDaylightCandlestickCanvas(
     bars: List<MarketBar>,
     onClick: () -> Unit
 ) {
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val gridColor = CommandNavyBorder.copy(alpha = 0.72f)
+    val bullColor = Color(0xFF1CC98A)
+    val bearColor = Color(0xFFF05252)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(148.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(174.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(14.dp)
+        color = Color(0xFF071220),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, CommandNavyBorder)
     ) {
         if (bars.size < 3) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Text(
                     text = "Cargando velas en vivo… Toca para abrir gráfica",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = Color(0xFFA9BFD8)
                 )
             }
         } else {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .padding(horizontal = 10.dp, vertical = 12.dp)
             ) {
-                val minP = bars.minOf { it.low }
-                val maxP = bars.maxOf { it.high }
+                val rawMin = bars.minOf { it.low }
+                val rawMax = bars.maxOf { it.high }
+                val pad = ((rawMax - rawMin) * 0.08).coerceAtLeast(1e-6)
+                val minP = rawMin - pad
+                val maxP = rawMax + pad
                 val span = (maxP - minP).coerceAtLeast(1e-6)
                 val w = size.width
                 val h = size.height
+                val dashGrid = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                val dashGuide = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
 
-                // Subtle daylight gridlines (horizontal + vertical)
+                // Institutional subtle dashed gridlines
                 for (i in 1..3) {
                     val y = h * (i / 4f)
-                    drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+                    drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f, pathEffect = dashGrid)
                 }
                 for (i in 1..4) {
                     val x = w * (i / 5f)
-                    drawLine(gridColor.copy(alpha = 0.35f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                    drawLine(gridColor.copy(alpha = 0.4f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
                 }
 
                 val slotW = w / bars.size.coerceAtLeast(1)
-                val bodyW = (slotW * 0.58f).coerceIn(3f, 14f)
+                val bodyW = (slotW * 0.60f).coerceIn(3.5f, 14f)
                 fun mapY(price: Double): Float = h - (((price - minP) / span).toFloat().coerceIn(0f, 1f) * h)
+
+                // Dashed Techo (Resistance) and Piso (Support) institutional guide lines
+                val yTecho = mapY(rawMax)
+                val yPiso = mapY(rawMin)
+                drawLine(
+                    color = bullColor.copy(alpha = 0.55f),
+                    start = Offset(0f, yTecho),
+                    end = Offset(w, yTecho),
+                    strokeWidth = 1.4f,
+                    pathEffect = dashGuide
+                )
+                drawLine(
+                    color = bearColor.copy(alpha = 0.55f),
+                    start = Offset(0f, yPiso),
+                    end = Offset(w, yPiso),
+                    strokeWidth = 1.4f,
+                    pathEffect = dashGuide
+                )
+
+                // Compute smooth EMA-5 golden trend curve
+                val emaPath = Path()
+                var ema = bars.first().close
+                val k = 2.0 / (5.0 + 1.0)
 
                 bars.forEachIndexed { idx, bar ->
                     val cx = idx * slotW + slotW / 2f
                     val bullish = bar.close >= bar.open
-                    val candleColor = if (bullish) EmeraldPrimary else CrimsonBlocked
+                    val candleColor = if (bullish) bullColor else bearColor
                     val yHigh = mapY(bar.high)
                     val yLow = mapY(bar.low)
                     val yOpen = mapY(bar.open)
                     val yClose = mapY(bar.close)
                     val top = minOf(yOpen, yClose)
-                    val bodyH = kotlin.math.abs(yClose - yOpen).coerceAtLeast(2.2f)
+                    val bodyH = kotlin.math.abs(yClose - yOpen).coerceAtLeast(2.4f)
 
                     // Wick
                     drawLine(
-                        color = candleColor,
+                        color = candleColor.copy(alpha = 0.9f),
                         start = Offset(cx, yHigh),
                         end = Offset(cx, yLow),
-                        strokeWidth = 1.6f
+                        strokeWidth = 1.8f,
+                        cap = StrokeCap.Round
                     )
                     // Body
                     drawRect(
@@ -1497,7 +1612,18 @@ private fun HeroDaylightCandlestickCanvas(
                         topLeft = Offset(cx - bodyW / 2f, top),
                         size = Size(bodyW, bodyH)
                     )
+
+                    ema = if (idx == 0) bar.close else (bar.close - ema) * k + ema
+                    val ey = mapY(ema)
+                    if (idx == 0) emaPath.moveTo(cx, ey) else emaPath.lineTo(cx, ey)
                 }
+
+                // Metallic Gold EMA-5 Curve Overlay
+                drawPath(
+                    path = emaPath,
+                    color = CommandGoldAccent,
+                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
             }
         }
     }
@@ -1510,55 +1636,75 @@ private fun ShieldSquareQuickCard(
     icon: ImageVector,
     iconTint: Color,
     iconBg: Color,
+    accentBar: Color,
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
-            .heightIn(min = 96.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .heightIn(min = 78.dp)
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .testTag(tag),
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(start = 0.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(iconBg),
-                contentAlignment = Alignment.Center
+                    .width(4.dp)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                    .background(accentBar)
+            )
+            Surface(
+                modifier = Modifier.size(38.dp),
+                shape = RoundedCornerShape(11.dp),
+                color = iconBg,
+                border = BorderStroke(1.dp, accentBar.copy(alpha = 0.25f))
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = iconTint,
-                    modifier = Modifier.size(24.dp)
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(16.dp)
             )
         }
     }

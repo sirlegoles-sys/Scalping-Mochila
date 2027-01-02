@@ -132,19 +132,19 @@ private val EsmeraldaAceroColorScheme = lightColorScheme(
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFCE2E2),
     onErrorContainer = Color(0xFF7D1616),
-    background = Color(0xFFF1F8F5),
+    background = Color(0xFFF2F6FA),
     onBackground = Color(0xFF0F1E2E),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0F1E2E),
-    surfaceVariant = Color(0xFFE5F2EC),
-    onSurfaceVariant = Color(0xFF3A554C),
+    surfaceVariant = Color(0xFFE8EFF6),
+    onSurfaceVariant = Color(0xFF3E546B),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF5FAF8),
+    surfaceContainerLow = Color(0xFFF6F9FC),
     surfaceContainer = Color(0xFFFFFFFF),
-    surfaceContainerHigh = Color(0xFFE5F2EC),
-    surfaceContainerHighest = Color(0xFFD6EAE1),
-    outline = Color(0xFFB2CFC2),
-    outlineVariant = Color(0xFFCCE2D8)
+    surfaceContainerHigh = Color(0xFFE8EFF6),
+    surfaceContainerHighest = Color(0xFFDCE6F1),
+    outline = Color(0xFFB5C7D9),
+    outlineVariant = Color(0xFFCFDCE8)
 )
 
 private val CobaltoEjecutivoColorScheme = lightColorScheme(

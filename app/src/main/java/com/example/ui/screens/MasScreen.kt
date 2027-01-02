@@ -53,6 +53,8 @@ import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.CeruleanContainer
 import com.example.ui.theme.CeruleanOnContainer
+import com.example.ui.theme.CommandGoldAccent
+import com.example.ui.theme.CommandNavyDark
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonOnContainer
 import com.example.ui.theme.EmeraldContainer
@@ -124,6 +126,7 @@ fun MasScreen(
                 iconTint = CeruleanOnContainer,
                 title = "Comparador de gráficas en vivo",
                 subtitle = "Superposición de curvas y divergencia multi-activo en tiempo real",
+                isPro = true,
                 testTag = "mas_comparador"
             ) {
                 onNavigate(AppScreen.COMPARADOR)
@@ -141,6 +144,7 @@ fun MasScreen(
                 iconTint = EmeraldOnContainer,
                 title = "Resultados y Efectividad",
                 subtitle = effSub,
+                isPro = true,
                 testTag = "mas_efectividad"
             ) {
                 onNavigate(AppScreen.EFECTIVIDAD)
@@ -226,46 +230,72 @@ private fun MenuLinkRow(
     iconTint: Color,
     title: String,
     subtitle: String,
+    isPro: Boolean = false,
     testTag: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 68.dp)
             .let { if (testTag != null) it.testTag(testTag) else it }
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         shadowElevation = 2.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(
+            width = if (isPro) 1.2.dp else 1.dp,
+            color = if (isPro) CommandGoldAccent.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(iconBg),
-                contentAlignment = Alignment.Center
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = RoundedCornerShape(13.dp),
+                color = iconBg,
+                border = BorderStroke(1.dp, iconTint.copy(alpha = 0.22f)),
+                shadowElevation = 1.dp
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isPro) {
+                        Surface(
+                            color = CommandNavyDark,
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, CommandGoldAccent)
+                        ) {
+                            Text(
+                                text = "PRO",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = CommandGoldAccent,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -275,7 +305,7 @@ private fun MenuLinkRow(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = if (isPro) CommandGoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

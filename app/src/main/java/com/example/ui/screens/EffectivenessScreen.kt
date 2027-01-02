@@ -268,7 +268,7 @@ fun EffectivenessScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "8 Estrategias Unificadas · Rápidas (30m) vs Swing (Largo Plazo)",
+                        text = "8 Estrategias · Rápidas (30m) vs Swing",
                         style = MaterialTheme.typography.labelSmall,
                         color = CommandGoldAccent,
                         maxLines = 1,

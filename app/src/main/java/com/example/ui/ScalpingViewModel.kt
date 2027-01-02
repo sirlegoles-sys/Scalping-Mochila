@@ -396,7 +396,20 @@ class ScalpingViewModel @JvmOverloads constructor(
             autoScanEnabled = prefs.getBoolean("auto_scan_enabled", true),
             backgroundServiceEnabled = ScalpingForegroundService.isRunning || prefs.getBoolean("bg_service_enabled", true),
             enabledMarketWindows = MarketWindow.fromIds(prefs.getStringSet("enabled_market_windows", null)),
-            themeStyle = AppThemeStyle.fromId(prefs.getString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)),
+            themeStyle = run {
+                val savedRaw = prefs.getString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)
+                val migrated = prefs.getBoolean("ui_v38_obsidian_migrated", false)
+                if (!migrated && savedRaw == AppThemeStyle.BOSQUE_MENTA.id) {
+                    prefs.edit()
+                        .putString("app_theme_style", AppThemeStyle.OBSIDIANA_PRO.id)
+                        .putBoolean("ui_v38_obsidian_migrated", true)
+                        .apply()
+                    AppThemeStyle.OBSIDIANA_PRO
+                } else {
+                    if (!migrated) prefs.edit().putBoolean("ui_v38_obsidian_migrated", true).apply()
+                    AppThemeStyle.fromId(savedRaw)
+                }
+            },
             aiSecurity = aiSecurityStore.readState(
                 sessionUnlocked = false,
                 activeUserEmail = initialFirebaseUser?.email ?: initialLocalAccount.email
@@ -567,7 +580,15 @@ class ScalpingViewModel @JvmOverloads constructor(
     }
 
     private fun applyCloudProfile(profile: UserCloudProfile) {
-        val syncedTheme = AppThemeStyle.fromId(profile.themeStyle)
+        val rawSynced = AppThemeStyle.fromId(profile.themeStyle)
+        val cloudMigrated = prefs.getBoolean("ui_v38_cloud_theme_migrated", false)
+        val syncedTheme = if (!cloudMigrated && rawSynced == AppThemeStyle.BOSQUE_MENTA) {
+            prefs.edit().putBoolean("ui_v38_cloud_theme_migrated", true).apply()
+            AppThemeStyle.OBSIDIANA_PRO
+        } else {
+            if (!cloudMigrated) prefs.edit().putBoolean("ui_v38_cloud_theme_migrated", true).apply()
+            rawSynced
+        }
         val syncedInterval = profile.scanIntervalSeconds.coerceIn(10, 300)
         val syncedWindows = if (profile.enabledWindows.isNotEmpty()) {
             MarketWindow.fromIds(profile.enabledWindows.toSet())

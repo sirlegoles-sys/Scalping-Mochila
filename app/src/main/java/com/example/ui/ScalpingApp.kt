@@ -956,7 +956,7 @@ private fun FloatingFintechBottomDock(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 4.dp
+        shadowElevation = 8.dp
     ) {
         Column(
             modifier = Modifier
@@ -967,7 +967,7 @@ private fun FloatingFintechBottomDock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -975,39 +975,52 @@ private fun FloatingFintechBottomDock(
                     val selected = currentTab == dest.tab
                     val tabLabel = labelForTab(dest.tab)
                     val pillBg by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f) else Color.Transparent,
                         label = "dock_bg"
                     )
                     val contentTint by animateColorAsState(
                         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         label = "dock_tint"
                     )
+                    val indicatorColor by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        label = "dock_ind"
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 50.dp)
+                            .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(pillBg)
                             .clickable { onSelectTab(dest.tab) }
-                            .padding(vertical = 6.dp)
+                            .padding(top = 2.dp, bottom = 5.dp)
                             .testTag("nav_${dest.tab.name.lowercase()}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 24.dp, height = 3.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(indicatorColor)
+                        )
                         if (dest.tab == AppTab.AVISOS && liveBadgeCount > 0) {
                             BadgedBox(badge = {
                                 Badge(
                                     containerColor = MaterialTheme.colorScheme.error,
                                     contentColor = Color.White
                                 ) {
-                                    Text(liveBadgeCount.coerceAtMost(99).toString())
+                                    Text(
+                                        text = liveBadgeCount.coerceAtMost(99).toString(),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                    )
                                 }
                             }) {
                                 Icon(
                                     imageVector = dest.icon,
                                     contentDescription = tabLabel,
                                     tint = contentTint,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         } else {
@@ -1015,16 +1028,17 @@ private fun FloatingFintechBottomDock(
                                 imageVector = dest.icon,
                                 contentDescription = tabLabel,
                                 tint = contentTint,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                         Text(
                             text = tabLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                             ),
                             color = contentTint,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
